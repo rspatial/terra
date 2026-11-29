@@ -66,7 +66,9 @@ double distance_geo(double lon1, double lat1, double lon2, double lat2) {
 }
 
 inline double distance_cos_r(double lon1, double lat1, double lon2, double lat2, double r = 6378137.) {
-	return r * acos((sin(lat1) * sin(lat2) + cos(lat1) * cos(lat2) * cos(lon1-lon2)));
+	double c = sin(lat1) * sin(lat2) + cos(lat1) * cos(lat2) * cos(lon1-lon2);
+	c = c > 1 ? 1 : c < -1 ? -1 : c;
+	return r * acos(c);
 }
 
 inline double distance_hav_r(double lon1, double lat1, double lon2, double lat2, const double r = 6378137.) {

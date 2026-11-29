@@ -139,3 +139,12 @@ r <- dist_both_v(rv, poly, method = "geo", unit = "km")
 expect_equal(is.na(r$fast), is.na(r$slow))
 fin <- !is.na(r$fast) & !is.na(r$slow)
 expect_true(all(abs(r$fast[fin] - r$slow[fin]) < 1e-7))
+
+# a repeated vertex is a point, not a meridian (#2243)
+p <- terra::vect(cbind(147.96, -40.103), crs = "EPSG:4326")
+a <- c(147.964615, -42.884257)
+dup <- terra::vect(list(rbind(a, a, c(147.9, -42.95))), type = "lines", crs = "EPSG:4326")
+nodup <- terra::vect(list(rbind(a, c(147.9, -42.95))), type = "lines", crs = "EPSG:4326")
+for (mth in c("haversine", "cosine", "geo")) {
+	expect_equal(terra::distance(p, dup, method = mth), terra::distance(p, nodup, method = mth))
+}
