@@ -3,6 +3,7 @@
 ## bug fixes
 
 - `distance` on lon/lat returned the distance to the meridian of a line segment with no length due to a repeated vertex [#2243](https://github.com/rspatial/terra/issues/2243) by Mike Sumner
+- `resample` warns when the input and target have different coordinate reference systems, reported by Márcia Barbosa [#2196](https://github.com/rspatial/terra/issues/2196)
 
 
 # version 1.9-62

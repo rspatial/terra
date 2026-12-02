@@ -1092,11 +1092,14 @@ setMethod("resample", signature(x="SpatRaster", y="SpatRaster"),
 		method <- resample_method(x, method)
 		xcrs = crs(x)
 		ycrs = crs(y)
-		if ((xcrs == "") && (ycrs != "")) {
-			crs(x) <- ycrs
-		}
-		if ((ycrs == "") && (xcrs != "")) {
-			crs(y) <- xcrs
+		if (xcrs != ycrs) {
+			if (xcrs == "") {
+				crs(x) <- ycrs
+			} else if (ycrs == "") {
+				crs(y) <- xcrs
+			} else if (!same.crs(xcrs, ycrs)) {
+				warn("resample", "the input and target CRS differ. Use project() to transform between coordinate reference systems")
+			}
 		}
 		opt <- spatOptions(filename, threads=threads, ...)
 
