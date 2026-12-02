@@ -1371,6 +1371,28 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 	if (!hasValues()) {
 		return out;
 	}
+#if GDAL_VERSION_NUM < 3070000
+	// Check before opening the output file. A materialized source already
+	// exposes its selected layers in order, even on older GDAL versions.
+	bool needs_mapping = ns > 1;
+	if (!needs_mapping && !source[0].memory && !source[0].in_order(true)) {
+		GDALDatasetH ds;
+		std::vector<size_t> bands;
+		if (!open_gdal(ds, 0, false, sopt, &bands)) {
+			out.setError("cannot create dataset from source");
+			return out;
+		}
+		needs_mapping = bands.size() != (size_t)GDALGetRasterCount(ds);
+		for (size_t k = 0; !needs_mapping && k < bands.size(); k++) {
+			needs_mapping = bands[k] != k;
+		}
+		GDALClose(ds);
+	}
+	if (needs_mapping) {
+		out.setError("selected bands or multiple sources with by_util=TRUE require GDAL >= 3.7; use by_util=FALSE");
+		return out;
+	}
+#endif
 
 	SpatOptions mopt;
 	if (mask) {
@@ -1391,9 +1413,9 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 	std::vector<double> scale = source[0].scale;
 	std::vector<double> offset = source[0].offset;
 	for (size_t i=1; i<ns; i++) {
-		has_so.insert(has_so.end(), source[0].has_scale_offset.begin(), source[0].has_scale_offset.end());
-		scale.insert(scale.end(), source[0].scale.begin(), source[0].scale.end());
-		offset.insert(offset.end(), source[0].offset.begin(), source[0].offset.end());
+		has_so.insert(has_so.end(), source[i].has_scale_offset.begin(), source[i].has_scale_offset.end());
+		scale.insert(scale.end(), source[i].scale.begin(), source[i].scale.end());
+		offset.insert(offset.end(), source[i].offset.begin(), source[i].offset.end());
 	}
 
 	double halfy = out.yres() / 2;
@@ -1410,23 +1432,17 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 
 		for (size_t j=0; j<ns; j++) {
 			GDALDatasetH hSrcDS;
-			if (!open_gdal(hSrcDS, j, false, sopt)) {
+			std::vector<size_t> srcbands;
+			if (!open_gdal(hSrcDS, j, false, sopt, &srcbands)) {
 				out.setError("cannot create dataset from source");
 				if( hDstDS != NULL ) GDALClose( (GDALDatasetH) hDstDS );
 				return out;
 			}
-			std::vector<size_t> srcbands = source[j].layers;
 			std::vector<size_t> dstbands(srcbands.size());
 			std::iota (dstbands.begin(), dstbands.end(), bandstart);
 			bandstart += dstbands.size();
 
 			bool ok = true; 
-			if (srcbands.size() != dstbands.size()) {
-				errmsg = "number of source bands must match number of dest bands";
-				ok =  false;
-			}
-//			int nbands = srcbands.size();
-
 			GDALResampleAlg a;
 			if (!getAlgo(a, method)) {
 				ok = false; 
@@ -1450,6 +1466,14 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 			std::string wm_str = std::to_string(wm_mb);
 
 			std::vector<std::string> warp_args = {"-r", method, "-wm", wm_str};
+#if GDAL_VERSION_NUM >= 3070000
+			if (ns > 1 || srcbands.size() != (size_t)GDALGetRasterCount(hSrcDS) || srcbands != dstbands) {
+				for (size_t k = 0; k < srcbands.size(); k++) {
+					warp_args.insert(warp_args.end(), {"-srcband", std::to_string(srcbands[k] + 1),
+						"-dstband", std::to_string(dstbands[k] + 1)});
+				}
+			}
+#endif
 			for (size_t ti = 0; ti < trans_opts.size(); ti++) {
 				if (trans_opts[ti].empty()) continue;
 				warp_args.push_back("-to");
@@ -1487,8 +1511,12 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 
 			hWarpedDS = GDALWarp("", hDstDS, 1 , &hSrcDS, psWarpAppOptions, 0);
 			GDALWarpAppOptionsFree(psWarpAppOptions); 
-			if( hSrcDS != NULL ) GDALClose( (GDALDatasetH) hSrcDS );
-
+			GDALClose(hSrcDS);
+			if (hWarpedDS == NULL) {
+				GDALClose(hDstDS);
+				out.setError("warp failure");
+				return out;
+			}
 		}
 
 		bool ok = crop_out.from_gdalMEM(hWarpedDS, false, true);

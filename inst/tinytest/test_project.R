@@ -66,3 +66,20 @@ p3 <- project(vr, pipe=pp[3,])
 p1b <- project(vr, "EPSG:5070", pipe=pp[1,])
 p3b <- project(vr, "EPSG:5070", pipe=pp[3,])
 
+
+# The GDAL utility must write each requested layer to its own output band.
+bands <- rast(nrows=3, ncols=4, nlyrs=3, crs="EPSG:3857")
+values(bands) <- seq_len(ncell(bands) * nlyr(bands))
+files <- c(tempfile(fileext=".tif"), tempfile(fileext=".tif"))
+x <- writeRaster(bands, files[1])
+y <- writeRaster(bands[[1]] + 100, files[2])
+sel <- c(x[[c(3, 1)]], y, x[[c(2, 2)]])
+if (numeric_version(gdal()) >= "3.7.0") {
+    projected <- project(sel, x[[1]], method="near", by_util=TRUE)
+    expect_equal(unname(values(projected)), unname(values(sel)))
+} else {
+    output <- tempfile(fileext=".tif")
+    expect_error(project(sel, x[[1]], method="near", by_util=TRUE, filename=output), "require GDAL")
+    expect_false(file.exists(output))
+}
+unlink(files)
