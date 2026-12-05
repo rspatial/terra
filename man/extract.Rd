@@ -62,7 +62,7 @@ Alternatively, you can use \code{\link{zonal}} after using \code{\link{rasterize
 }
 
 \details{
-When extracting values from selected layers at points, use the returned \code{ID} to associate each row with the corresponding input point. If the raster has layer times, look up those times with \code{time(x)} and the selected layer numbers (see the example).
+When extracting values from selected layers at points, keep \code{ID=TRUE} to associate each row with the corresponding input point. If the raster has layer times, look up those times with \code{time(x)} and the selected layer numbers (see the example). If you selected layers by name, first match those names to \code{names(x)}.
 }
 
 \value{data.frame, matrix or SpatVector}
