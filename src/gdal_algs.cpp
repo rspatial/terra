@@ -543,7 +543,7 @@ static bool ct_opts_from_trans(OGRCoordinateTransformationOptions &ct_opts,
 }
 #endif
 
-bool set_warp_options(GDALWarpOptions *psWarpOptions, GDALDatasetH &hSrcDS, GDALDatasetH &hDstDS, std::vector<size_t> srcbands, std::vector<size_t> dstbands, std::string method, std::string srccrs, std::string msg, bool verbose, unsigned threads, std::string pipeline="", double xscale=0, double yscale=0, const std::vector<std::string> &warp_opts=std::vector<std::string>(), const std::vector<std::string> &trans_opts=std::vector<std::string>()) {
+bool set_warp_options(GDALWarpOptions *psWarpOptions, GDALDatasetH &hSrcDS, GDALDatasetH &hDstDS, std::vector<size_t> srcbands, std::vector<size_t> dstbands, std::string method, std::string srccrs, std::string &msg, bool verbose, unsigned threads, std::string pipeline="", double xscale=0, double yscale=0, const std::vector<std::string> &warp_opts=std::vector<std::string>(), const std::vector<std::string> &trans_opts=std::vector<std::string>()) {
 
 	if (srcbands.size() != dstbands.size()) {
 		msg = "number of source bands must match number of dest bands";
