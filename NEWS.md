@@ -3,11 +3,11 @@
 ## bug fixes
 
 - `distance` on lon/lat returned the distance to the meridian of a line segment with no length due to a repeated vertex [#2243](https://github.com/rspatial/terra/issues/2243) by Mike Sumner
-- `resample` warns when the input and target have different coordinate reference systems, reported by Márcia Barbosa [#2196](https://github.com/rspatial/terra/issues/2196)
 
 ## enhancements
 
 - exact polygon extraction of raster values with a planar CRS now uses `GEOSGridIntersectionFractions` when GEOS >= 3.14 is available [#2247](https://github.com/rspatial/terra/issues/2247) by Edzer Pebesma
+- `resample` now warns when the input and target have different coordinate reference systems [#2196](https://github.com/rspatial/terra/issues/2196) by Márcia Barbosa
 
 
 # version 1.9-62
