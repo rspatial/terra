@@ -61,9 +61,13 @@ Alternatively, you can use \code{\link{zonal}} after using \code{\link{rasterize
 \item{count}{logical. If \code{TRUE} and \code{x} has polygons geometry and \code{y} has points geometry, the number of points in polygons is returned}
 }
 
+\details{
+When extracting values from selected layers at points, use the returned \code{ID} to associate each row with the corresponding input point. If the raster has layer times, look up those times with \code{time(x)} and the selected layer numbers (see the example).
+}
+
 \value{data.frame, matrix or SpatVector}
 
-\seealso{\code{\link{values}, \link{zonal}, \link{extractAlong}, \link{extractRange}, \link{rapp}}}
+\seealso{\code{\link{values}, \link{zonal}, \link{extractAlong}, \link{extractRange}, \link{rapp}, \link{time}}}
 
 \examples{
 r <- rast(ncols=5, nrows=5, xmin=0, xmax=5, ymin=0, ymax=5)
@@ -73,6 +77,15 @@ p <- vect(xy, crs="+proj=longlat +datum=WGS84")
 
 extract(r, xy)
 extract(r, p)
+
+## Select one layer per point and keep its time
+s <- c(r, r + 100)
+time(s) <- as.Date(c("2020-01-01", "2020-01-02"))
+point_time <- as.Date(c("2020-01-02", "2020-01-01"))
+layer_index <- match(point_time, time(s))
+e <- extract(s, p, layer=layer_index)
+e$time <- time(s)[layer_index[e$ID]]
+e
 
 r[1,]
 r[5]
