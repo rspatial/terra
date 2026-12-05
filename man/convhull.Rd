@@ -39,7 +39,7 @@ SpatVector
 \details{
 A concave hull is a polygon which contains all the points of the input. It can be a better representation of the input data (typically points) than the convex hull. There are many possible concave hulls with different degrees of concaveness. These can be created with argument \code{param}.
 
-For \code{type="concave_ratio"}, larger ratios retain longer edges. A ratio of 0 gives the most concave hull and 1 gives the convex hull. This method requires GEOS 3.11 or later.
+For \code{type="concave_ratio"}, larger ratios retain longer edges. A ratio of 0 gives the most concave hull and 1 gives the convex hull. To get a concave result, try explicitly setting \code{param} below its default of 1. This method requires GEOS 3.11 or later.
 
 For \code{type="concave_length"} with polygons, the ratio applies to the edges between polygons. At 0 the original polygons are retained. The \code{tight} argument controls whether the hull follows their outer boundaries. This method requires GEOS 3.11 or later. For points and lines, a larger maximum edge length gives a less concave hull. This method requires GEOS 3.12 or later.
 }
@@ -62,6 +62,13 @@ lines(hull(pts, type="convex"), col="darkgreen")
 lines(hull(pts, type="rectangle"), col="blue")
 lines(hull(pts, type="circle"), col="red")
 lines(hull(pts, percent=60), col="orange")
+
+if (numeric_version(gdal(lib="geos")) >= "3.11.0") {
+  # Compare the default to a smaller edge length ratio
+  plot(pts, ext=ext(p)+0.1)
+  lines(hull(pts, type="concave_ratio"), col="darkgreen")
+  lines(hull(pts, type="concave_ratio", param=0.3), col="orange")
+}
 
 }
 
