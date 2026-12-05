@@ -7,6 +7,15 @@ tmp <- rast(crs = target, extent = ext(x), resolution = 1e5)
 y <- project(r, tmp)
 expect_true(all.equal(x, y))
 
+r <- rast(nrows=2, ncols=2, xmin=500000, xmax=500200, ymin=0, ymax=200, crs="EPSG:32631", vals=1:4)
+target <- rast(r)
+crs(target) <- "EPSG:32632"
+expect_warning(resample(r, target), pattern="Use project")
+crs(target) <- crs(r, proj=TRUE)
+expect_silent(resample(r, target))
+crs(target) <- ""
+expect_silent(resample(r, target))
+
 ## pipelines 
 ## basic: returns a data.frame with expected columns
 pp <- proj_pipelines("EPSG:4326", "EPSG:32632")
