@@ -28,6 +28,8 @@
 #include "sort.h"
 #include "gdalio.h"
 #include "vecmath.h"
+#include "geos_spat.h"
+#include <limits>
 
 
 SpatRaster SpatRaster::rasterizePoints(std::vector<double>&x, std::vector<double> &y, std::string fun, std::vector<double> &values, bool narm, double background, SpatOptions &opt) {
@@ -941,6 +943,13 @@ void SpatRaster::rasterizeCellsWeights(std::vector<double> &cells, std::vector<d
 }
 
 void SpatRaster::rasterizeCellsExact(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt) {
+#ifdef GEOS3140
+	// GEOS fractions are planar. On lon/lat the weight is the share of the cell's ellipsoidal area.
+	if (!is_lonlat()) {
+		rasterizeCellsExactGEOS(cells, weights, v, opt);
+		return;
+	}
+#endif
 
 	SpatOptions ropt(opt);
 	opt.progress = nrow()+1;
@@ -1022,8 +1031,82 @@ void SpatRaster::rasterizeCellsExact(std::vector<double> &cells, std::vector<dou
 		}
 	}
 */
-
 }
+
+
+#ifdef GEOS3140
+static void exact_no_overlap(std::vector<double> &cells, std::vector<double> &weights) {
+	cells.assign(1, NAN);
+	weights.assign(1, NAN);
+}
+
+// Cell coverage from GEOS >= 3.14 (GEOSGridIntersectionFractions, formerly exactextract).
+// The grid is the raster window aligned to the polygon extent. Row 0 is the north row.
+void SpatRaster::rasterizeCellsExactGEOS(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt) {
+
+	cells.clear();
+	weights.clear();
+	if (v.size() == 0) {
+		exact_no_overlap(cells, weights);
+		return;
+	}
+
+	SpatOptions ropt(opt);
+	SpatRaster r = geometry(1);
+	r = r.crop(v.extent, "out", false, ropt);
+	if (r.hasError() || r.nrow() == 0 || r.ncol() == 0) {
+		exact_no_overlap(cells, weights);
+		return;
+	}
+	if (r.ncol() > std::numeric_limits<unsigned>::max() || r.nrow() > std::numeric_limits<unsigned>::max()) {
+		setError("exact extract window is too large");
+		return;
+	}
+	unsigned nx = (unsigned)r.ncol();
+	unsigned ny = (unsigned)r.nrow();
+	size_t ncell = (size_t)nx * (size_t)ny;
+	std::vector<float> buf(ncell, 0.f);
+
+	GEOSContextScope hGEOSCtxt;
+	std::vector<GeomPtr> g = geos_geoms(&v, hGEOSCtxt);
+	const GEOSGeometry* geom = nullptr;
+	for (size_t i = 0; i < g.size(); i++) {
+		if (g[i]) {
+			geom = g[i].get();
+			break;
+		}
+	}
+	if (geom == nullptr) {
+		exact_no_overlap(cells, weights);
+		return;
+	}
+
+	SpatExtent e = r.getExtent();
+	int ok = GEOSGridIntersectionFractions_r(hGEOSCtxt, geom,
+			e.xmin, e.ymin, e.xmax, e.ymax, nx, ny, buf.data());
+	if (!ok) {
+		setError("GEOS exact extract failed");
+		return;
+	}
+
+	int64_t row0 = rowFromY(e.ymax - r.yres() * 0.5);
+	int64_t col0 = colFromX(e.xmin + r.xres() * 0.5);
+	cells.reserve(64);
+	weights.reserve(64);
+	for (unsigned i = 0; i < ny; i++) {
+		for (unsigned j = 0; j < nx; j++) {
+			float f = buf[(size_t)i * nx + j];
+			if (f > 0.f) {
+				cells.push_back(cellFromRowCol(row0 + (int64_t)i, col0 + (int64_t)j));
+				weights.push_back((double)f);
+			}
+		}
+	}
+	if (cells.empty()) {
+		exact_no_overlap(cells, weights);
+	}
+}
+#endif
 
 
 void SpatRaster::rasterizeLinesLength(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt) {

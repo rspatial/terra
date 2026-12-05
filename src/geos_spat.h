@@ -44,6 +44,9 @@
 # if GEOS_VERSION_MINOR >= 12
 #  define GEOS3120
 # endif
+# if GEOS_VERSION_MINOR >= 14
+#  define GEOS3140
+# endif
 #else
 # if GEOS_VERSION_MAJOR > 3
 #  define GEOS350
@@ -53,6 +56,7 @@
 #  define GEOS3100
 #  define GEOS3110
 #  define GEOS3120
+#  define GEOS3140
 # endif
 #endif
 
