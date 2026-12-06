@@ -26,6 +26,7 @@
 
 #include "file_utils.h"
 #include "ogrsf_frmts.h"
+#include "spatGuard.h"
 
 /*
 bool driverSupports(std::string driver, std::string option) {
@@ -156,24 +157,24 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 
 	std::string s = srs.wkt;
 
+	OGRSpatialReference oSRS;
 	OGRSpatialReference *SRS = NULL;
 	if (!s.empty()) {
-		SRS = new OGRSpatialReference;
-		OGRErr err = SRS->SetFromUserInput(s.c_str());
+		OGRErr err = oSRS.SetFromUserInput(s.c_str());
 #if GDAL_VERSION_NUM >= 2050000
-		SRS->SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
+		oSRS.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 #endif
 		if (err != OGRERR_NONE) {
 			setError("crs error");
-			delete SRS;
 			return poDS;
 		}
+		SRS = &oSRS;
 	}
 
 	size_t nGroupTransactions = 0;
 
     OGRLayer *poLayer;
-	char** papszOptions = NULL;
+	CSLGuard papszOptions;
 	if (!options.empty()) {
 		for (size_t i=0; i<options.size(); i++) {
 			std::vector<std::string> gopt = strsplit(options[i], "=");
@@ -186,7 +187,7 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 					}
 				} else {
 					if (driverSupports(poDriver,  gopt[0])) {
-						papszOptions = CSLSetNameValue(papszOptions, gopt[0].c_str(), gopt[1].c_str() );
+						papszOptions.setNameValue(gopt[0].c_str(), gopt[1].c_str());
 					}
 				}
 			}
@@ -209,8 +210,7 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 		}
 	}
 	poLayer = poDS->CreateLayer(lyrname.c_str(), SRS, wkb, papszOptions);
-	CSLDestroy(papszOptions);
-	if (SRS != NULL) OSRDestroySpatialReference(SRS);
+	papszOptions.reset();
     if( poLayer == NULL ) {
         setError( "Layer creation failed" );
         return poDS;
@@ -502,8 +502,8 @@ bool SpatVector::write(std::string filename, std::string lyrname, std::string dr
 //		return false;
 //	}
 
-	GDALDataset *poDS = write_ogr(filename, lyrname, driver, append, overwrite, options);
-    if (poDS != NULL) GDALClose( poDS );
+	GDALDatasetGuard poDS(write_ogr(filename, lyrname, driver, append, overwrite, options));
+	poDS.close();
 	if (hasError()) {
 		return false;
 	}
@@ -535,9 +535,8 @@ bool SpatDataFrame::write_dbf(std::string filename, bool overwrite, SpatOptions 
 	std::string fbase = tempFile(opt.get_tempdir(), opt.tmpfile, "");
 	std::string f = fbase + ".shp";
     GDALDriver *poDriver = GetGDALDriverManager()->GetDriverByName( "ESRI Shapefile" );
-    GDALDataset *poDS = NULL;
-    poDS = poDriver->Create(f.c_str(), 0, 0, 0, GDT_Unknown, NULL );
-    if( poDS == NULL ) {
+    GDALDatasetGuard poDS(poDriver->Create(f.c_str(), 0, 0, 0, GDT_Unknown, NULL ));
+    if( !poDS ) {
         setError("Creation of output dataset failed" );
         return false;
     }
@@ -594,13 +593,14 @@ bool SpatDataFrame::write_dbf(std::string filename, bool overwrite, SpatOptions 
 		poFeature->SetGeometry( &pt );
 
 		if( poLayer->CreateFeature( poFeature ) != OGRERR_NONE ) {
+			OGRFeature::DestroyFeature( poFeature );
 			setError("Failed to create feature");
 			return false;
         }
 
         OGRFeature::DestroyFeature( poFeature );
     }
-    GDALClose( poDS );
+    poDS.close();
 	f = fbase + ".dbf";
 	filename += ".vat.dbf";
 	// c++17 has file_copy
@@ -631,10 +631,10 @@ bool SpatVector::delete_layers(std::string filename, std::vector<std::string> la
 	}
 	if (layers.empty()) return(true);
 
-    GDALDataset *poDS = static_cast<GDALDataset*>(GDALOpenEx(filename.c_str(), GDAL_OF_VECTOR | GDAL_OF_UPDATE,
-				NULL, NULL, NULL ));
+    GDALDatasetGuard poDS(static_cast<GDALDataset*>(GDALOpenEx(filename.c_str(), GDAL_OF_VECTOR | GDAL_OF_UPDATE,
+				NULL, NULL, NULL )));
 
-    if( poDS == NULL ) {
+    if( !poDS ) {
         setError("Cannot open or update this dataset" );
         return false;
     }
@@ -654,7 +654,6 @@ bool SpatVector::delete_layers(std::string filename, std::vector<std::string> la
 				OGRErr err = poDS->DeleteLayer(i);
 				if (err == OGRERR_UNSUPPORTED_OPERATION) {
 					setError("Deleting layer not supported for this file (format / driver)");
-					GDALClose(poDS);
 					return(false);
 				}
 				if (err != OGRERR_NONE) {
@@ -669,7 +668,7 @@ bool SpatVector::delete_layers(std::string filename, std::vector<std::string> la
 			}
 		}
 	}
-	GDALClose(poDS);
+	poDS.close();
 	if (!layers.empty()) {
 		fails += concatenate(layers, ", ");
 	}

@@ -62,7 +62,8 @@ std::vector<std::vector<double>> SpatRaster::sampleStratifiedCells(double size, 
 		} 
 	} 
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		return(out);
 	}
 
@@ -100,7 +101,7 @@ std::vector<std::vector<double>> SpatRaster::sampleStratifiedCells(double size, 
 			start += tv[1][j];		
 		}
 	}
-	readStop();
+	rg.stop();
 
 	if (bs.n == 1) {
 		out.push_back(vcell);

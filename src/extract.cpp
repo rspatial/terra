@@ -84,7 +84,8 @@ void SpatRaster::readRowColBlock(size_t src, std::vector<std::vector<double>> &o
 //Rcpp::Rcout << std::endl;
 
 
-	if (!rs.readStart()) {
+	SpatReadGuard rg(rs);
+	if (!rg.start()) {
 		setError(getError());
 		return;
 	}
@@ -113,7 +114,7 @@ void SpatRaster::readRowColBlock(size_t src, std::vector<std::vector<double>> &o
 			}
 		}
 	}
-	rs.readStop();
+	rg.stop();
 /*
 	pm = sort_order_a(pm);
 	for (size_t i=0; i<out.size(); i++) {
@@ -1195,7 +1196,8 @@ static std::vector<double> extract_aggregate_blocks(
 	std::vector<ExtractCellAcc> acc(nl);
 	std::vector<double> feats(1, 1);
 
-	if (!self.readStart()) {
+	SpatReadGuard rg(self);
+	if (!rg.start()) {
 		return nan_out;
 	}
 
@@ -1243,13 +1245,15 @@ static std::vector<double> extract_aggregate_blocks(
 		if (mnrow == 0 || mncol == 0) continue;
 
 		std::vector<double> mv;
-		if (!mask.readStart()) {
-			self.setError(mask.getError());
-			ok = false;
-			break;
+		{
+			SpatReadGuard mrg(mask);
+			if (!mrg.start()) {
+				self.setError(mask.getError());
+				ok = false;
+				break;
+			}
+			mask.readValues(mv, 0, mnrow, 0, mncol);
 		}
-		mask.readValues(mv, 0, mnrow, 0, mncol);
-		mask.readStop();
 		if (mv.empty()) continue;
 
 		// Read parent values for the same window.
@@ -1272,7 +1276,7 @@ static std::vector<double> extract_aggregate_blocks(
 			}
 		}
 	}
-	self.readStop();
+	rg.stop();
 
 	if (!ok) {
 		return nan_out;

@@ -222,9 +222,9 @@ double getLinearUnits(std::string s) {
 // [[Rcpp::export(name = ".geotransform")]]
 std::vector<double> geotransform(std::string fname) {
 	std::vector<double> out;
-    GDALDataset *poDataset = static_cast<GDALDataset*>(GDALOpenEx( fname.c_str(), GDAL_OF_RASTER | GDAL_OF_READONLY, NULL, NULL, NULL ));
+	GDALDatasetGuard poDataset(static_cast<GDALDataset*>(GDALOpenEx( fname.c_str(), GDAL_OF_RASTER | GDAL_OF_READONLY, NULL, NULL, NULL )));
 
-    if( poDataset == NULL )  {
+    if( !poDataset )  {
 		Rcpp::Rcout << "cannot read from: " + fname << std::endl;
 		return out;
 	}
@@ -234,7 +234,6 @@ std::vector<double> geotransform(std::string fname) {
 		Rcpp::Rcout << "bad geotransform" << std::endl;
 	}
 	out = std::vector<double>(std::begin(gt), std::end(gt));
-	GDALClose( (GDALDatasetH) poDataset );
 
 	return out;
 }
@@ -702,9 +701,8 @@ std::vector<std::string> charpp2vect(char **cp) {
 std::vector<std::string> get_proj_search_paths() {
 	std::vector<std::string> out;
 #if GDAL_VERSION_NUM >= 3000300
-	char **cp = OSRGetPROJSearchPaths();
+	CSLGuard cp(OSRGetPROJSearchPaths());
 	out = charpp2vect(cp);
-	CSLDestroy(cp);
 #else
 	out.push_back("error: GDAL >= 3.0.3 required");
 #endif

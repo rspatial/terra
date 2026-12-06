@@ -135,14 +135,15 @@ SpatRaster SpatRaster::writeRaster(SpatOptions &opt) {
 		}
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 
 	opt.ncopies = 2;
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -150,13 +151,11 @@ SpatRaster SpatRaster::writeRaster(SpatOptions &opt) {
 		std::vector<double> v;
 		readBlock(v, out.bs, i);
 		if (!out.writeBlock(v, i)) {
-			readStop();
-			out.writeStop();
 			return out;
 		}
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return out;
 }
 
@@ -302,13 +301,7 @@ bool SpatRaster::writeValues(std::vector<double> &vals, size_t startrow, size_t 
 	if (checkInterrupt()) {
 		pbar.interrupt();
 		setError("interrupted");
-		#ifdef useGDAL
-		if (source[0].driver == "gdal" && source[0].gdalconnection != NULL) {
-			GDALClose((GDALDatasetH) source[0].gdalconnection);
-			source[0].gdalconnection = NULL;
-		}
-		#endif
-		source[0].open_write = false;
+		writeAbort();
 		return(false);
 	}
 	if (progressbar) {
@@ -362,13 +355,7 @@ bool SpatRaster::writeValuesRect(std::vector<double> &vals, size_t startrow, siz
 	if (checkInterrupt()) {
 		pbar.interrupt();
 		setError("aborted");
-		#ifdef useGDAL
-		if (source[0].driver == "gdal" && source[0].gdalconnection != NULL) {
-			GDALClose((GDALDatasetH) source[0].gdalconnection);
-			source[0].gdalconnection = NULL;
-		}
-		#endif
-		source[0].open_write = false;
+		writeAbort();
 		return(false);
 	}
 	if (progressbar) {
@@ -438,13 +425,7 @@ bool SpatRaster::writeValuesRectRast(SpatRaster &r, SpatOptions& opt) {
 	if (checkInterrupt()) {
 		pbar.interrupt();
 		setError("aborted");
-		#ifdef useGDAL
-		if (source[0].driver == "gdal" && source[0].gdalconnection != NULL) {
-			GDALClose((GDALDatasetH) source[0].gdalconnection);
-			source[0].gdalconnection = NULL;
-		}
-		#endif
-		source[0].open_write = false;
+		writeAbort();
 		return(false);
 	}
 	if (progressbar) {
@@ -501,6 +482,39 @@ bool SpatRaster::writeStop(){
 #endif
 
 	return success;
+}
+
+void SpatRaster::writeAbort() {
+	if (source.empty() || !source[0].open_write) {
+		return;
+	}
+	source[0].open_write = false;
+	#ifdef useGDAL
+	if (source[0].driver == "gdal") {
+		if (source[0].gdalconnection != NULL) {
+			GDALClose((GDALDatasetH) source[0].gdalconnection);
+			source[0].gdalconnection = NULL;
+		}
+		std::string fname;
+		if (!copy_driver.empty()) {
+			fname = copy_filename;
+			copy_driver = "";
+			copy_filename = "";
+		} else {
+			fname = source[0].filename;
+			source[0].filename = "";
+		}
+		if (!fname.empty()) {
+			VSIUnlink(fname.c_str());
+			std::string auxf = fname + ".aux.xml";
+			VSIUnlink(auxf.c_str());
+		}
+	}
+	#endif
+	if (source[0].memory) {
+		source[0].values.clear();
+		source[0].hasValues = false;
+	}
 }
 
 
@@ -632,7 +646,8 @@ bool SpatRaster::writeDelim(std::string filename, std::string delim, bool cell, 
 		setError("there are no cell values");
 		return false;
 	}
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		setError(getError());
 		return(false);
 	}
@@ -640,7 +655,6 @@ bool SpatRaster::writeDelim(std::string filename, std::string delim, bool cell, 
 	std::ofstream f;
 	f.open(filename);
 	if (!f.is_open()) {
-		readStop();
 		setError("could not open the csv file for writing");
 		return false;
 	}
@@ -668,7 +682,7 @@ bool SpatRaster::writeDelim(std::string filename, std::string delim, bool cell, 
 		//f << s << std::endl;
 	}
 	f.close();
-	readStop();
+	rg.stop();
 	return true;
 }
 

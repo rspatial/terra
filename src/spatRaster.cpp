@@ -2282,7 +2282,8 @@ SpatVector SpatRaster::as_multipoints(bool narm, bool nall, SpatOptions &opt) {
 		return pv;
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		pv.setError(getError());
 		return(pv);
 	}
@@ -2325,7 +2326,7 @@ SpatVector SpatRaster::as_multipoints(bool narm, bool nall, SpatOptions &opt) {
 	SpatGeom g(p, points);
 	pv.addGeom(g);
 
-	readStop();
+	rg.stop();
 	pv.srs = source[0].srs;
 	return(pv);
 }
@@ -2365,7 +2366,8 @@ SpatVector SpatRaster::as_points(bool values, bool narm, bool nall, SpatOptions 
             pv.df.add_column(0, nms[i]);
         }
 	}
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		pv.setError(getError());
 		return(pv);
 	}
@@ -2429,7 +2431,7 @@ SpatVector SpatRaster::as_points(bool values, bool narm, bool nall, SpatOptions 
 			}
 		}
 	}
-	readStop();
+	rg.stop();
 //	pv.srs = source[0].srs;
 	return(pv);
 }
@@ -2444,7 +2446,8 @@ std::vector<std::vector<double>> SpatRaster::as_points_value(const double& targe
 
 	BlockSize bs = getBlockSize(opt);
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		return(xy);
 	}
 
@@ -2477,7 +2480,7 @@ std::vector<std::vector<double>> SpatRaster::as_points_value(const double& targe
 			}
 		}
 	}
-	readStop();
+	rg.stop();
 	return xyFromCell(cells);
 }
 
@@ -2494,7 +2497,8 @@ std::vector<std::vector<double>> SpatRaster::coordinates(bool narm, bool nall, S
 
 	BlockSize bs = getBlockSize(opt);
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		return(xy);
 	}
 	size_t nc = ncol();
@@ -2533,7 +2537,7 @@ std::vector<std::vector<double>> SpatRaster::coordinates(bool narm, bool nall, S
 			xy[1].push_back(xyc[1][0]);
 		}
 	}
-	readStop();
+	rg.stop();
 	return(xy);
 }
 
@@ -2548,7 +2552,8 @@ std::vector<std::vector<double>> SpatRaster::cells_notna(SpatOptions &opt) {
 
 	BlockSize bs = getBlockSize(opt);
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		return(out);
 	}
 
@@ -2570,7 +2575,7 @@ std::vector<std::vector<double>> SpatRaster::cells_notna(SpatOptions &opt) {
 			}
 		}
 	}
-	readStop();
+	rg.stop();
 	return out;
 }
 
@@ -2586,7 +2591,8 @@ std::vector<double> SpatRaster::cells_notna_novalues(SpatOptions &opt) {
 	std::vector<double> out;
 	BlockSize bs = getBlockSize(opt);
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		return(out);
 	}
 
@@ -2606,7 +2612,7 @@ std::vector<double> SpatRaster::cells_notna_novalues(SpatOptions &opt) {
 			}
 		}
 	}
-	readStop();
+	rg.stop();
 	return out;
 }
 

@@ -827,8 +827,8 @@ static bool split_file_array(const std::string &uri, std::string &filename, std:
 
 std::vector<std::string> get_metadata(std::string filename, std::vector<std::string> options) {
 	std::vector<std::string> metadata;
-    GDALDataset *poDataset = openGDAL(filename, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, {}, options);
-    if( poDataset == NULL )  {
+	GDALDatasetGuard poDataset(openGDAL(filename, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, {}, options));
+    if( !poDataset )  {
 		return metadata;
 	}
 	CSLConstList m = poDataset->GetMetadata();
@@ -837,15 +837,14 @@ std::vector<std::string> get_metadata(std::string filename, std::vector<std::str
 			metadata.push_back(*m++);
 		}
 	}
-	GDALClose( (GDALDatasetH) poDataset );
 	return metadata;
 }
 
 
 SpatRasterStack::SpatRasterStack(std::string fname, std::vector<int> ids, bool useids, std::vector<std::string> options, bool noflip, bool guessCRS, std::vector<std::string> domains, size_t md) {
 
-    GDALDataset *poDataset = openGDAL(fname, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, {}, {});
-    if( poDataset == NULL )  {
+    GDALDatasetGuard poDataset(openGDAL(fname, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, {}, {}));
+    if( !poDataset )  {
 		if (looks_like_gdal_dsn(fname)) {
 			setError("cannot read from " + fname);
 		} else if (!file_exists(fname)) {
@@ -860,7 +859,7 @@ SpatRasterStack::SpatRasterStack(std::string fname, std::vector<int> ids, bool u
 	CSLConstList metadata = poDataset->GetMetadata("SUBDATASETS");
 
 	if (metadata == NULL) {
-		GDALClose( (GDALDatasetH) poDataset );
+		poDataset.close();
 		SpatRaster sub;
 		bool ok = sub.constructFromFile(fname, {-1}, {""}, {}, options, {}, false, guessCRS, domains, md);
 		if (ok) {
@@ -928,7 +927,7 @@ SpatRasterStack::SpatRasterStack(std::string fname, std::vector<int> ids, bool u
 			meta.push_back(*m++);
 		}
 	}
-	GDALClose( (GDALDatasetH) poDataset );
+	poDataset.close();
 
 	std::vector<std::string> tagnames, tagvalues;
 //	get_tags(meta, "NC_GLOBAL#TAG_", tagnames, tagvalues);
@@ -941,8 +940,8 @@ SpatRasterStack::SpatRasterStack(std::string fname, std::vector<int> ids, bool u
 SpatRasterCollection::SpatRasterCollection(std::string fname, std::vector<int> ids, bool useids, std::vector<std::string> options, bool noflip, bool guessCRS, std::vector<std::string> domains) {
 
 //	std::vector<std::string> ops;
-    GDALDataset *poDataset = openGDAL(fname, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, {}, {});
-    if( poDataset == NULL )  {
+    GDALDatasetGuard poDataset(openGDAL(fname, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, {}, {}));
+    if( !poDataset )  {
 		if (looks_like_gdal_dsn(fname)) {
 			setError("cannot read from " + fname);
 		} else if (!file_exists(fname)) {
@@ -957,7 +956,7 @@ SpatRasterCollection::SpatRasterCollection(std::string fname, std::vector<int> i
 	CSLConstList metadata = poDataset->GetMetadata("SUBDATASETS");
 
 	if (metadata == NULL) {
-		GDALClose( (GDALDatasetH) poDataset );
+		poDataset.close();
 		SpatRaster sub;
 		if (sub.constructFromFile(fname, {-1}, {""}, {}, options, {}, false, guessCRS, domains, 0)) {
 			std::string sname = sub.source[0].source_name;
@@ -1005,7 +1004,7 @@ SpatRasterCollection::SpatRasterCollection(std::string fname, std::vector<int> i
 			meta.push_back(*m++);
 		}
 	}
-	GDALClose( (GDALDatasetH) poDataset );
+	poDataset.close();
 
 	std::vector<std::string> tagnames, tagvalues;
 //	get_tags(meta, "NC_GLOBAL#TAG_", tagnames, tagvalues);
@@ -1314,11 +1313,11 @@ static void fill_geolocation_after_multidim(SpatRaster &r, GDALDataset *poDatase
 			if (an.empty()) continue;
 			if (an[0] != '/') an = "/" + an;
 			std::string dsn = "NETCDF:\"" + md_fname + "\":" + an;
-			GDALDataset *sub = openGDAL(dsn, GDAL_OF_RASTER | GDAL_OF_READONLY, drivers, options);
-			if (sub == NULL) continue;
+			GDALDatasetGuard sub(openGDAL(dsn, GDAL_OF_RASTER | GDAL_OF_READONLY, drivers, options));
+			if (!sub) continue;
 			SpatRasterSource g;
-			fill_geolocation(sub, g);
-			GDALClose((GDALDatasetH) sub);
+			fill_geolocation(sub.ptr(), g);
+			sub.close();
 			if (g.has_geolocation || g.has_gcps) {
 				r.source[i].has_geolocation = g.has_geolocation;
 				r.source[i].has_gcps = g.has_gcps;
@@ -1381,9 +1380,11 @@ static bool nc_is_y_name(const std::string &nm) {
 // True when a 1D Y coordinate decreases, i.e. the array is already stored north-up.
 static bool nc_y_decreases(const std::string &fname) {
 	std::string path = nc_filename_for_md(fname);
-	CPLPushErrorHandler(CPLQuietErrorHandler);
-	std::unique_ptr<GDALDataset> ds(GDALDataset::Open(path.c_str(), GDAL_OF_MULTIDIM_RASTER | GDAL_OF_READONLY));
-	CPLPopErrorHandler();
+	std::unique_ptr<GDALDataset> ds;
+	{
+		CPLErrorHandlerGuard errGuard;
+		ds.reset(GDALDataset::Open(path.c_str(), GDAL_OF_MULTIDIM_RASTER | GDAL_OF_READONLY));
+	}
 	if (!ds) return false;
 	auto root = ds->GetRootGroup();
 	if (!root) return false;
@@ -1481,13 +1482,13 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 	// Classic-open GDAL diagnostics kept when the open fails and md may retry.
 	std::vector<std::string> classic_gdal_msgs;
 
-    GDALDataset *poDataset = openGDAL(fname, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, drivers, clean_ops);
+	GDALDatasetGuard poDataset(openGDAL(fname, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_VERBOSE_ERROR, drivers, clean_ops));
 
 #if GDAL_VERSION_NUM >= 3040000
 	// Successful classic open: replay buffered messages. Failed open: hold them
 	// so they can be attached to the final error if the multidim retry also fails (#2185).
 	if (md_probe) {
-		if (poDataset != NULL) {
+		if (poDataset) {
 			gdal_capture_messages_end(true);
 		} else {
 			classic_gdal_msgs = gdal_capture_messages_end_take();
@@ -1495,7 +1496,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 	}
 #endif
 
-    if( poDataset == NULL )  {
+    if( !poDataset )  {
 #if GDAL_VERSION_NUM >= 3040000
 		if (multi >= 1) {
 			std::string md_fname = fname;
@@ -1615,8 +1616,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 		if (gdrv == "netCDF") {
 			if (constructFromFileMulti(md_fname, subds, md_subname, drivers, clean_ops, dims, noflip, guessCRS, domains) ){
 				override_extent_from_2d_gt();
-				fill_geolocation_after_multidim(*this, poDataset, md_fname, drivers, clean_ops, has_2d_gt);
-				GDALClose( (GDALDatasetH) poDataset );		
+				fill_geolocation_after_multidim(*this, poDataset.ptr(), md_fname, drivers, clean_ops, has_2d_gt);
 				return true;
 			}
 			msg.clearError();
@@ -1625,8 +1625,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 		if (pszMetadata != nullptr && EQUAL(pszMetadata, "YES")) {	
 			if (constructFromFileMulti(md_fname, subds, md_subname, drivers, clean_ops, dims, noflip, guessCRS, domains) ){
 				override_extent_from_2d_gt();
-				fill_geolocation_after_multidim(*this, poDataset, md_fname, drivers, clean_ops, has_2d_gt);
-				GDALClose( (GDALDatasetH) poDataset );		
+				fill_geolocation_after_multidim(*this, poDataset.ptr(), md_fname, drivers, clean_ops, has_2d_gt);
 				return true;
 			} else {
 				if (md_explicit) {
@@ -1657,7 +1656,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 			for (size_t i=0; metasds[i] != NULL; i++) {
 				meta.push_back(metasds[i]);
 			}
-			GDALClose( (GDALDatasetH) poDataset );
+			poDataset.close();
 			return constructFromSDS(fname, meta, subds, subdsname, options, gdrv, noflip, guessCRS, domains);
 		}
 		// else: JPEG with bands and no subdataset request — keep poDataset as main raster
@@ -1696,7 +1695,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 
 	s.flipped = false;
 	s.rotated = false;
-	fill_geolocation(poDataset, s);
+	fill_geolocation(poDataset.ptr(), s);
 	double adfGeoTransform[6];
 
 	bool hasExtent = true;
@@ -1743,7 +1742,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 			s.rotated = true;
 			addWarning("the data in this file are rotated. Use 'rectify' to fix that");
 		}
-	} else if (getGCPs(poDataset, s)) {
+	} else if (getGCPs(poDataset.ptr(), s)) {
 		if (s.rotated) {
 			addWarning("the data in this file are rotated. Use 'rectify' to fix that");
 		}
@@ -1790,7 +1789,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 		s.crs = "";
 	}
 */
-	std::string crs = getDsWKT(poDataset);
+	std::string crs = getDsWKT(poDataset.ptr());
 
 	if (crs.empty() && !s.geoloc_srs.empty()) {
 		// Prefer SRS from GEOLOCATION domain or GCP projection (#1175)
@@ -2123,7 +2122,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 		addWarning(msg);
 	}
 
-	GDALClose( (GDALDatasetH) poDataset );
+	poDataset.close();
 	s.hasValues = true;
 	setSource(s);
 
@@ -2328,9 +2327,9 @@ std::vector<double> SpatRaster::readValuesGDAL(size_t src, size_t row, size_t nr
 		col = col + source[src].window.off_col;
 	}
 
-    GDALDataset *poDataset = openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops);
+    GDALDatasetGuard poDataset(openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops));
 
-    if( poDataset == NULL )  {
+    if( !poDataset )  {
 		if (!file_exists(source[src].filename )) {
 			setError("file does not exist: " + source[src].filename);
 		} else {
@@ -2376,7 +2375,7 @@ std::vector<double> SpatRaster::readValuesGDAL(size_t src, size_t row, size_t nr
 		NAso(out, ncell, naflags, source[src].scale, source[src].offset, source[src].has_scale_offset, source[src].hasNAflag, source[src].NAflag);
 	}
 
-	GDALClose((GDALDatasetH) poDataset);
+	poDataset.close();
 	if (err != CE_None ) {
 		setError("cannot read values");
 		return errout;
@@ -2420,9 +2419,9 @@ std::vector<double> SpatRaster::readGDALsample(size_t src, size_t srows, size_t 
 	}
 	#endif
 
-    GDALDataset *poDataset = openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, openops);
+    GDALDatasetGuard poDataset(openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, openops));
 
-    if( poDataset == NULL )  {
+    if( !poDataset )  {
 		if (!file_exists(source[src].filename )) {
 			setError("file does not exist: " + source[src].filename);
 		} else {
@@ -2483,7 +2482,7 @@ std::vector<double> SpatRaster::readGDALsample(size_t src, size_t srows, size_t 
 	}
 */
 
-	GDALClose((GDALDatasetH) poDataset);
+	poDataset.close();
 	if (err != CE_None ) {
 		setError("cannot read values");
 		return errout;
@@ -2516,9 +2515,9 @@ void SpatRaster::readRowColGDAL(size_t src, std::vector<std::vector<double>> &ou
 		return;
 	}
 
-    GDALDataset *poDataset = openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops);
+    GDALDatasetGuard poDataset(openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops));
 
-    if( poDataset == NULL )  {
+    if( !poDataset )  {
 		if (!file_exists(source[src].filename )) {
 			setError("file does not exist: " + source[src].filename);
 		} else {
@@ -2598,7 +2597,7 @@ void SpatRaster::readRowColGDAL(size_t src, std::vector<std::vector<double>> &ou
 			NAso(out[outstart+i], n, {naflag}, {source[src].scale[i]}, {source[src].offset[i]}, {source[src].has_scale_offset[i]}, source[src].hasNAflag, source[src].NAflag);
 		}
 	}
-	GDALClose((GDALDatasetH) poDataset);
+	poDataset.close();
 	if (err != CE_None ) {
 		setError("cannot read values");
 		return;
@@ -2617,9 +2616,9 @@ std::vector<std::vector<double>> SpatRaster::readRowColGDAL(size_t src, std::vec
 		return errout;
 	}
 
-    GDALDataset *poDataset = openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops);
+    GDALDatasetGuard poDataset(openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops));
 
-    if( poDataset == NULL )  {
+    if( !poDataset )  {
 		if (!file_exists(source[src].filename )) {
 			setError("file does not exist: " + source[src].filename);
 		} else {
@@ -2674,7 +2673,7 @@ std::vector<std::vector<double>> SpatRaster::readRowColGDAL(size_t src, std::vec
 		NAso(out, n, naflags, source[src].scale, source[src].offset, source[src].has_scale_offset, source[src].hasNAflag, source[src].NAflag);
 	}
 
-	GDALClose((GDALDatasetH) poDataset);
+	poDataset.close();
 	if (err != CE_None ) {
 		setError("cannot read values");
 		return errout;
@@ -2702,9 +2701,9 @@ std::vector<double> SpatRaster::readRowColGDALFlat(size_t src, std::vector<int64
 		return errout;
 	}
 
-    GDALDataset *poDataset = openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops);
+    GDALDatasetGuard poDataset(openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops));
 
-    if( poDataset == NULL )  {
+    if( !poDataset )  {
 		if (!file_exists(source[src].filename )) {
 			setError("file does not exist: " + source[src].filename);
 		} else {
@@ -2759,7 +2758,7 @@ std::vector<double> SpatRaster::readRowColGDALFlat(size_t src, std::vector<int64
 		NAso(out, n, naflags, source[src].scale, source[src].offset, source[src].has_scale_offset, source[src].hasNAflag, source[src].NAflag);
 	}
 
-	GDALClose((GDALDatasetH) poDataset);
+	poDataset.close();
 	if (err != CE_None ) {
 		setError("cannot read values");
 		return errout;

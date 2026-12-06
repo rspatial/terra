@@ -50,7 +50,8 @@ SpatRaster SpatRaster::rasterizePoints(std::vector<double>&x, std::vector<double
 		return out;
 	}
 
-	if (!out.writeStart(opt, filenames())) {
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -282,7 +283,7 @@ SpatRaster SpatRaster::rasterizePoints(std::vector<double>&x, std::vector<double
 			if (!out.writeValues(v, out.bs.row[i], out.bs.nrows[i]))  return out;
 		}
 	}
-	out.writeStop();
+	wg.stop();
 	return out;
 }
 
@@ -338,7 +339,8 @@ SpatRaster SpatRaster::rasterizeGeom(SpatVector x, std::string unit, std::string
 		}
 		out.setNames({fun});
 		opt.ncopies = std::max(opt.ncopies, (size_t)4) * 8;
-		if (!out.writeStart(opt, filenames())) {
+		SpatWriteGuard wg(out);
+		if (!wg.start(opt, filenames())) {
 			return out;
 		}
 		for (size_t i=0; i < out.bs.n; i++) {
@@ -381,7 +383,7 @@ SpatRaster SpatRaster::rasterizeGeom(SpatVector x, std::string unit, std::string
 			}
 			if (!out.writeValues(v, out.bs.row[i], out.bs.nrows[i]))  return out;
 		}
-		out.writeStop();
+		wg.stop();
 		return(out);
 
 	}
@@ -394,12 +396,13 @@ SpatRaster SpatRaster::hardCopy(SpatOptions &opt) {
 		out.addWarning("raster has no values");
 		return out;
 	}
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
- 	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+ 	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -407,8 +410,8 @@ SpatRaster SpatRaster::hardCopy(SpatOptions &opt) {
 		readBlock(v, out.bs, i);
 		if (!out.writeBlock(v, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -519,9 +522,8 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 		out = geometry(1);
 	}
 
-	GDALDataset *vecDS = x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>());
+	GDALDatasetGuard vecDS(x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>()));
 	if (x.hasError()) {
-		if (vecDS != NULL) GDALClose(vecDS);
 		out.setError(x.getError());
 		return out;
 	}
@@ -536,7 +538,7 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 	ahLayers.push_back( hLyr );
 
 	std::string driver, filename;
-	GDALDatasetH rstDS;
+	GDALDatasetH rawRstDS = NULL;
 	double naval;
 
 	if (!opt.datatype_set) {
@@ -546,10 +548,10 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 	}
 
 
-	if (!getDSh(rstDS, out, filename, driver, naval, update, background, opt)) {
-		GDALClose(vecDS);
+	if (!getDSh(rawRstDS, out, filename, driver, naval, update, background, opt)) {
 		return out;
 	}
+	GDALDatasetGuard rstDS(rawRstDS);
 	if (std::isnan(value)) {
 		// passing NULL instead may also work.
 		value = naval;
@@ -559,24 +561,19 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 	std::iota(bands.begin(), bands.end(), 1);
 	std::vector<double> values(out.nlyr(), value);
 
-	char** papszOptions = NULL;
+	CSLGuard papszOptions;
 	CPLErr err;
 	if (touches) {
-		papszOptions = CSLSetNameValue(papszOptions, "ALL_TOUCHED", "TRUE");
+		papszOptions.setNameValue("ALL_TOUCHED", "TRUE");
 	}
 	err = GDALRasterizeLayers(rstDS, static_cast<int>(bands.size()), &(bands[0]),
 			1, &(ahLayers[0]), NULL, NULL, &(values[0]), papszOptions, NULL, NULL);
 
-	CSLDestroy(papszOptions);
-
-//	for (size_t i=0; i<ahGeometries.size(); i++) {
-//		OGR_G_DestroyGeometry(ahGeometries[i]);
-//	}
-	GDALClose(vecDS);
+	papszOptions.reset();
+	vecDS.close();
 
 	if ( err != CE_None ) {
 		out.setError("rasterization failed");
-		GDALClose(rstDS);
 		return out;
 	}
 
@@ -591,7 +588,7 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 	GDALComputeRasterMinMax(band, false, adfMinMax);
 	GDALSetRasterStatistics(band, adfMinMax[0], adfMinMax[1], -9999, -9999);
 
-	GDALClose(rstDS);
+	rstDS.close();
 	if (driver != "MEM") {
 		out = SpatRaster(filename, {-1}, {""}, {}, {}, false, false, {});
 	}
@@ -707,9 +704,8 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 	}
 
 
-	GDALDataset *vecDS = x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>());
+	GDALDatasetGuard vecDS(x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>()));
 	if (x.hasError()) {
-		if (vecDS != NULL) GDALClose(vecDS);
 		out.setError(x.getError());
 		return out;
 	}
@@ -728,10 +724,9 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 		}
 		OGRFeature::DestroyFeature( poFeature );
 	}
-	GDALClose(vecDS);
+	vecDS.close();
 
 	std::string driver;
-	GDALDatasetH rstDS;
 	double naval;
 	if (add) {	background = 0;	}
 	std::vector<int> bands(out.nlyr());
@@ -739,7 +734,8 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 	rep_each(values, out.nlyr());
 
 	SpatRaster temp = out;
-  	if (!out.writeStart(opt, filenames())) {
+	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		for (size_t i=0; i<ogrGeoms.size(); i++) {
 			OGR_G_DestroyGeometry(ogrGeoms[i]);
 		}
@@ -751,7 +747,7 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 	SpatRaster tmp;
 	SpatOptions topt(opt);
 
-	char** papszOptions = NULL;
+	CSLGuard papszOptions;
 
 	for (size_t i = 0; i < out.bs.n; i++) {
 
@@ -771,22 +767,23 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 				tmp = temp;
 			}
 		}
+		GDALDatasetH rawRstDS = NULL;
 		if (update) {
 			std::string filename;
-			if (!tmp.getDSh(rstDS, tmp, filename, driver, naval, update, background, topt)) {
+			if (!tmp.getDSh(rawRstDS, tmp, filename, driver, naval, update, background, topt)) {
 				hasError = true; break;
 			}
-		} else if (!tmp.getDShMEM(rstDS, tmp, naval, background, opt)) {
+		} else if (!tmp.getDShMEM(rawRstDS, tmp, naval, background, opt)) {
 			hasError = true; break;
 		}
-
+		GDALDatasetGuard rstDS(rawRstDS);
 
 		if (i == 0) for (double &d : values) d = std::isnan(d) ? naval : d;
 
 		CPLErr err;
 		if (ispol && touches && (nGeoms > 1)) {
 			// first to get the touches
-			if (i == 0) papszOptions = CSLSetNameValue(papszOptions, "ALL_TOUCHED", "TRUE");
+			if (i == 0) papszOptions.setNameValue("ALL_TOUCHED", "TRUE");
 			err = GDALRasterizeGeometries(rstDS,
 					static_cast<int>(bands.size()), &(bands[0]),
 					static_cast<int>(ogrGeoms.size()),
@@ -795,7 +792,6 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 
 			if ( err != CE_None ) {
 				tmp.setError("rasterization failed");
-				GDALClose(rstDS);
 				hasError = true; break;
 			}
 			//GDALFlushCache(rstDS);
@@ -809,9 +805,9 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 		} else {
 			if (i == 0)  {
 				if (touches) {
-					papszOptions = CSLSetNameValue(papszOptions, "ALL_TOUCHED", "TRUE");
+					papszOptions.setNameValue("ALL_TOUCHED", "TRUE");
 				} else if (add) {
-					papszOptions = CSLSetNameValue(papszOptions, "MERGE_ALG", "ADD");
+					papszOptions.setNameValue("MERGE_ALG", "ADD");
 				}
 			}
 			err = GDALRasterizeGeometries(rstDS,
@@ -824,36 +820,33 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 
 		if ( err != CE_None ) {
 			tmp.setError("rasterization failed");
-			GDALClose(rstDS);
 			hasError = true; break;
 		}
 
 		if (!tmp.from_gdalMEM(rstDS, false, true)) {
 			tmp.setError("rasterization failed");
-			GDALClose(rstDS);
 			hasError = true; break;
 		}
-		GDALClose(rstDS);
+		rstDS.close();
 
 		std::vector<double> v = tmp.getValues(-1, topt);
 		if (!out.writeBlock(v, i)) {
-			CSLDestroy(papszOptions);
 			for (size_t j=0; j<ogrGeoms.size(); j++) {
 				OGR_G_DestroyGeometry(ogrGeoms[j]);
 			}
-			if (update) readStop();
 			return out;
 		}
 	}
 
-	CSLDestroy(papszOptions);	
+	papszOptions.reset();
 	for (size_t i=0; i<ogrGeoms.size(); i++) {
 		OGR_G_DestroyGeometry(ogrGeoms[i]);
 	}
-	if (update) readStop();
-	out.writeStop();
-
-	if (hasError) return tmp; 
+	if (hasError) {
+		wg.abort();
+		return tmp;
+	}
+	wg.stop();
 
 	return out;
 }

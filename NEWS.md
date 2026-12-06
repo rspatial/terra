@@ -1,4 +1,4 @@
-# version 1.9-63
+# version 1.9-64
 
 ## bug fixes
 
@@ -7,6 +7,7 @@
 
 ## enhancements
 
+- C++ raster I/O and GDAL handle cleanup now use RAII guards (`SpatReadGuard` / `SpatWriteGuard`, plus `CSLGuard`, `GDALDatasetGuard`, `OSRGuard`, and `CPLErrorHandlerGuard`) to avoid not closing open connections. Failed or interrupted writes abort via `writeAbort()`, which closes the dataset and removes the incomplete output file
 - exact polygon extraction of raster values with a planar CRS now uses `GEOSGridIntersectionFractions` when GEOS >= 3.14 is available [#2247](https://github.com/rspatial/terra/issues/2247) by Edzer Pebesma
 - `resample` now warns when the input and target have different coordinate reference systems [#2196](https://github.com/rspatial/terra/issues/2196) by Márcia Barbosa
 

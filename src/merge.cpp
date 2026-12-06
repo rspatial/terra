@@ -209,15 +209,16 @@ SpatRaster SpatRasterCollection::blend(bool resample, std::string method, SpatOp
 
 	std::vector<RastInfo> ri = collect_info(*this);
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return out;
 	}
 	size_t total_lyrs = nl;
 	for (size_t i = 0; i < n; i++) total_lyrs += ri[i].nlyr;
 	opt.ncopies = std::max(opt.ncopies, total_lyrs);
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -267,13 +268,12 @@ SpatRaster SpatRasterCollection::blend(bool resample, std::string method, SpatOp
 		}
 
 		if (!out.writeValues(result, brow, bnrow)) {
-			readStop();
 			return out;
 		}
 	}
 
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 
 	if (warn > 0) {
 		out.addWarning(std::to_string(warn) + " raster(s) that did not share the base geometry of the first raster were resampled");
@@ -324,7 +324,8 @@ SpatRaster SpatRasterCollection::mosaic(std::string fun, bool resample, std::str
 
 	std::vector<RastInfo> ri = collect_info(*this);
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return out;
 	}
@@ -332,8 +333,8 @@ SpatRaster SpatRasterCollection::mosaic(std::string fun, bool resample, std::str
 	size_t total_lyrs = nl;
 	for (size_t i = 0; i < n; i++) total_lyrs += ri[i].nlyr;
 	opt.ncopies = std::max(opt.ncopies, total_lyrs);
-	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
@@ -406,13 +407,12 @@ SpatRaster SpatRasterCollection::mosaic(std::string fun, bool resample, std::str
 		}
 
 		if (!out.writeValues(result, brow, bnrow)) {
-			readStop();
 			return out;
 		}
 	}
 
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	if (warn > 0) {
 		out.addWarning(std::to_string(warn) + " raster(s) that did not share the base geometry of the first raster were resampled");
 	}
@@ -444,6 +444,11 @@ bool write_part(SpatRaster& out, SpatRaster r, const double& hxr, size_t& nl, bo
 		re = r.getExtent();
 	}
 
+	SpatReadGuard rg(r);
+	if (!rg.start()) {
+		out.setError(r.getError());
+		return false;
+	}
 	for (size_t i=0; i<bs.n; i++) {
 		std::vector<double> v, vout;
 		size_t row1  = out.rowFromY(r.yFromRow(bs.row[i]));
@@ -453,10 +458,6 @@ bool write_part(SpatRaster& out, SpatRaster r, const double& hxr, size_t& nl, bo
 		size_t ncols = col2-col1+1;
 		size_t nrows = row2-row1+1;
 
-		if (!r.readStart()) {
-			out.setError(r.getError());
-			return false;
-		}
 		r.readBlock(v, bs, i);
 		recycle(v, ncols * nrows * nl);
 
@@ -470,7 +471,7 @@ bool write_part(SpatRaster& out, SpatRaster r, const double& hxr, size_t& nl, bo
 		}
 		if (!out.writeValuesRect(v, row1, nrows, col1, ncols)) return false;
 	}
-	r.readStop();
+	rg.stop();
 	return true;
 }
 
@@ -515,7 +516,8 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 		}
 
 		opt.ncopies = std::max(opt.ncopies, size() + nl);
-		if (!out.writeStart(opt, filenames())) { return out; }
+		SpatWriteGuard wg(out);
+		if (!wg.start(opt, filenames())) { return out; }
 
 		std::vector<size_t> seq(n);
 		if (first) {
@@ -534,11 +536,10 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 				notfirst = i > 0;
 			}
 			if (!write_part(out, ds[seq[i]], hxr, nl, notfirst, method, warn, topt)) {
-				out.writeStop();
 				return out;
 			}
 		}
-		out.writeStop();
+		wg.stop();
 		if (warn > 0) {
 			out.addWarning(std::to_string(warn) + " raster(s) that did not share the base geometry of the first raster were resampled");
 		}
@@ -558,7 +559,8 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 
 		std::vector<RastInfo> ri = collect_info(*this);
 
-		if (!readStart()) {
+		SpatReadGuard rg(*this);
+		if (!rg.start()) {
 			out.setError(getError());
 			return out;
 		}
@@ -566,8 +568,8 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 		size_t total_lyrs = nl;
 		for (size_t i = 0; i < n; i++) total_lyrs += ri[i].nlyr;
 		opt.ncopies = std::max(opt.ncopies, total_lyrs);
-		if (!out.writeStart(opt, filenames())) {
-			readStop();
+		SpatWriteGuard wg(out);
+		if (!wg.start(opt, filenames())) {
 			return out;
 		}
 
@@ -620,13 +622,12 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 			}
 
 			if (!out.writeValues(result, brow, bnrow)) {
-				readStop();
 				return out;
 			}
 		}
 
-		out.writeStop();
-		readStop();
+		wg.stop();
+		rg.stop();
 		if (warn > 0) {
 			out.addWarning(std::to_string(warn) + " raster(s) that did not share the base geometry of the first raster were resampled");
 		}

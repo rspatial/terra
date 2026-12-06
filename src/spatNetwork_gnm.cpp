@@ -28,6 +28,7 @@
 //     ConnectFeatures() to register edges.
 
 #include "spatNetwork.h"
+#include "spatGuard.h"
 
 // Detect whether the GDAL build that we are linking against ships the
 // GNM headers AND is recent enough for the API we rely on. GNM has
@@ -120,34 +121,33 @@ bool SpatNetwork::write_gnm(std::string filename,
 		}
 	}
 
-	char **papszOptions = nullptr;
-	papszOptions = CSLAddNameValue(papszOptions, GNM_MD_NAME, net_name.c_str());
-	papszOptions = CSLAddNameValue(papszOptions, "OVERWRITE", "YES");
+	CSLGuard papszOptions;
+	papszOptions.setNameValue(GNM_MD_NAME, net_name.c_str());
+	papszOptions.setNameValue("OVERWRITE", "YES");
 	// GNM requires an SRS at create time. If we don't have one, hand it
 	// a placeholder that GDAL will accept as "unknown".
 	std::string srs_str = srs.wkt;
 	if (srs_str.empty()) srs_str = "LOCAL_CS[\"unknown\"]";
-	papszOptions = CSLAddNameValue(papszOptions, GNM_MD_SRS, srs_str.c_str());
+	papszOptions.setNameValue(GNM_MD_SRS, srs_str.c_str());
 	for (size_t i = 0; i < options.size(); i++) {
 		const std::string &kv = options[i];
 		std::string::size_type p = kv.find('=');
 		if (p != std::string::npos) {
 			std::string k = kv.substr(0, p);
 			std::string v = kv.substr(p + 1);
-			papszOptions = CSLAddNameValue(papszOptions, k.c_str(), v.c_str());
+			papszOptions.setNameValue(k.c_str(), v.c_str());
 		}
 	}
 
-	GDALDataset *poDS = poDriver->Create(parent_dir.c_str(), 0, 0, 0,
-	                                     GDT_Unknown, papszOptions);
-	CSLDestroy(papszOptions);
+	GDALDatasetGuard poDS(poDriver->Create(parent_dir.c_str(), 0, 0, 0,
+	                                     GDT_Unknown, papszOptions));
+	papszOptions.reset();
 	if (!poDS) {
 		setError("could not create GNM network at '" + filename + "'");
 		return false;
 	}
-	GNMGenericNetwork *poNet = dynamic_cast<GNMGenericNetwork *>(poDS);
+	GNMGenericNetwork *poNet = dynamic_cast<GNMGenericNetwork *>(poDS.ptr());
 	if (!poNet) {
-		GDALClose(poDS);
 		setError("created dataset is not a GNMGenericNetwork");
 		return false;
 	}
@@ -182,7 +182,6 @@ bool SpatNetwork::write_gnm(std::string filename,
 	// --- nodes layer ---------------------------------------------------
 	OGRLayer *poNodes = poNet->CreateLayer("nodes", pSRS, wkbPoint, nullptr);
 	if (!poNodes) {
-		GDALClose(poDS);
 		setError("could not create 'nodes' layer in GNM dataset");
 		return false;
 	}
@@ -202,7 +201,6 @@ bool SpatNetwork::write_gnm(std::string filename,
 	// --- edges layer ---------------------------------------------------
 	OGRLayer *poEdges = poNet->CreateLayer("edges", pSRS, wkbLineString, nullptr);
 	if (!poEdges) {
-		GDALClose(poDS);
 		setError("could not create 'edges' layer in GNM dataset");
 		return false;
 	}
@@ -257,7 +255,7 @@ bool SpatNetwork::write_gnm(std::string filename,
 		poNet->ConnectFeatures(f, t, edge_gfid[i], cost, invc, dir_const);
 	}
 
-	GDALClose(poDS);
+	poDS.close();
 	return true;
 #endif
 }
@@ -270,22 +268,22 @@ bool SpatNetwork::read_gnm(std::string filename) {
 	return false;
 #else
 	GDALAllRegister();
-	GDALDataset *poDS = (GDALDataset *) GDALOpenEx(filename.c_str(),
+	GDALDatasetGuard poDS((GDALDataset *) GDALOpenEx(filename.c_str(),
 		GDAL_OF_GNM | GDAL_OF_READONLY,
-		nullptr, nullptr, nullptr);
+		nullptr, nullptr, nullptr));
 	if (!poDS) {
 		// Some GDAL builds open GNM only when the GNM open option is the
 		// only mode bit; others require GDAL_OF_VECTOR alongside. Try
 		// the alternate combination before giving up.
-		poDS = (GDALDataset *) GDALOpenEx(filename.c_str(),
+		poDS.reset((GDALDataset *) GDALOpenEx(filename.c_str(),
 			GDAL_OF_GNM | GDAL_OF_VECTOR | GDAL_OF_READONLY,
-			nullptr, nullptr, nullptr);
+			nullptr, nullptr, nullptr));
 	}
 	if (!poDS) {
 		setError("could not open GNM dataset at " + filename);
 		return false;
 	}
-	GNMGenericNetwork *poNet = dynamic_cast<GNMGenericNetwork *>(poDS);
+	GNMGenericNetwork *poNet = dynamic_cast<GNMGenericNetwork *>(poDS.ptr());
 	if (!poNet) {
 		// Some GDAL builds with mismatched RTTI between the link unit
 		// and the loaded driver fail dynamic_cast even on valid GNM
@@ -294,11 +292,10 @@ bool SpatNetwork::read_gnm(std::string filename) {
 		GDALDriver *drv = poDS->GetDriver();
 		const char *drv_name = drv ? drv->GetDescription() : "";
 		if (drv_name && (EQUAL(drv_name, "GNMFile") || EQUAL(drv_name, "GNMDatabase"))) {
-			poNet = static_cast<GNMGenericNetwork *>(poDS);
+			poNet = static_cast<GNMGenericNetwork *>(poDS.ptr());
 		}
 	}
 	if (!poNet) {
-		GDALClose(poDS);
 		setError("dataset at " + filename + " is not a GNMGenericNetwork");
 		return false;
 	}
@@ -375,7 +372,6 @@ bool SpatNetwork::read_gnm(std::string filename) {
 		}
 	}
 	if (!poNodes || !poEdges) {
-		GDALClose(poDS);
 		setError("could not find a node (point) and an edge (line) layer "
 		         "in the GNM dataset");
 		return false;
@@ -469,38 +465,35 @@ bool SpatNetwork::read_gnm(std::string filename) {
 	// underlying file (`_gnm_graph.<ext>`) ourselves; the file naming
 	// is part of GNM's public on-disk format.
 	OGRLayer *poGraph = nullptr;
-	GDALDataset *poGraphDS = nullptr;
+	GDALDatasetGuard poGraphDS;
 	{
 		// Discover the storage extension by listing the network dir.
 		std::string graph_path;
-		char **papszFiles = VSIReadDir(filename.c_str());
+		CSLGuard papszFiles(VSIReadDir(filename.c_str()));
 		if (papszFiles) {
-			for (int i = 0; papszFiles[i] != nullptr; i++) {
+			for (int i = 0; papszFiles.get()[i] != nullptr; i++) {
 				// CPLGetBasename strips the directory and extension from
 				// a path. CPLGetBasenameSafe (GDAL >= 3.10) returns a
 				// std::string-like wrapper, but CPLGetBasename works
 				// across our entire supported GDAL range and is fine
 				// for a one-shot equality check.
-				const char *bn = CPLGetBasename(papszFiles[i]);
+				const char *bn = CPLGetBasename(papszFiles.get()[i]);
 				if (bn && EQUAL(bn, "_gnm_graph")) {
-					graph_path = filename + "/" + papszFiles[i];
+					graph_path = filename + "/" + papszFiles.get()[i];
 					break;
 				}
 			}
-			CSLDestroy(papszFiles);
 		}
 		if (!graph_path.empty()) {
-			poGraphDS = (GDALDataset *) GDALOpenEx(graph_path.c_str(),
+			poGraphDS.reset((GDALDataset *) GDALOpenEx(graph_path.c_str(),
 				GDAL_OF_VECTOR | GDAL_OF_READONLY,
-				nullptr, nullptr, nullptr);
+				nullptr, nullptr, nullptr));
 			if (poGraphDS && poGraphDS->GetLayerCount() > 0) {
 				poGraph = poGraphDS->GetLayer(0);
 			}
 		}
 	}
 	if (!poGraph) {
-		if (poGraphDS) GDALClose(poGraphDS);
-		GDALClose(poDS);
 		setError("the GNM dataset does not expose its graph (connections) layer");
 		return false;
 	}
@@ -510,7 +503,6 @@ bool SpatNetwork::read_gnm(std::string filename) {
 	int c_idx = gd->GetFieldIndex("connector");
 	int dir_idx = gd->GetFieldIndex("direction");
 	if (s_idx < 0 || t_idx < 0 || c_idx < 0) {
-		GDALClose(poDS);
 		setError("graph layer is missing source/target/connector fields");
 		return false;
 	}
@@ -550,8 +542,8 @@ bool SpatNetwork::read_gnm(std::string filename) {
 		if (dir_v == GNM_EDGE_DIR_BOTH) any_undirected = true;
 		else                            any_directed   = true;
 	}
-	if (poGraphDS) GDALClose(poGraphDS);
-	GDALClose(poDS);
+	poGraphDS.close();
+	poDS.close();
 
 	directed = any_directed && !any_undirected;
 

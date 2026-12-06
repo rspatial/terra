@@ -41,7 +41,8 @@ std::vector<std::vector<double>> SpatRaster::freq(bool bylayer, bool round, int 
 	BlockSize bs = getBlockSize(opt);
 	unsigned nc = ncol();
 	unsigned nl = nlyr();
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		return(out);
 	}
 
@@ -92,7 +93,7 @@ std::vector<std::vector<double>> SpatRaster::freq(bool bylayer, bool round, int 
 		for (double k : keys) out[0].push_back(k);
 		for (double k : keys) out[0].push_back((double)tabs[k]);
 	}
-	readStop();
+	rg.stop();
 	return(out);
 }
 
@@ -103,7 +104,8 @@ std::vector<size_t> SpatRaster::count(double value, bool bylayer, bool round, in
 	BlockSize bs = getBlockSize(opt);
 	unsigned nc = ncol();
 	unsigned nl = nlyr();
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		return(out);
 	}
 
@@ -145,7 +147,7 @@ std::vector<size_t> SpatRaster::count(double value, bool bylayer, bool round, in
 			}
 		}
 	}
-	readStop();
+	rg.stop();
 	return(out);
 }
 
@@ -175,12 +177,13 @@ SpatRaster SpatRaster::quantile(std::vector<double> probs, bool narm, SpatOption
 	out.source[0].names = double_to_string(probs, "q");
   	if (!hasValues()) { return out; }
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-  	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+  	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	unsigned nl = nlyr();
@@ -202,8 +205,8 @@ SpatRaster SpatRaster::quantile(std::vector<double> probs, bool narm, SpatOption
 		}
 		if (!out.writeBlock(b, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -243,7 +246,8 @@ std::vector<std::vector<double>> SpatRaster::unique(bool bylayer, double digits,
 	unsigned nc = ncol();
 	unsigned nl = nlyr();
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		return(out);
 	}
 
@@ -327,7 +331,7 @@ std::vector<std::vector<double>> SpatRaster::unique(bool bylayer, double digits,
 			}
 		}
 	}
-	readStop();
+	rg.stop();
 	return(out);
 }
 
@@ -437,11 +441,13 @@ SpatDataFrame SpatRaster::zonal_old(SpatRaster z, std::string fun, bool narm, Sp
 	if (fun == "min") initv = posinf;
 	std::vector<std::vector<double>> stats(nl, std::vector<double>(u.size(), initv));
 	std::vector<std::vector<double>> cnt(nl, std::vector<double>(u.size(), 0));
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-	if (!z.readStart()) {
+	SpatReadGuard z_rg(z);
+	if (!z_rg.start()) {
 		out.setError(z.getError());
 		return(out);
 	}
@@ -476,8 +482,8 @@ SpatDataFrame SpatRaster::zonal_old(SpatRaster z, std::string fun, bool narm, Sp
 			jointstats(u, v, zvr, fun, narm, stats[0], cnt[0]);
 		}
 	}
-	readStop();
-	z.readStop();
+	rg.stop();
+	z_rg.stop();
 
 
 	if (fun=="mean") {
@@ -941,21 +947,21 @@ SpatDataFrame SpatRaster::zonal(SpatRaster z, SpatRaster g, std::string fun, boo
 		return spout;
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-	if (!z.readStart()) {
-		readStop();
+	SpatReadGuard z_rg(z);
+	if (!z_rg.start()) {
 		out.setError(z.getError());
 		return(out);
 	}
 	opt.ncopies = 6;
 	std::vector<SpatCategories> cats;
+	SpatReadGuard g_rg;
 	if (groups) {
-		if (!g.readStart()) {
-			readStop();
-			z.readStop();
+		if (!g_rg.start(g)) {
 			out.setError(g.getError());
 			return(out);
 		}
@@ -1015,9 +1021,9 @@ SpatDataFrame SpatRaster::zonal(SpatRaster z, SpatRaster g, std::string fun, boo
 			}
 		}
 	}
-	readStop();
-	z.readStop();
-	if (groups) g.readStop();
+	rg.stop();
+	z_rg.stop();
+	g_rg.stop();
 
 	std::vector<double> zone;
 	std::vector<std::string> nms = getNames();
@@ -1198,18 +1204,18 @@ SpatDataFrame SpatRaster::zonal_weighted(SpatRaster z, SpatRaster w, bool narm, 
 		out.addWarning("only the first weights layer is used");
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
-	if (!z.readStart()) {
-		readStop();
+	SpatReadGuard z_rg(z);
+	if (!z_rg.start()) {
 		out.setError(z.getError());
 		return(out);
 	}
-	if (!w.readStart()) {
-		readStop();
-		z.readStop();
+	SpatReadGuard w_rg(w);
+	if (!w_rg.start()) {
 		out.setError(w.getError());
 		return(out);
 	}
@@ -1251,9 +1257,9 @@ SpatDataFrame SpatRaster::zonal_weighted(SpatRaster z, SpatRaster w, bool narm, 
 		}
 	}
 
-	readStop();
-	z.readStop();
-	w.readStop();
+	rg.stop();
+	z_rg.stop();
+	w_rg.stop();
 
 	std::vector<double> zone;
 	std::vector<std::string> nms = getNames();
@@ -1580,7 +1586,8 @@ std::vector<double> SpatRaster::crosstab(int digits, bool narm, SpatOptions &opt
     BlockSize bs = getBlockSize(opt);
     unsigned nc = ncol();
     unsigned nl = nlyr();
-    if (!readStart()) {
+    SpatReadGuard rg(*this);
+    if (!rg.start()) {
         return(out);
     }
 
@@ -1602,7 +1609,7 @@ std::vector<double> SpatRaster::crosstab(int digits, bool narm, SpatOptions &opt
             tab[row]++;
         }
     }
-    readStop();
+    rg.stop();
 
     std::vector<std::vector<double>> keys;
     for (auto const& p : tab) keys.push_back(p.first);

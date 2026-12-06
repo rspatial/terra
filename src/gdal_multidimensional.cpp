@@ -1169,9 +1169,9 @@ bool SpatRaster::constructFromFileMulti(std::string fname, std::vector<int> subd
 
 	TerraGDALErrorHandlerScope gdal_err_scope;
 
-	char ** drvs = NULL;
+	CSLGuard drvs;
 	for (size_t i=0; i<drivers.size(); i++) {
-		drvs = CSLAddString(drvs, drivers[i].c_str());
+		drvs.addString(drivers[i].c_str());
 	}
 
 	// Classic GRIB remaps 0-360 to -180-180 and rewraps pixels (GRIB_ADJUST_LONGITUDE_RANGE).
@@ -1183,8 +1183,7 @@ bool SpatRaster::constructFromFileMulti(std::string fname, std::vector<int> subd
 	CPLSetThreadLocalConfigOption("GRIB_ADJUST_LONGITUDE_RANGE", "NO");
 
     auto poDataset = std::unique_ptr<GDALDataset>(GDALDataset::Open(fname.c_str(), GDAL_OF_MULTIDIM_RASTER, drvs));
-	CSLDestroy(drvs);
-	drvs = NULL;
+	drvs.reset();
 
 	CPLSetThreadLocalConfigOption("GRIB_ADJUST_LONGITUDE_RANGE",
 		prev_grib_adj ? prev_grib_adj_str.c_str() : nullptr);
@@ -1360,12 +1359,12 @@ bool SpatRaster::readStartMulti(size_t src) {
 		m_mdCacheDataset.reset();
 		m_mdCacheKey.clear();
 
-		char ** drvs = NULL;
+		CSLGuard drvs;
 		for (size_t i=0; i<source[src].open_drivers.size(); i++) {
-			drvs = CSLAddString(drvs, source[src].open_drivers[i].c_str());
+			drvs.addString(source[src].open_drivers[i].c_str());
 		}
 		GDALDataset *rawDs = GDALDataset::Open(source[src].filename.c_str(), GDAL_OF_MULTIDIM_RASTER, drvs);
-		CSLDestroy(drvs);
+		drvs.reset();
 		if (!rawDs) {
 			setError("not a good dataset");
 			return false;
@@ -1426,13 +1425,13 @@ bool SpatRaster::open_gdal_multidim(GDALDatasetH &hDS, size_t src) {
 	if (!source[src].is_multidim) return false;
 	if (source[src].m_dims.size() < 2) return false;
 
-	char ** drvs = NULL;
+	CSLGuard drvs;
 	for (size_t i=0; i<source[src].open_drivers.size(); i++) {
-		drvs = CSLAddString(drvs, source[src].open_drivers[i].c_str());
+		drvs.addString(source[src].open_drivers[i].c_str());
 	}
 	std::unique_ptr<GDALDataset> mds(
 		GDALDataset::Open(source[src].filename.c_str(), GDAL_OF_MULTIDIM_RASTER, drvs));
-	CSLDestroy(drvs);
+	drvs.reset();
 	if (!mds) return false;
 
 	std::shared_ptr<GDALGroup> root = mds->GetRootGroup();
@@ -1882,11 +1881,9 @@ bool SpatRaster::writeStartMulti(SpatOptions &opt, const std::vector<std::string
     GDALDriver *poDriver;
     poDriver = GetGDALDriverManager()->GetDriverByName(driver.c_str());
 
-	GDALDataset *poDS;
-    poDS = poDriver->CreateMultiDimensional(filename.c_str(), NULL, NULL);
-	if (poDS == NULL) {
+	GDALDatasetGuard poDS(poDriver->CreateMultiDimensional(filename.c_str(), NULL, NULL));
+	if (!poDS) {
 		setError("failed writing "+ driver + " file");
-		GDALClose( (GDALDatasetH) poDS );
 		return false;
 	}
 
@@ -1941,7 +1938,7 @@ bool SpatRaster::writeStartMulti(SpatOptions &opt, const std::vector<std::string
 	}
 
 	source[0].m_array = var;
-	source[0].gdalconnection = poDS;
+	source[0].gdalconnection = poDS.releasePtr();
 
 	return true;
 }
@@ -1957,7 +1954,10 @@ bool SpatRaster::writeValuesMulti(std::vector<double> &vals, size_t startrow, si
 bool SpatRaster::writeStopMulti() {
 	//GDALMDArrayRelease(
 	source[0].m_array.reset();
-	GDALClose( source[0].gdalconnection );
+	if (source[0].gdalconnection != NULL) {
+		GDALClose( source[0].gdalconnection );
+		source[0].gdalconnection = NULL;
+	}
 	return true;
 }
 

@@ -15,6 +15,9 @@
 // You should have received a copy of the GNU General Public License
 // along with spat. If not, see <http://www.gnu.org/licenses/>.
 
+#ifndef SPATRASTER_GUARD
+#define SPATRASTER_GUARD
+
 #include <fstream>
 #include <numeric>
 #include <map>
@@ -663,6 +666,7 @@ class SpatRaster {
 
 		//bool writeValues2(std::vector<std::vector<double>> &vals, size_t startrow, size_t nrows);
 		bool writeStop();
+		void writeAbort();
 		bool writeHDR(std::string filename);
 		std::string make_vrt(std::vector<std::string> filenames, std::vector<std::string> options, SpatOptions &opt);
 		bool write_aux_json(std::string filename);
@@ -1094,4 +1098,8 @@ class SpatRaster {
 
 //		SpatRaster panSharpen(SpatRaster pan, SpatOptions &opt);	
 };
+
+#include "spatGuard.h"
+
+#endif // SPATRASTER_GUARD
 

@@ -21,6 +21,7 @@
 
 #include "ogrsf_frmts.h"
 #include "ogr_spatialref.h"
+#include "spatGuard.h"
 
 #include "crs.h"
 #include "NA.h"
@@ -602,10 +603,10 @@ std::vector<std::string> SpatVector::layer_names(std::string filename) {
 	//	return out;
 	//}
 
-    GDALDataset *poDS = static_cast<GDALDataset*>(GDALOpenEx(filename.c_str(), GDAL_OF_VECTOR,
-				NULL, NULL, NULL ));
+    GDALDatasetGuard poDS(static_cast<GDALDataset*>(GDALOpenEx(filename.c_str(), GDAL_OF_VECTOR,
+				NULL, NULL, NULL )));
 
-    if( poDS == NULL ) {
+    if( !poDS ) {
         setError("Cannot open this dataset" );
 		return out;
     }
@@ -621,7 +622,6 @@ std::vector<std::string> SpatVector::layer_names(std::string filename) {
 		}
 	}
 
-	GDALClose(poDS);
 	return out;
 }
 
@@ -680,10 +680,9 @@ bool layerQueryFilter(GDALDataset *&poDS, OGRLayer *&poLayer, std::string &layer
 		} else if (filter.nrow() > 1) {
 			filter = filter.aggregate(true);
 		}
-		GDALDataset *filterDS = filter.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>());
+		GDALDatasetGuard filterDS(filter.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>()));
 		if (filter.hasError()) {
 			//setError(filter.getError());
-			GDALClose(filterDS);
 			errmsg = "filter has error";
 			return false;
 		}
@@ -696,7 +695,6 @@ bool layerQueryFilter(GDALDataset *&poDS, OGRLayer *&poLayer, std::string &layer
 			OGRGeometryFactory::destroyGeometry(fGeometry);
 		}
 		OGRFeature::DestroyFeature( fFeature );
-		GDALClose(filterDS);
 	} else if (!ext.empty()) {
 		poLayer->SetSpatialFilterRect(ext[0], ext[2], ext[1], ext[3]);
 	}
@@ -938,23 +936,24 @@ static std::string kmz_vsizip_fallback(const std::string &fname) {
 
 bool SpatVector::read(std::string fname, std::string layer, std::string query, std::vector<double> ext, SpatVector filter, bool as_proxy, std::string what, std::string dialect, std::vector<std::string> options) {
 
-	char ** openops = NULL;
+	CSLGuard openops;
 	for (size_t i=0; i<options.size(); i++) {
 		std::vector<std::string> opt = strsplit(options[i], "=");
 		if (opt.size() == 2) {
-			openops = CSLSetNameValue(openops, opt[0].c_str(), opt[1].c_str());
+			openops.setNameValue(opt[0].c_str(), opt[1].c_str());
 		}
 	}
 
-    GDALDataset *poDS = static_cast<GDALDataset*>(GDALOpenEx( fname.c_str(), GDAL_OF_VECTOR, NULL, openops, NULL ));
-	if (poDS == NULL) {
+    GDALDatasetGuard poDS(static_cast<GDALDataset*>(GDALOpenEx( fname.c_str(), GDAL_OF_VECTOR, NULL, openops, NULL )));
+	if (!poDS) {
 		std::string alt = kmz_vsizip_fallback(fname);
 		if (!alt.empty()) {
-			poDS = static_cast<GDALDataset*>(GDALOpenEx( alt.c_str(), GDAL_OF_VECTOR, NULL, openops, NULL ));
-			if (poDS != NULL) fname = alt;
+			poDS.reset(static_cast<GDALDataset*>(GDALOpenEx( alt.c_str(), GDAL_OF_VECTOR, NULL, openops, NULL )));
+			if (poDS) fname = alt;
 		}
 	}
-    if( poDS == NULL ) {
+	openops.reset();
+    if( !poDS ) {
 		if (looks_like_gdal_dsn(fname)) {
 			setError("Cannot open this file as a SpatVector: " + fname);
 		} else if (!file_exists(fname)) {
@@ -966,8 +965,9 @@ bool SpatVector::read(std::string fname, std::string layer, std::string query, s
 		}
 		return false;
     }
-	bool success = read_ogr(poDS, layer, query, ext, filter, as_proxy, what, dialect);
-	if (poDS != NULL) GDALClose( poDS );
+	GDALDataset *rawDS = poDS.ptr();
+	bool success = read_ogr(rawDS, layer, query, ext, filter, as_proxy, what, dialect);
+	poDS.close();
 	if (fname.substr(0, 1) != "{") { // not json
 		source = fname;
 	}
@@ -1186,15 +1186,15 @@ bool SpatVectorCollection::read_ogr(GDALDataset *&poDS, std::string layer, std::
 
 bool SpatVectorCollection::read(std::string fname, std::string layer, std::string query, std::string dialect, std::vector<double> extent, SpatVector filter) {
     //OGRRegisterAll();
-    GDALDataset *poDS = static_cast<GDALDataset*>(GDALOpenEx( fname.c_str(), GDAL_OF_VECTOR, NULL, NULL, NULL ));
-	if (poDS == NULL) {
+    GDALDatasetGuard poDS(static_cast<GDALDataset*>(GDALOpenEx( fname.c_str(), GDAL_OF_VECTOR, NULL, NULL, NULL )));
+	if (!poDS) {
 		std::string alt = kmz_vsizip_fallback(fname);
 		if (!alt.empty()) {
-			poDS = static_cast<GDALDataset*>(GDALOpenEx( alt.c_str(), GDAL_OF_VECTOR, NULL, NULL, NULL ));
-			if (poDS != NULL) fname = alt;
+			poDS.reset(static_cast<GDALDataset*>(GDALOpenEx( alt.c_str(), GDAL_OF_VECTOR, NULL, NULL, NULL )));
+			if (poDS) fname = alt;
 		}
 	}
-    if( poDS == NULL ) {
+    if( !poDS ) {
 		if (looks_like_gdal_dsn(fname)) {
 			setError("Cannot open this file as a SpatVector: " + fname);
 		} else if (!file_exists(fname)) {
@@ -1204,8 +1204,9 @@ bool SpatVectorCollection::read(std::string fname, std::string layer, std::strin
 		}
 		return false;
     }
-	bool success = read_ogr(poDS, layer, query, dialect, extent, filter);
-	if (poDS != NULL) GDALClose( poDS );
+	GDALDataset *rawDS = poDS.ptr();
+	bool success = read_ogr(rawDS, layer, query, dialect, extent, filter);
+	poDS.close();
 	return success;
 }
 

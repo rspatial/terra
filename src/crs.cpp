@@ -353,15 +353,15 @@ bool can_transform(std::string fromCRS, std::string toCRS) {
 	}
 
 	OGRCoordinateTransformation *poCT = nullptr;
-    CPLPushErrorHandler(EmptyErrorHandler);
-	try {
-		poCT = OGRCreateCoordinateTransformation(&source, &target);
-	} catch(...) {
-		CPLPopErrorHandler();
-		OCTDestroyCoordinateTransformation(poCT);
-		return false;
+	{
+		CPLErrorHandlerGuard errGuard(EmptyErrorHandler);
+		try {
+			poCT = OGRCreateCoordinateTransformation(&source, &target);
+		} catch(...) {
+			OCTDestroyCoordinateTransformation(poCT);
+			return false;
+		}
 	}
-    CPLPopErrorHandler();
 	if (poCT == NULL) {
 		OCTDestroyCoordinateTransformation(poCT);
 		return false;

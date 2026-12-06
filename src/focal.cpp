@@ -552,15 +552,16 @@ SpatRaster SpatRaster::focal(std::vector<unsigned> w, std::vector<double> m, dou
 		return out;
 	}
 
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		out.setError(getError());
 		return(out);
 	}
 //	opt.ncopies += 2;
 	opt.minrows = w[0] > nr ? nr : w[0];
 
- 	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+ 	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	size_t hw0 = w[0]/2;
@@ -638,8 +639,8 @@ SpatRaster SpatRaster::focal(std::vector<unsigned> w, std::vector<double> m, dou
 		}
 		if (!out.writeBlock(voutcomb, i)) return out;
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return(out);
 }
 
@@ -1254,10 +1255,12 @@ SpatRaster SpatRaster::focal2(std::vector<unsigned> w, std::vector<double> m, do
 	if (w[0] > (nr * 2)) { out.setError("nrow(w) > 2 * nrow(x)"); return out; }
 	if (w[1] > (nc * 2)) { out.setError("ncol(w) > 2 * ncol(x)"); return out; }
 
-	if (!readStart()) { out.setError(getError()); return out; }
+	SpatReadGuard rg(*this);
+	if (!rg.start()) { out.setError(getError()); return out; }
 
 	opt.minrows = w[0] > nr ? nr : w[0];
-	if (!out.writeStart(opt, filenames())) { readStop(); return out; }
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) { return out; }
 
 	const size_t hw0 = w[0] / 2;
 
@@ -1269,7 +1272,6 @@ SpatRaster SpatRaster::focal2(std::vector<unsigned> w, std::vector<double> m, do
 	if (!is_sum && !is_mean) {
 		if (!haveFun(fun)) {
 			out.setError("unknown function argument");
-			readStop();
 			return out;
 		}
 		fFun = getFun(fun);
@@ -1383,10 +1385,10 @@ SpatRaster SpatRaster::focal2(std::vector<unsigned> w, std::vector<double> m, do
 				voutcomb.insert(voutcomb.end(), vout.begin(), vout.end());
 			}
 		}
-		if (!out.writeBlock(voutcomb, i)) { readStop(); return out; }
+		if (!out.writeBlock(voutcomb, i)) { return out; }
 	}
-	out.writeStop();
-	readStop();
+	wg.stop();
+	rg.stop();
 	return out;
 }
 

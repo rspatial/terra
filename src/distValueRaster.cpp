@@ -251,8 +251,8 @@ SpatRaster SpatRaster::distance_crds_vals(std::vector<double>& x, std::vector<do
 		opt.progress = opt.progress * 2;
 	}
 
- 	if (!out.writeStart(opt, filenames())) {
-		readStop();
+	SpatWriteGuard wg(out);
+ 	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 	std::vector<double> cells;
@@ -275,7 +275,8 @@ SpatRaster SpatRaster::distance_crds_vals(std::vector<double>& x, std::vector<do
 
 	std::vector<double> rv;
 	if (skip) {
-		if (!readStart()) {
+		SpatReadGuard rg(*this);
+		if (!rg.start()) {
 			out.setError(getError());
 			return(out);
 		}
@@ -307,7 +308,7 @@ SpatRaster SpatRaster::distance_crds_vals(std::vector<double>& x, std::vector<do
 			}	
 			if (!out.writeBlock(dv, i)) return out;
 		}
-		readStop();
+		rg.stop();
 	} else {
 		for (size_t i = 0; i < out.bs.n; i++) {
 			double toy = yFromRow(out.bs.row[i] + out.bs.nrows[i] - 1);
@@ -337,7 +338,7 @@ SpatRaster SpatRaster::distance_crds_vals(std::vector<double>& x, std::vector<do
 			if (!out.writeBlock(dv, i)) return out;
 		}
 	}
-	out.writeStop();
+	wg.stop();
 	return(out);
 }
 

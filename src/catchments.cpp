@@ -399,13 +399,13 @@ SpatRaster  SpatRaster::watershed2(int pp_offset,SpatOptions &opt) {
   ///see
   //watershed_v1(&p[0],nx,ny,pp_offset,pOut.begin());
   watershed_v2(&p[0],nx,ny,pp_offset,&pOutv[0]);
-  if (!out.writeStart(opt,filenames())) {
-    readStop();
+  SpatWriteGuard wg(out);
+  if (!wg.start(opt,filenames())) {
     return out;
   }
   // out.writeValues(pOutv,0,ny,0,nx); UNTIL 20220725
-  out.writeValues(pOutv,0,ny); //,0,nx); // LOOK AT writeValuesGDAL
-  out.writeStop();
+  if (!out.writeValues(pOutv,0,ny)) return out; //,0,nx); // LOOK AT writeValuesGDAL
+  wg.stop();
   return out;
 
   //return(pOut);
@@ -586,13 +586,13 @@ SpatRaster  SpatRaster::pitfinder2(int pits_on_boundary, SpatOptions &opt) {
 
   ///see
   pitfinder(&p[0],nx,ny,&pOutv[0],pits_on_boundary);
-  if (!out.writeStart(opt,filenames())) {
-    readStop();
+  SpatWriteGuard wg(out);
+  if (!wg.start(opt,filenames())) {
     return out;
   }
   // out.writeValues(pOutv,0,ny,0,nx); UNTIL 20220725
-  out.writeValues(pOutv,0,ny); //,0,nx); // LOOK AT writeValuesGDAL
-  out.writeStop();
+  if (!out.writeValues(pOutv,0,ny)) return out; //,0,nx); // LOOK AT writeValuesGDAL
+  wg.stop();
   return out;
 
   //return(pOut);
@@ -696,13 +696,13 @@ void NIDP(int* pnext, int nx, int ny,double* nidp_value) {
 
    NextCell(&p[0],nx,ny,&pnext[0]);
    NIDP(&pnext[0],nx,ny,&nidp_value[0]); 
-   if (!out.writeStart(opt,filenames())) {
-     readStop();
+   SpatWriteGuard wg(out);
+   if (!wg.start(opt,filenames())) {
      return out;
    }
    // out.writeValues(pOutv,0,ny,0,nx); UNTIL 20220725
-   out.writeValues(nidp_value,0,ny); //,0,nx); // LOOK AT writeValuesGDAL
-   out.writeStop();
+   if (!out.writeValues(nidp_value,0,ny)) return out; //,0,nx); // LOOK AT writeValuesGDAL
+   wg.stop();
    return out;
 
    //return(pOut);
@@ -804,13 +804,13 @@ SpatRaster  SpatRaster::flowAccu2(SpatOptions &opt) {
   NextCell(&p[0],nx,ny,&pnext[0]);
   NIDP(&pnext[0],nx,ny,&nidp_value[0]); 
   FlowAccu(&pnext[0],nx,ny,&nidp_value[0],&flowaccu_value[0]);
-  if (!out.writeStart(opt,filenames())) {
-    readStop();
+  SpatWriteGuard wg(out);
+  if (!wg.start(opt,filenames())) {
     return out;
   }
   // out.writeValues(pOutv,0,ny,0,nx); UNTIL 20220725
-  out.writeValues(flowaccu_value,0,ny); //,0,nx); // LOOK AT writeValuesGDAL
-  out.writeStop();
+  if (!out.writeValues(flowaccu_value,0,ny)) return out; //,0,nx); // LOOK AT writeValuesGDAL
+  wg.stop();
   return out;
 
   //return(pOut);
@@ -840,13 +840,13 @@ SpatRaster  SpatRaster::flowAccu2_weight(SpatRaster weight,SpatOptions &opt) {
   NIDP(&pnext[0],nx,ny,&nidp_value[0]); 
   FlowAccu_weight(&pnext[0],nx,ny,&nidp_value[0],&flowaccu_value[0],&weigh[0]);
 
-  if (!out.writeStart(opt,filenames())) {
-    readStop();
+  SpatWriteGuard wg(out);
+  if (!wg.start(opt,filenames())) {
     return out;
   }
   // out.writeValues(pOutv,0,ny,0,nx); UNTIL 20220725
-  out.writeValues(flowaccu_value,0,ny); //,0,nx); // LOOK AT writeValuesGDAL
-  out.writeStop();
+  if (!out.writeValues(flowaccu_value,0,ny)) return out; //,0,nx); // LOOK AT writeValuesGDAL
+  wg.stop();
   return out;
 
 
@@ -1385,14 +1385,14 @@ SpatRaster  SpatRaster::d8ltd(double lambda,int use_lad,int max_iters,SpatOption
     if (!d8ltd_computation(&e[0],nx,ny,L,lambda,use_lad,max_iters,&pflow[0])) {
       out.addWarning("exceeded the maximum number of iterations in d8ltd/d8lad flow directions computation");
     }
-    if (!out.writeStart(opt,filenames())) {
-      readStop();
+    SpatWriteGuard wg(out);
+    if (!wg.start(opt,filenames())) {
       return out;
     }    
     // convert pflow ....
     // out.writeValues(pOutv,0,ny,0,nx); UNTIL 20220725
-    out.writeValues(pflow,0,ny); //,0,nx); // LOOK AT writeValuesGDAL
-    out.writeStop();
+    if (!out.writeValues(pflow,0,ny)) return out; //,0,nx); // LOOK AT writeValuesGDAL
+    wg.stop();
     // DEALLOC 
     return out;
 }  
@@ -1572,13 +1572,13 @@ SpatRaster  SpatRaster::pitfillerm(SpatRaster pits,SpatRaster flowdirs,int niter
       out.addWarning("exceeded the maximum number of iterations in d8ltd/d8lad flow directions computation");
     } 
 
-    if (!out.writeStart(opt,filenames())) {
-      readStop();
+    SpatWriteGuard wg(out);
+    if (!wg.start(opt,filenames())) {
       return out;
     }
 
-    out.writeValues(eout,0,ny); 
-    out.writeStop();
+    if (!out.writeValues(eout,0,ny)) return out; 
+    wg.stop();
     return out;
 }
 

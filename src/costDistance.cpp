@@ -83,12 +83,14 @@ SpatRaster SpatRaster::costDistanceDijkstra(double target, double m, bool grid,
 
 	// ── read friction surface ────────────────────────────────────────────
 	std::vector<double> v;
-	if (!readStart()) {
-		out.setError(getError());
-		return out;
+	{
+		SpatReadGuard rg(*this);
+		if (!rg.start()) {
+			out.setError(getError());
+			return out;
+		}
+		readValues(v, 0, nr, 0, nc);
 	}
-	readValues(v, 0, nr, 0, nc);
-	readStop();
 
 	// ── precompute per-row step distances ────────────────────────────────
 	// cost mode : half-step (multiplied by sum of two frictions = avg × dist)
@@ -689,7 +691,8 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 	SpatRaster second = geometry(nearest ? 2 : 1);
     std::vector<double> d, v, vv;
 	std::vector<double> id_vec, idabove;
-	if (!readStart()) {
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
 		first.setError(getError());
 		return(first);
 	}
@@ -701,131 +704,120 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 	std::vector<double> vabove(nc, 0);
 	if (nearest) idabove.assign(nc, NAN);
 	double lat = 0;
-	if (old.hasValues()) {
-		if (!old.readStart()) {
-			readStop();
-			first.setError(old.getError());
-			return(first);
-		}
-		if (!first.writeStart(opt, filenames())) {
-			readStop();
-			old.readStop();
-			return first;
-		}
-
-		block_offset = 0;
-		for (size_t i = 0; i < first.bs.n; i++) {
-			readBlock(v, first.bs, i);
-			if (lonlat) {
-				lat = yFromRow(first.bs.row[i]);
+	SpatReadGuard old_rg;
+	{
+		SpatWriteGuard first_wg(first);
+		if (old.hasValues()) {
+			if (!old_rg.start(old)) {
+				first.setError(old.getError());
+				return(first);
 			}
-			bool np = (i==0) && npole;
-			bool sp = (i==first.bs.n-1) && spole;
-			if (target != 0) {
-				for (size_t j=0; j<v.size(); j++) {
+			if (!first_wg.start(opt, filenames())) {
+				return first;
+			}
+
+			block_offset = 0;
+			for (size_t i = 0; i < first.bs.n; i++) {
+				readBlock(v, first.bs, i);
+				if (lonlat) {
+					lat = yFromRow(first.bs.row[i]);
+				}
+				bool np = (i==0) && npole;
+				bool sp = (i==first.bs.n-1) && spole;
+				if (target != 0) {
+					for (size_t j=0; j<v.size(); j++) {
+						if (v[j] == target) {
+							v[j] = 0;
+						}
+					}
+				}
+				old.readBlock(d, first.bs, i);
+				if (nearest) {
+					size_t bsz = first.bs.nrows[i] * nc;
+					id_vec.assign(bsz, NAN);
+					for (size_t j = 0; j < bsz; j++) {
+						if (d[j] == 0 && !std::isnan(v[j])) {
+							id_vec[j] = (double)(block_offset + j + 1);
+						}
+					}
+				}
+				if (grid) {
+					grid_dist(d, dabove, v, vabove, res, first.bs.nrows[i], nc, m, lonlat, lat, -1, global, np, sp, id_vec, idabove);
+				} else {
+					cost_dist(d, dabove, v, vabove, res, first.bs.nrows[i], nc, m, lonlat, lat, -1, global, np, sp, id_vec, idabove);
+				}
+				if (nearest) {
+					std::vector<double> combined(d);
+					combined.insert(combined.end(), id_vec.begin(), id_vec.end());
+					if (!first.writeValues(combined, first.bs.row[i], first.bs.nrows[i])) {
+						return first;
+					}
+				} else {
+					if (!first.writeValues(d, first.bs.row[i], first.bs.nrows[i])) {
+						return first;
+					}
+				}
+				block_offset += first.bs.nrows[i] * nc;
+			}
+		} else {
+			if (!first_wg.start(opt, filenames())) {
+				return first;
+			}
+			converged = false;
+			block_offset = 0;
+			for (size_t i = 0; i < first.bs.n; i++) {
+				if (lonlat) {
+					lat = yFromRow(first.bs.row[i]);
+				}
+				bool np = (i==0) && npole;
+				bool sp = (i==first.bs.n-1) && spole;
+				readBlock(v, first.bs, i);
+				size_t bsz = v.size();
+				d.clear();
+				d.resize(bsz, NAN);
+				if (nearest) id_vec.assign(bsz, NAN);
+				for (size_t j = 0; j < bsz; j++) {
 					if (v[j] == target) {
 						v[j] = 0;
+						d[j] = 0;
+						if (nearest) id_vec[j] = (double)(block_offset + j + 1);
+					} else if ((!grid) && (v[j] < 0)) {
+						first.setError("negative friction values not allowed");
+						return first;
 					}
 				}
-			}
-			old.readBlock(d, first.bs, i);
-			if (nearest) {
-				size_t bsz = first.bs.nrows[i] * nc;
-				id_vec.assign(bsz, NAN);
-				for (size_t j = 0; j < bsz; j++) {
-					if (d[j] == 0 && !std::isnan(v[j])) {
-						id_vec[j] = (double)(block_offset + j + 1);
+				if (grid) {
+					grid_dist(d, dabove, v, vabove, res, first.bs.nrows[i], nc, m, lonlat, lat, -1, global, np, sp, id_vec, idabove);
+				} else {
+					cost_dist(d, dabove, v, vabove, res, first.bs.nrows[i], nc, m, lonlat, lat, -1, global, np, sp, id_vec, idabove);
+				}
+				if (nearest) {
+					std::vector<double> combined(d);
+					combined.insert(combined.end(), id_vec.begin(), id_vec.end());
+					if (!first.writeValuesRect(combined, first.bs.row[i], first.bs.nrows[i], 0, nc)) {
+						return first;
+					}
+				} else {
+					if (!first.writeValuesRect(d, first.bs.row[i], first.bs.nrows[i], 0, nc)) {
+						return first;
 					}
 				}
+				block_offset += bsz;
 			}
-			if (grid) {
-				grid_dist(d, dabove, v, vabove, res, first.bs.nrows[i], nc, m, lonlat, lat, -1, global, np, sp, id_vec, idabove);
-			} else {
-				cost_dist(d, dabove, v, vabove, res, first.bs.nrows[i], nc, m, lonlat, lat, -1, global, np, sp, id_vec, idabove);
-			}
-			if (nearest) {
-				std::vector<double> combined(d);
-				combined.insert(combined.end(), id_vec.begin(), id_vec.end());
-				if (!first.writeValues(combined, first.bs.row[i], first.bs.nrows[i])) {
-					old.readStop();
-					readStop();
-					return first;
-				}
-			} else {
-				if (!first.writeValues(d, first.bs.row[i], first.bs.nrows[i])) {
-					old.readStop();
-					readStop();
-					return first;
-				}
-			}
-			block_offset += first.bs.nrows[i] * nc;
 		}
-	} else {
-		if (!first.writeStart(opt, filenames())) {
-			readStop();
-			return first;
-		}
-		converged = false;
-		block_offset = 0;
-		for (size_t i = 0; i < first.bs.n; i++) {
-			if (lonlat) {
-				lat = yFromRow(first.bs.row[i]);
-			}
-			bool np = (i==0) && npole;
-			bool sp = (i==first.bs.n-1) && spole;
-			readBlock(v, first.bs, i);
-			size_t bsz = v.size();
-			d.clear();
-			d.resize(bsz, NAN);
-			if (nearest) id_vec.assign(bsz, NAN);
-			for (size_t j = 0; j < bsz; j++) {
-				if (v[j] == target) {
-					v[j] = 0;
-					d[j] = 0;
-					if (nearest) id_vec[j] = (double)(block_offset + j + 1);
-				} else if ((!grid) && (v[j] < 0)) {
-					readStop();
-					first.writeStop();
-					first.setError("negative friction values not allowed");
-					return first;
-				}
-			}
-			if (grid) {
-				grid_dist(d, dabove, v, vabove, res, first.bs.nrows[i], nc, m, lonlat, lat, -1, global, np, sp, id_vec, idabove);
-			} else {
-				cost_dist(d, dabove, v, vabove, res, first.bs.nrows[i], nc, m, lonlat, lat, -1, global, np, sp, id_vec, idabove);
-			}
-			if (nearest) {
-				std::vector<double> combined(d);
-				combined.insert(combined.end(), id_vec.begin(), id_vec.end());
-				if (!first.writeValuesRect(combined, first.bs.row[i], first.bs.nrows[i], 0, nc)) {
-					readStop();
-					return first;
-				}
-			} else {
-				if (!first.writeValuesRect(d, first.bs.row[i], first.bs.nrows[i], 0, nc)) {
-					readStop();
-					return first;
-				}
-			}
-			block_offset += bsz;
-		}
+		first_wg.stop();
 	}
-	first.writeStop();
 
-	if (!first.readStart()) {
-		if (old.hasValues()) old.readStop();
-		readStop();
+	SpatReadGuard first_rg(first);
+	if (!first_rg.start()) {
 		return(first);
 	}
 
 	dabove = std::vector<double>(nc, NAN);
 	vabove = std::vector<double>(nc, 0);
 	if (nearest) idabove.assign(nc, NAN);
-  	if (!second.writeStart(opt, filenames())) {
-		readStop();
-		first.readStop();
-		if (old.hasValues()) old.readStop();
+	SpatWriteGuard second_wg(second);
+  	if (!second_wg.start(opt, filenames())) {
 		return second;
 	}
 	for (int i = second.bs.n; i>0; i--) {
@@ -866,26 +858,18 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 			std::vector<double> combined(d);
 			combined.insert(combined.end(), id_vec.begin(), id_vec.end());
 			if (!second.writeValuesRect(combined, second.bs.row[i-1], second.bs.nrows[i-1], 0, nc)) {
-				first.readStop();
-				if (old.hasValues()) old.readStop();
-				readStop();
 				return second;
 			}
 		} else {
 			if (!second.writeValuesRect(d, second.bs.row[i-1], second.bs.nrows[i-1], 0, nc)) {
-				first.readStop();
-				if (old.hasValues()) old.readStop();
-				readStop();
 				return second;
 			}
 		}
 	}
-	second.writeStop();
-	first.readStop();
-	if (old.hasValues()) {
-		old.readStop();
-	}
-	readStop();
+	second_wg.stop();
+	first_rg.stop();
+	old_rg.stop();
+	rg.stop();
 	if (nearest) {
 		std::vector<std::string> nms = {"distance", "nearest"};
 		second.setNames(nms, false);
