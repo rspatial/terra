@@ -3,6 +3,7 @@
 ## bug fixes
 
 - `distance` on lon/lat returned the distance to the meridian of a line segment with no length due to a repeated vertex [#2243](https://github.com/rspatial/terra/issues/2243) by Mike Sumner
+- `toMemory` and `set.values` left source files open [#2248](https://github.com/rspatial/terra/issues/2248) by Eliot McIntire
 
 ## enhancements
 

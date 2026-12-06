@@ -311,7 +311,7 @@ bool SpatRaster::readAll() {
 	}
 
 	size_t row =0, col=0, nrows=nrow(), ncols=ncol();
-	readStart();
+	if (!readStart()) return false;
 	size_t n = nsrc();
 	for (size_t src=0; src<n; src++) {
 		if (!source[src].memory) {
@@ -319,6 +319,11 @@ bool SpatRaster::readAll() {
 			if (hasError()) {
 				readStop();
 				return false;
+			}
+			if (source[src].is_multidim) {
+				readStopMulti(src);
+			} else {
+				readStopGDAL(src);
 			}
 			source[src].memory = true;
 			source[src].extset = false;
@@ -328,6 +333,7 @@ bool SpatRaster::readAll() {
 		}
 		if (src > 0) {
 			if (!source[0].combine_sources(source[src])) {
+				readStop();
 				setError("could not combine sources");
 				return false;
 			}

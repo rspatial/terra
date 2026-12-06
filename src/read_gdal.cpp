@@ -2180,6 +2180,7 @@ bool SpatRaster::readStartGDAL(size_t src) {
 bool SpatRaster::readStopGDAL(size_t src) {
 	if (source[src].gdalconnection != NULL) {
 		GDALClose( (GDALDatasetH) source[src].gdalconnection);
+		source[src].gdalconnection = NULL;
 	}
 	source[src].open_read = false;
 	return true;
