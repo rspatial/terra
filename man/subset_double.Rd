@@ -21,7 +21,7 @@
 \title{Subset a SpatRaster or a SpatVector}
 
 \description{
-Select a subset of layers from a SpatRaster or select a subset of records (row) and/or variables (columns) from a SpatVector.  
+Select a subset of layers from a SpatRaster or select a subset of variables (columns) from a SpatVector.  
 }
 
 \usage{
@@ -41,13 +41,13 @@ Select a subset of layers from a SpatRaster or select a subset of records (row) 
   }
   \item{j}{missing, or, for SpatRasterDataset only, numeric}
 
-  \item{drop}{logical. If \code{TRUE}, the geometries will be dropped, and a data.frame is returned}  
+  \item{drop}{logical. If \code{TRUE}, the result will be simplified to an atomic vector (if a single attribute was selected in the case of SpatVector) or to a SpatRaster (in the case of SpatRasterDataset)}  
 }
 
 \value{
-if \code{x} is a \code{SpatRaster} or \code{SpatRasterDataset}: SpatRaster
+If \code{x} is a \code{SpatRaster} or \code{SpatRasterDataset}: SpatRaster
 
-if \code{x} is a \code{SpatVector}: a \code{data.frame}.
+If \code{x} is a \code{SpatVector}: a \code{data.frame} or an atomic vector
 }
 
 
@@ -69,7 +69,6 @@ s["^re"]
 
 
 ### SpatVector
-
 v <- vect(system.file("ex/lux.shp", package="terra"))
 v[[2:3]]
 
