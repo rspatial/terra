@@ -60,6 +60,28 @@ SpatTime_t yeartime(const long &year) {
 }
 
 
+// floor division: rounds towards minus infinity, also for negative a
+static inline long long floordiv(long long a, long long b) {
+	long long q = a / b;
+	if ((a % b != 0) && ((a < 0) != (b < 0))) q--;
+	return q;
+}
+
+// the number of leap years before `year`, counted from a fixed origin, so
+// that the number of leap years in [a, b) is leaps_before(b) - leaps_before(a)
+// (proleptic Gregorian, as isleap)
+static inline long long leaps_before(long long year) {
+	long long y = year - 1;
+	return floordiv(y, 4) - floordiv(y, 100) + floordiv(y, 400);
+}
+
+// seconds from 1970-01-01 00:00:00 to January 1 of `year`, in constant time
+// (the sum of yeartime() over the years in between)
+static inline SpatTime_t year_start(long long year) {
+	return (365LL * (year - 1970) + leaps_before(year) - leaps_before(1970)) * 86400LL;
+}
+
+
 
 SpatTime_t get_time(long year, unsigned month, unsigned day, int hr, int min, int sec) {
 
@@ -75,17 +97,7 @@ SpatTime_t get_time(long year, unsigned month, unsigned day, int hr, int min, in
 
 	// the first day does not count, we start at 1970-01-01
     // 24 * 3600 = 86400
-	SpatTime_t time = -86400;
-
-	if (year < 1970) {
-		for (long y = year; y < 1970; y++){
-			time -= yeartime(y);
-		}
-	} else {
-		for (long y = 1970; y < year; y++) {
-			time += yeartime(y);
-		}
-	}
+	SpatTime_t time = -86400 + year_start(year);
 
 	if (month == 0) month = 6;
 	if (day == 0) day = 15;
@@ -113,20 +125,13 @@ std::vector<int> get_date(SpatTime_t x) {
 	};
 
 	// the first day does not count, we start at 1970-01-01
-	int year = 1970;
-	if (x < 0) {
-		while (x < 0) {
-			year--;
-			x += yeartime(year);
-		}
-	} else if (x > 0) {
-		while (x >= 0) {
-			x -= yeartime(year);
-			year++;
-		}
-		year--;
-		x += yeartime(year);
-	}
+	// estimate the year from the mean Gregorian year (146097 days in 400
+	// years), then step to the year that holds x (at most a step or two)
+	long long lyear = 1970 + floordiv(floordiv(x, 86400) * 400, 146097);
+	while (year_start(lyear) > x) lyear--;
+	while (year_start(lyear + 1) <= x) lyear++;
+	x -= year_start(lyear);
+	int year = lyear;
 	int month;
 	int leap = isleap(year);
 	for (month=1; month<13; month++) {
