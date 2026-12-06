@@ -35,7 +35,7 @@
 \title{Build a SpatNetwork}
 
 \description{
-\code{netw} creates r a \code{SpatNetwork}, in the same spirit as \code{\link{vect}} for \code{SpatVector} or \code{\link{rast}} for \code{SpatRaster}. It dispatches on the class of its first argument:
+\code{netw} creates a \code{SpatNetwork}, in the same spirit as \code{\link{vect}} for \code{SpatVector} or \code{\link{rast}} for \code{SpatRaster}. It dispatches on the class of its first argument:
 \itemize{
   \item \code{netw()} -- an empty network.
   \item \code{netw(<SpatVector of lines>, ...)} -- builds a network by noding the input lines (every place where two lines cross becomes a node, the line pieces between consecutive nodes become edges). The full coordinate sequence between nodes is preserved.
@@ -46,7 +46,7 @@
 
 The same coercions are also exposed via \code{methods::as}: \code{as(v, "SpatNetwork")}, \code{as(g, "SpatNetwork")}, \code{as(net, "igraph")}.
 
-The accessors \code{net_nodes}, \code{net_edges}, \code{net_nnodes}, \code{net_nedges}, \code{net_directed} and \code{net_weights} return parts of the network as ordinary \code{SpatVector}s and primitives. .
+The accessors \code{net_nodes}, \code{net_edges}, \code{net_nnodes}, \code{net_nedges}, \code{net_directed} and \code{net_weights} return parts of the network as ordinary \code{SpatVector}s and primitives.
 }
 
 \usage{

@@ -20,7 +20,7 @@ Show multiple maps that share a single legend.
 \arguments{
   \item{x}{SpatRaster}
   \item{main}{character. Main plot titles (one for each layer to be plotted). You can use arguments \code{cex.main}, \code{font.main}, \code{col.main} to change the appearance}
-  \item{loc.main}{numeric of character to set the location of the main title. Either two coordinates, or a character value such as "topleft")}
+  \item{loc.main}{numeric or character to set the location of the main title. Either two coordinates, or a character value such as "topleft"}
   \item{nc}{positive integer. Optional. The number of columns to divide the plotting device in (when plotting multiple layers)}
   \item{nr}{positive integer. Optional. The number of rows to divide the plotting device in (when plotting multiple layers)}
   \item{maxnl}{positive integer. Maximum number of layers to plot (for a multi-layer object)} 
