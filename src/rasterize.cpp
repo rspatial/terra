@@ -36,19 +36,21 @@ SpatRaster SpatRaster::rasterizePoints(std::vector<double>&x, std::vector<double
 
 	SpatRaster out = geometry(1, false, false, false);
 
-	if (!out.writeStart(opt, filenames())) {
-		return out;
-	}
-
 	if (y.size() != x.size()) {
 		out.setError("number of x and y coordinates do not match");
 		return out;
 	}
-	if ((fun == "count") && (values.size() != x.size()) && (!values.empty())) {
-		out.setError("number of values does not match the number of points");
-		return out;
+	if (fun == "count") {
+		if ((!values.empty()) && (values.size() != x.size())) {
+			out.setError("number of values does not match the number of points");
+			return out;
+		}
 	} else if (values.size() != x.size()) {
 		out.setError("number of values does not match the number of points");
+		return out;
+	}
+
+	if (!out.writeStart(opt, filenames())) {
 		return out;
 	}
 
@@ -519,12 +521,13 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 
 	GDALDataset *vecDS = x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>());
 	if (x.hasError()) {
+		if (vecDS != NULL) GDALClose(vecDS);
 		out.setError(x.getError());
 		return out;
 	}
 
 	OGRLayer *poLayer = vecDS->GetLayer(0);
-#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR <= 2
+#if GDAL_VERSION_NUM < 2030000
 	OGRLayerH hLyr = poLayer;
 #else
 	OGRLayerH hLyr = poLayer->ToHandle(poLayer);
@@ -544,6 +547,7 @@ SpatRaster SpatRaster::rasterizeLyr(SpatVector x, double value, double backgroun
 
 
 	if (!getDSh(rstDS, out, filename, driver, naval, update, background, opt)) {
+		GDALClose(vecDS);
 		return out;
 	}
 	if (std::isnan(value)) {
@@ -705,6 +709,7 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 
 	GDALDataset *vecDS = x.write_ogr("", "lyr", "Memory", false, true, std::vector<std::string>());
 	if (x.hasError()) {
+		if (vecDS != NULL) GDALClose(vecDS);
 		out.setError(x.getError());
 		return out;
 	}
@@ -735,6 +740,9 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 
 	SpatRaster temp = out;
   	if (!out.writeStart(opt, filenames())) {
+		for (size_t i=0; i<ogrGeoms.size(); i++) {
+			OGR_G_DestroyGeometry(ogrGeoms[i]);
+		}
 		return out;
 	}
 
@@ -766,14 +774,14 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 		if (update) {
 			std::string filename;
 			if (!tmp.getDSh(rstDS, tmp, filename, driver, naval, update, background, topt)) {
-				return tmp;
+				hasError = true; break;
 			}
 		} else if (!tmp.getDShMEM(rstDS, tmp, naval, background, opt)) {
-			return tmp;
+			hasError = true; break;
 		}
 
 
-		if (i==1) for (double &d : values) d = std::isnan(d) ? naval : d;
+		if (i == 0) for (double &d : values) d = std::isnan(d) ? naval : d;
 
 		CPLErr err;
 		if (ispol && touches && (nGeoms > 1)) {
@@ -828,7 +836,14 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 		GDALClose(rstDS);
 
 		std::vector<double> v = tmp.getValues(-1, topt);
-		if (!out.writeBlock(v, i)) return out;
+		if (!out.writeBlock(v, i)) {
+			CSLDestroy(papszOptions);
+			for (size_t j=0; j<ogrGeoms.size(); j++) {
+				OGR_G_DestroyGeometry(ogrGeoms[j]);
+			}
+			if (update) readStop();
+			return out;
+		}
 	}
 
 	CSLDestroy(papszOptions);	

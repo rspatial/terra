@@ -31,7 +31,9 @@ inline void deg2rad(double &x) {
 
 inline double distance_cos(double lon1, double lat1, double lon2, double lat2) {
 	const double r = 6378137.;
-	return r * acos((sin(lat1) * sin(lat2) + cos(lat1) * cos(lat2) * cos(lon1-lon2)));
+	double c = sin(lat1) * sin(lat2) + cos(lat1) * cos(lat2) * cos(lon1-lon2);
+	c = c > 1 ? 1 : (c < -1 ? -1 : c);
+	return r * acos(c);
 }
 
 

@@ -440,7 +440,7 @@ std::vector<std::vector<std::string>> sdinfo(std::string fname) {
 
 
 
-#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR < 1
+#if GDAL_VERSION_NUM < 2010000
 
 std::string SpatRaster::make_vrt(std::vector<std::string> filenames, std::vector<std::string> options, SpatOptions &opt) {
 	setError( "GDAL version >= 2.1 required for vrt");
@@ -523,14 +523,16 @@ std::string gdalinfo(std::string filename, std::vector<std::string> options, std
 		}
 	}
 	GDALDatasetH ds = GDALOpenEx(filename.c_str(), GA_ReadOnly, NULL, opops, NULL);
-	//if (opops != NULL) CSLDestroy(opops);
+	if (opops != NULL) CSLDestroy(opops);
 	if (ds == NULL) return out;
 
 	std::vector <char *> options_char = string_to_charpnt(options);
 	GDALInfoOptions* opt = GDALInfoOptionsNew(options_char.data(), NULL);
 	char *val = GDALInfo(ds, opt);
-	out = val;
-	CPLFree(val);
+	if (val != NULL) {
+		out = val;
+		CPLFree(val);
+	}
 	GDALClose(ds);
 	GDALInfoOptionsFree(opt);
 	return out;
@@ -540,19 +542,21 @@ std::string gdalinfo(std::string filename, std::vector<std::string> options, std
 #endif
 
 
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 4
+#if GDAL_VERSION_NUM >= 3040000
 std::string gdalMDinfo(std::string filename, std::vector<std::string> options) {
 
 	GDALDatasetH ds = GDALOpenEx(filename.c_str(), GDAL_OF_MULTIDIM_RASTER, NULL, NULL, NULL);
-	//if (opops != NULL) CSLDestroy(opops);
 	if (ds == NULL) return("not a good dataset");
 
 	std::vector <char *> options_char = string_to_charpnt(options);
 	GDALMultiDimInfoOptions* opt = GDALMultiDimInfoOptionsNew(options_char.data(), NULL);
 
 	char *val = GDALMultiDimInfo(ds, opt);
-	std::string out = val;
-	CPLFree(val);
+	std::string out = "";
+	if (val != NULL) {
+		out = val;
+		CPLFree(val);
+	}
 	GDALMultiDimInfoOptionsFree(opt);
 	GDALClose(ds);
 	return out;
@@ -582,7 +586,7 @@ bool getNAvalue(GDALDataType gdt, double &naval) {
 	} else if (gdt == GDT_Byte) {
 		naval = 255;
 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 // no Int64
 #else 
 	} else if (gdt == GDT_UInt64) {
@@ -591,7 +595,7 @@ bool getNAvalue(GDALDataType gdt, double &naval) {
 		naval = INT64_MIN;
 #endif
 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 7
+#if GDAL_VERSION_NUM < 3070000
 // no INT1S
 #else 
 	} else if (gdt == GDT_Int8) {
@@ -622,7 +626,7 @@ bool getGDALDataType(std::string datatype, GDALDataType &gdt) {
 	} else if (datatype == "INT1U") {
 		gdt = GDT_Byte;
 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 // no Int64
 #else 
 	} else if (datatype == "INT8U") {
@@ -631,7 +635,7 @@ bool getGDALDataType(std::string datatype, GDALDataType &gdt) {
 		gdt = GDT_Int64;
 #endif
 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 7
+#if GDAL_VERSION_NUM < 3070000
 // no Int8
 #else 
 	} else if (datatype == "INT1S") {
@@ -1109,7 +1113,7 @@ bool SpatRaster::create_gdalDS(GDALDatasetH &hDS, std::string filename, std::str
 			naflag = 255; // ?;
 		} else if (datatype == "INT1S") {
 			naflag = -128; 
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 // no Int64
 #else 
 		} else if (datatype == "INT8S") {

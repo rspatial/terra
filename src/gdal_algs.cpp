@@ -246,7 +246,7 @@ SpatVector SpatRaster::dense_extent(bool inside, bool geobounds) {
 	return v;
 }
 
-#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR < 2
+#if GDAL_VERSION_NUM < 2020000
 
 SpatRaster SpatRaster::warper(SpatRaster x, std::string crs, std::string method, bool mask, bool align, bool resample, std::string pipeline, double xscale, double yscale, std::vector<std::string> warp_opts, std::vector<std::string> trans_opts, SpatOptions &opt) {
 	(void)warp_opts;
@@ -414,7 +414,7 @@ bool get_output_bounds(const GDALDatasetH &hSrcDS, std::string srccrs, const std
 bool getAlgo(GDALResampleAlg &alg, std::string m) {
 
 	if (m=="sum") {
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 1
+#if GDAL_VERSION_NUM >= 3010000
 		alg = GRA_Sum;
 		return true;
 	}
@@ -424,7 +424,7 @@ bool getAlgo(GDALResampleAlg &alg, std::string m) {
 #endif
 
 	if (m=="rms") {
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 3
+#if GDAL_VERSION_NUM >= 3030000
 		alg = GRA_RMS;
 		return true;
 	}
@@ -887,6 +887,7 @@ SpatRaster SpatRaster::warper(SpatRaster x, std::string crs, std::string method,
 		GDALDatasetH hDstDS;
 
 		if (!crop_out.create_gdalDS(hDstDS, "", "MEM", false, NAN, has_so, scale, offset, sopt)) {
+			out.writeStop();
 			return crop_out;
 		}
 
@@ -896,6 +897,7 @@ SpatRaster SpatRaster::warper(SpatRaster x, std::string crs, std::string method,
 			if (!open_gdal(hSrcDS, j, false, sopt)) {
 				out.setError("cannot create dataset from source");
 				if( hDstDS != NULL ) GDALClose( (GDALDatasetH) hDstDS );
+				out.writeStop();
 				return out;
 			}
 			std::vector<size_t> srcbands = source[j].layers;
@@ -909,6 +911,7 @@ SpatRaster SpatRaster::warper(SpatRaster x, std::string crs, std::string method,
 				if (hDstDS != NULL) GDALClose((GDALDatasetH) hDstDS);
 				GDALDestroyWarpOptions(psWarpOptions);
 				out.setError(errmsg);
+				out.writeStop();
 				return out;
 			}
 			//ok = gdal_warper(psWarpOptions, hSrcDS, hDstDS);
@@ -930,6 +933,7 @@ SpatRaster SpatRaster::warper(SpatRaster x, std::string crs, std::string method,
 			if (!ok) {
 				if (hDstDS != NULL) GDALClose((GDALDatasetH) hDstDS);
 				out.setError("warp failure");
+				out.writeStop();
 				return out;
 			}
 		}
@@ -938,6 +942,7 @@ SpatRaster SpatRaster::warper(SpatRaster x, std::string crs, std::string method,
 		if (hDstDS != NULL) GDALClose((GDALDatasetH) hDstDS);
 		if (!ok) {
 			out.setError("cannot do this transformation (warp)");
+			out.writeStop();
 			return out;
 		}
 //		std::vector<double> v = crop_out.getValues(-1, opt);
@@ -1391,9 +1396,9 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 	std::vector<double> scale = source[0].scale;
 	std::vector<double> offset = source[0].offset;
 	for (size_t i=1; i<ns; i++) {
-		has_so.insert(has_so.end(), source[0].has_scale_offset.begin(), source[0].has_scale_offset.end());
-		scale.insert(scale.end(), source[0].scale.begin(), source[0].scale.end());
-		offset.insert(offset.end(), source[0].offset.begin(), source[0].offset.end());
+		has_so.insert(has_so.end(), source[i].has_scale_offset.begin(), source[i].has_scale_offset.end());
+		scale.insert(scale.end(), source[i].scale.begin(), source[i].scale.end());
+		offset.insert(offset.end(), source[i].offset.begin(), source[i].offset.end());
 	}
 
 	double halfy = out.yres() / 2;
@@ -1405,6 +1410,7 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 		GDALDatasetH hDstDS;
 		GDALDatasetH hWarpedDS = NULL;
 		if (!crop_out.create_gdalDS(hDstDS, "", "MEM", false, NAN, has_so, scale, offset, sopt)) {
+			out.writeStop();
 			return crop_out;
 		}
 
@@ -1413,6 +1419,7 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 			if (!open_gdal(hSrcDS, j, false, sopt)) {
 				out.setError("cannot create dataset from source");
 				if( hDstDS != NULL ) GDALClose( (GDALDatasetH) hDstDS );
+				out.writeStop();
 				return out;
 			}
 			std::vector<size_t> srcbands = source[j].layers;
@@ -1437,8 +1444,10 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 				}
 			}
 			if (!ok) {
+				if( hSrcDS != NULL ) GDALClose( (GDALDatasetH) hSrcDS );
 				if( hDstDS != NULL ) GDALClose( (GDALDatasetH) hDstDS );
 				out.setError(errmsg);
+				out.writeStop();
 				return out;
 			}
 			// Compute warp memory limit to avoid GDAL sub-chunking artifacts
@@ -1491,10 +1500,15 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 
 		}
 
-		bool ok = crop_out.from_gdalMEM(hWarpedDS, false, true);
-		if( hWarpedDS != NULL ) GDALClose( (GDALDatasetH) hWarpedDS );
+		bool ok = (hWarpedDS != NULL) && crop_out.from_gdalMEM(hWarpedDS, false, true);
+		if (hWarpedDS != NULL) {
+			GDALClose((GDALDatasetH) hWarpedDS);
+		} else if (hDstDS != NULL) {
+			GDALClose((GDALDatasetH) hDstDS);
+		}
 		if (!ok) {
 			out.setError("cannot do this transformation (warp)");
+			out.writeStop();
 			return out;
 		}
 		std::vector<double> v = crop_out.getValues(-1, opt);
@@ -1915,7 +1929,7 @@ SpatVector SpatRaster::polygonize(bool round, bool values, bool narm, bool aggre
 
     GDALDataset *srcDS=NULL;
 
-#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR <= 2
+#if GDAL_VERSION_NUM < 2030000
 	srcDS = (GDALDataset *) rstDS;
 #else
 	srcDS = srcDS->FromHandle(rstDS);
@@ -1928,7 +1942,7 @@ SpatVector SpatRaster::polygonize(bool round, bool values, bool narm, bool aggre
 			out.setError("cannot open dataset");
 			return out;
 		}
-#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR <= 2
+#if GDAL_VERSION_NUM < 2030000
 		maskDS = (GDALDataset *) rstMask;
 #else
 		maskDS = srcDS->FromHandle(rstMask);
@@ -2158,7 +2172,7 @@ SpatRaster SpatRaster::rgb2col(size_t r,  size_t g, size_t b, SpatOptions &opt) 
 
 
 
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 1
+#if GDAL_VERSION_NUM >= 3010000
 
 SpatRaster SpatRaster::viewshed(const std::vector<double> obs, const std::vector<double> vals, const double curvcoef, const int mode, const double maxdist, const int heightmode, SpatOptions &opt) {
 
@@ -2416,10 +2430,12 @@ SpatRaster SpatRaster::proximity(double target, double exclude, bool keepNA, std
 	}
 	if (x.hasValues()) {
 		if (!x.open_gdal(hSrcDS, 0, false, ops)) {
+			CSLDestroy(papszOptions);
 			out.setError("cannot open input dataset");
 			return out;
 		}
 	} else if (!open_gdal(hSrcDS, 0, false, ops)) {
+		CSLDestroy(papszOptions);
 		out.setError("cannot open input dataset");
 		return out;
 	}
@@ -2429,6 +2445,7 @@ SpatRaster SpatRaster::proximity(double target, double exclude, bool keepNA, std
 	if (!out.create_gdalDS(hDstDS, fname, driver, false, 0, {false}, {1}, {0}, ops)) {
 		out.setError("cannot create new dataset");
 		GDALClose(hSrcDS);
+		CSLDestroy(papszOptions);
 		return out;
 	}
 
@@ -2619,7 +2636,7 @@ void *metricOptions(std::vector<double> op) {
 	GDALGridDataMetricsOptions *poOptions = static_cast<GDALGridDataMetricsOptions *>(
 		CPLCalloc(sizeof(GDALGridDataMetricsOptions), 1));
 
-	#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 6
+	#if GDAL_VERSION_NUM < 3060000
 	#else
 	poOptions->nSizeOfStructure = sizeof(GDALGridDataMetricsOptions);
 	#endif 
@@ -2636,7 +2653,7 @@ void *invDistPowerOps(std::vector<double> op) {
 	GDALGridInverseDistanceToAPowerOptions *poOptions = static_cast<GDALGridInverseDistanceToAPowerOptions *>(
 		CPLCalloc(sizeof(GDALGridInverseDistanceToAPowerOptions), 1));
 
-	#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 6
+	#if GDAL_VERSION_NUM < 3060000
 	#else
 	poOptions->nSizeOfStructure = sizeof(GDALGridInverseDistanceToAPowerOptions);
 	#endif
@@ -2660,7 +2677,7 @@ void *invDistPowerNNOps(std::vector<double> op) {
 	GDALGridInverseDistanceToAPowerNearestNeighborOptions *poOptions = static_cast<GDALGridInverseDistanceToAPowerNearestNeighborOptions *>(
 		CPLCalloc(sizeof(GDALGridInverseDistanceToAPowerNearestNeighborOptions), 1));
 
-	#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 6
+	#if GDAL_VERSION_NUM < 3060000
 	#else
 	poOptions->nSizeOfStructure = sizeof(GDALGridInverseDistanceToAPowerNearestNeighborOptions);
 	//poOptions->nMaxPointsPerQuadrant = 
@@ -2679,7 +2696,7 @@ void *moveAvgOps(std::vector<double> op) {
 	GDALGridMovingAverageOptions *poOptions = static_cast<GDALGridMovingAverageOptions *>(
 		CPLCalloc(sizeof(GDALGridMovingAverageOptions), 1));
 
-	#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 6
+	#if GDAL_VERSION_NUM < 3060000
 	#else
 	poOptions->nSizeOfStructure = sizeof(GDALGridMovingAverageOptions);
 	#endif
@@ -2698,7 +2715,7 @@ void *nearngbOps(std::vector<double> op) {
 	GDALGridNearestNeighborOptions *poOptions = static_cast<GDALGridNearestNeighborOptions *>(
 		CPLCalloc(sizeof(GDALGridNearestNeighborOptions), 1));
 
-	#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 6
+	#if GDAL_VERSION_NUM < 3060000
 	#else
 	poOptions->nSizeOfStructure = sizeof(GDALGridNearestNeighborOptions);
 	#endif
@@ -2714,7 +2731,7 @@ void *LinearOps(std::vector<double> op) {
 	GDALGridLinearOptions *poOptions = static_cast<GDALGridLinearOptions *>(
 		CPLCalloc(sizeof(GDALGridLinearOptions), 1));
 
-	#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 6
+	#if GDAL_VERSION_NUM < 3060000
 	#else
 	poOptions->nSizeOfStructure = sizeof(GDALGridLinearOptions);
 	#endif

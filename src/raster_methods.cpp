@@ -2090,6 +2090,7 @@ SpatRaster SpatRaster::mask(SpatRaster &x, bool inverse, double maskvalue, doubl
 		return(out);
 	}
 	if (!x.readStart()) {
+		readStop();
 		out.setError(x.getError());
 		return(out);
 	}
@@ -2099,6 +2100,7 @@ SpatRaster SpatRaster::mask(SpatRaster &x, bool inverse, double maskvalue, doubl
 	}
   	if (!out.writeStart(opt, filenames())) {
 		readStop();
+		x.readStop();
 		return out;
 	}
 	std::vector<double> v, m;
@@ -2180,6 +2182,7 @@ SpatRaster SpatRaster::mask(SpatRaster &x, bool inverse, std::vector<double> mas
 		return(out);
 	}
 	if (!x.readStart()) {
+		readStop();
 		out.setError(x.getError());
 		return(out);
 	}
@@ -2194,6 +2197,7 @@ SpatRaster SpatRaster::mask(SpatRaster &x, bool inverse, std::vector<double> mas
 
   	if (!out.writeStart(opt, filenames())) {
 		readStop();
+		x.readStop();
 		return out;
 	}
 	std::vector<double> v, m;
@@ -2399,6 +2403,7 @@ SpatRaster SpatRaster::trim1(double value, size_t padding, SpatOptions &opt) {
 		}
 
 		if (!rowfound) {
+			readStop();
 			SpatRaster out;
 			out.setError("only cells with NA found");
 			return out;
@@ -2444,6 +2449,7 @@ SpatRaster SpatRaster::trim1(double value, size_t padding, SpatOptions &opt) {
 		}
 
 		if (!rowfound) {
+			readStop();
 			SpatRaster out;
 			out.setError("only cells with value: " + std::to_string(value) + " found");
 			return out;
@@ -2635,11 +2641,7 @@ SpatRaster SpatRaster::trim2(double value, size_t padding, SpatOptions &opt) {
 	}
 
 	if (!rowfound) {
-		SpatRaster out;
-		out.setError("only cells with NA found");
-		return out;
-	}
-	if (!rowfound) {
+		readStop();
 		SpatRaster out;
 		out.setError("only cells with NA found");
 		return out;
@@ -2907,12 +2909,15 @@ SpatRaster SpatRaster::clamp_raster(SpatRaster &x, SpatRaster &y, std::vector<do
 	}
 	if (rB) {
 		if (!y.readStart()) {
+			if (rA) x.readStop();
 			out.setError(y.getError());
 			return(out);
 		}
 	}
 
 	if (!readStart()) {
+		if (rA) x.readStop();
+		if (rB) y.readStop();
 		out.setError(getError());
 		return(out);
 	}
@@ -2920,6 +2925,8 @@ SpatRaster SpatRaster::clamp_raster(SpatRaster &x, SpatRaster &y, std::vector<do
 	opt.ncopies = (1 + oney + onex) * opt.ncopies;
   	if (!out.writeStart(opt, filenames())) {
 		readStop();
+		if (rA) x.readStop();
+		if (rB) y.readStop();
 		return out;
 	}
 
@@ -3170,12 +3177,14 @@ SpatRaster SpatRaster::selRange(SpatRaster x, int z, int recycleby, SpatOptions 
 		return(out);
 	}
 	if (!x.readStart()) {
+		readStop();
 		out.setError(x.getError());
 		return(out);
 	}
 
 	if (!out.writeStart(opt, filenames())) {
 		readStop();
+		x.readStop();
 		return out;
 	}
 	for (size_t i=0; i<out.bs.n; i++) {
@@ -3446,17 +3455,19 @@ SpatRaster SpatRaster::rapply(SpatRaster x, double first, double last, std::stri
 	std::function<double(std::vector<double>&, bool)> theFun = getFun(fun);
 
 	int nl = nlyr();
- 	if (!out.writeStart(opt, filenames())) {
-		readStop();
-		return out;
-	}
 	if (!readStart()) {
 		out.setError(getError());
 		return(out);
 	}
 	if (!x.readStart()) {
+		readStop();
 		out.setError(x.getError());
 		return(out);
+	}
+ 	if (!out.writeStart(opt, filenames())) {
+		readStop();
+		x.readStop();
+		return out;
 	}
 
 	for (size_t i=0; i<out.bs.n; i++) {
@@ -3563,6 +3574,7 @@ std::vector<std::vector<double>> SpatRaster::rappvals(SpatRaster x, double first
 		return(r);
 	}
 	if (!x.readStart()) {
+		readStop();
 		setError(x.getError());
 		return(r);
 	}
@@ -4227,6 +4239,7 @@ SpatRaster SpatRaster::cover(SpatRaster x, std::vector<double> values, SpatOptio
 		return(out);
 	}
 	if (!x.readStart()) {
+		readStop();
 		out.setError(x.getError());
 		return(out);
 	}
@@ -5159,11 +5172,12 @@ std::vector<std::vector<double>> SpatRaster::layerCor(std::string fun, std::stri
 				SpatRaster xi = subset({i}, topt);
 				SpatRaster xj = subset({j}, topt);
 				if (!xi.readStart()) {
-					setError(getError());
+					setError(xi.getError());
 					return(out);
 				}
 				if (!xj.readStart()) {
-					setError(getError());
+					xi.readStop();
+					setError(xj.getError());
 					return(out);
 				}
 				std::vector<std::vector<double>> stats(2);
@@ -5354,6 +5368,7 @@ SpatDataFrame SpatRaster::global_weighted_mean(SpatRaster &weights, std::string 
 		return(out);
 	}
 	if (!weights.readStart()) {
+		readStop();
 		out.setError(weights.getError());
 		return(out);
 	}
@@ -6469,6 +6484,7 @@ SpatRaster SpatRaster::clumps(int directions, bool zeroAsNA, SpatOptions &opt) {
 		bool overwrite = opt.get_overwrite();
 		std::string errmsg;
 		if (!can_write({filename}, filenames(), overwrite, errmsg)) {
+			readStop();
 			out.setError(errmsg + " (" + filename +")");
 			return(out);
 		}
@@ -6478,7 +6494,10 @@ SpatRaster SpatRaster::clumps(int directions, bool zeroAsNA, SpatOptions &opt) {
 	}
 
 	opt.set_filenames({""});
- 	if (!out.writeStart(opt, filenames())) { return out; }
+ 	if (!out.writeStart(opt, filenames())) {
+		readStop();
+		return out;
+	}
 	size_t nc = ncol();
 	size_t ncps = 1;
 	std::vector<double> above(nc, NAN);
@@ -6726,7 +6745,10 @@ SpatRaster SpatRaster::rgb2hsx(std::string type, SpatOptions &opt) {
 		out.setError(getError());
 		return(out);
 	}
- 	if (!out.writeStart(opt, filenames())) { return out; }
+ 	if (!out.writeStart(opt, filenames())) {
+		readStop();
+		return out;
+	}
 
 	size_t nc=ncol();
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -6772,6 +6794,7 @@ SpatRaster SpatRaster::rgb2hsx(std::string type, SpatOptions &opt) {
 				if (hsi) {
 					double H = ((R-G)+(R-B))/2.0;
 					H = H/sqrt((R-G)*(R-G) + (R-B)*(G-B));
+					H = H > 1.0 ? 1.0 : (H < -1.0 ? -1.0 : H);
 					H = acos(H);
 					if (B > G) {
 						H = 2 * M_PI - H;
@@ -6831,7 +6854,10 @@ SpatRaster SpatRaster::hsx2rgb(SpatOptions &opt) {
 		out.setError(getError());
 		return(out);
 	}
- 	if (!out.writeStart(opt, filenames())) { return out; }
+ 	if (!out.writeStart(opt, filenames())) {
+		readStop();
+		return out;
+	}
 	size_t nc=ncol();
 
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -7036,6 +7062,7 @@ SpatRaster SpatRaster::intersect(SpatRaster &x, SpatOptions &opt) {
 		return(out);
 	}
 	if (!x.readStart()) {
+		readStop();
 		out.setError(x.getError());
 		return(out);
 	}

@@ -694,7 +694,6 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 		return(first);
 	}
 	opt.progressbar = false;
- 	if (!first.writeStart(opt, filenames())) { return first; }
 
 	size_t nc = ncol();
 	size_t block_offset = 0;
@@ -704,7 +703,8 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 	double lat = 0;
 	if (old.hasValues()) {
 		if (!old.readStart()) {
-			first.setError(getError());
+			readStop();
+			first.setError(old.getError());
 			return(first);
 		}
 		if (!first.writeStart(opt, filenames())) {
@@ -746,13 +746,25 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 			if (nearest) {
 				std::vector<double> combined(d);
 				combined.insert(combined.end(), id_vec.begin(), id_vec.end());
-				if (!first.writeValues(combined, first.bs.row[i], first.bs.nrows[i])) return first;
+				if (!first.writeValues(combined, first.bs.row[i], first.bs.nrows[i])) {
+					old.readStop();
+					readStop();
+					return first;
+				}
 			} else {
-				if (!first.writeValues(d, first.bs.row[i], first.bs.nrows[i])) return first;
+				if (!first.writeValues(d, first.bs.row[i], first.bs.nrows[i])) {
+					old.readStop();
+					readStop();
+					return first;
+				}
 			}
 			block_offset += first.bs.nrows[i] * nc;
 		}
 	} else {
+		if (!first.writeStart(opt, filenames())) {
+			readStop();
+			return first;
+		}
 		converged = false;
 		block_offset = 0;
 		for (size_t i = 0; i < first.bs.n; i++) {
@@ -786,9 +798,15 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 			if (nearest) {
 				std::vector<double> combined(d);
 				combined.insert(combined.end(), id_vec.begin(), id_vec.end());
-				if (!first.writeValuesRect(combined, first.bs.row[i], first.bs.nrows[i], 0, nc)) return first;
+				if (!first.writeValuesRect(combined, first.bs.row[i], first.bs.nrows[i], 0, nc)) {
+					readStop();
+					return first;
+				}
 			} else {
-				if (!first.writeValuesRect(d, first.bs.row[i], first.bs.nrows[i], 0, nc)) return first;
+				if (!first.writeValuesRect(d, first.bs.row[i], first.bs.nrows[i], 0, nc)) {
+					readStop();
+					return first;
+				}
 			}
 			block_offset += bsz;
 		}
@@ -796,6 +814,8 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 	first.writeStop();
 
 	if (!first.readStart()) {
+		if (old.hasValues()) old.readStop();
+		readStop();
 		return(first);
 	}
 
@@ -805,6 +825,7 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
   	if (!second.writeStart(opt, filenames())) {
 		readStop();
 		first.readStop();
+		if (old.hasValues()) old.readStop();
 		return second;
 	}
 	for (int i = second.bs.n; i>0; i--) {
@@ -844,9 +865,19 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 		if (nearest) {
 			std::vector<double> combined(d);
 			combined.insert(combined.end(), id_vec.begin(), id_vec.end());
-			if (!second.writeValuesRect(combined, second.bs.row[i-1], second.bs.nrows[i-1], 0, nc)) return second;
+			if (!second.writeValuesRect(combined, second.bs.row[i-1], second.bs.nrows[i-1], 0, nc)) {
+				first.readStop();
+				if (old.hasValues()) old.readStop();
+				readStop();
+				return second;
+			}
 		} else {
-			if (!second.writeValuesRect(d, second.bs.row[i-1], second.bs.nrows[i-1], 0, nc)) return second;
+			if (!second.writeValuesRect(d, second.bs.row[i-1], second.bs.nrows[i-1], 0, nc)) {
+				first.readStop();
+				if (old.hasValues()) old.readStop();
+				readStop();
+				return second;
+			}
 		}
 	}
 	second.writeStop();

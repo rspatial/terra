@@ -211,6 +211,7 @@ SpatRaster SpatRaster::arith(SpatRaster x, std::string oper, bool falseNA, SpatO
 		return(out);
 	}
 	if (!x.readStart()) {
+		readStop();
 		out.setError(x.getError());
 		return(out);
 	}
@@ -1028,6 +1029,7 @@ SpatRaster SpatRaster::atan_2(SpatRaster x, SpatOptions &opt) {
 		return(out);
 	}
 	if (!x.readStart()) {
+		readStop();
 		out.setError(x.getError());
 		return(out);
 	}
@@ -1183,12 +1185,14 @@ SpatRaster SpatRaster::logic(SpatRaster x, std::string oper, SpatOptions &opt) {
 		return(out);
 	}
 	if (!x.readStart()) {
+		readStop();
 		out.setError(x.getError());
 		return(out);
 	}
 
  	if (!out.writeStart(opt, filenames())) {
 		readStop();
+		x.readStop();
 		return out;
 	}
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -1592,6 +1596,7 @@ SpatRaster SpatRasterStack::summary_numb(std::string fun, std::vector<double> ad
 
 	for (size_t i=0; i < ns; i++) {
 		if (!ds[i].readStart()) {
+			for (size_t j=0; j < i; j++) ds[j].readStop();
 			out.setError(ds[i].getError());
 			return(out);
 		}

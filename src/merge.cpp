@@ -534,6 +534,7 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 				notfirst = i > 0;
 			}
 			if (!write_part(out, ds[seq[i]], hxr, nl, notfirst, method, warn, topt)) {
+				out.writeStop();
 				return out;
 			}
 		}

@@ -59,7 +59,7 @@ class SpatRasterSource {
 	public:
 #ifdef useGDAL
 		GDALDataset* gdalconnection;
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 4
+#if GDAL_VERSION_NUM >= 3040000
 		std::shared_ptr<GDALMDArray> m_array;
 #endif
 #endif
@@ -309,7 +309,7 @@ class SpatRaster {
 		bool gdal_approx = true;
 		bool gdal_minmax = true;
 #ifdef useGDAL
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 4
+#if GDAL_VERSION_NUM >= 3040000
 		// Shared cache for the currently open multidim dataset. Reused across
 		// sources that share the same filename+drivers so that we do not have
 		// to re-open (and re-scan) the file for every source.

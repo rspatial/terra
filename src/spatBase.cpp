@@ -71,7 +71,7 @@ SpatOptions SpatOptions::deepCopy() {
 //std::string SpatOptions::get_bandorder() {if (bandorder != "") {return bandorder;} else {return def_datatype;}}
 
 void SpatOptions::set_def_datatype(std::string d) {
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 7
+#if GDAL_VERSION_NUM < 3070000
 	std::vector<std::string> ss = {"INT1U", "INT2U", "INT4U", "INT8U", "INT2S", "INT4S", "INT8S", "FLT4S", "FLT8S"} ;
 #else 
 	std::vector<std::string> ss = {"INT1U", "INT2U", "INT4U", "INT8U", "INT1S", "INT2S", "INT4S", "INT8S", "FLT4S", "FLT8S"};
@@ -81,7 +81,7 @@ void SpatOptions::set_def_datatype(std::string d) {
 std::string SpatOptions::get_def_datatype() { return def_datatype; }
 
 void SpatOptions::set_datatype(std::string d) {
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 7
+#if GDAL_VERSION_NUM < 3070000
 	std::vector<std::string> ss = {"INT1U", "INT2U", "INT4U", "INT8U", "INT2S", "INT4S", "INT8S", "FLT4S", "FLT8S"} ;
 #else 
 	std::vector<std::string> ss = {"INT1U", "INT2U", "INT4U", "INT8U", "INT1S", "INT2S", "INT4S", "INT8S", "FLT4S", "FLT8S"};

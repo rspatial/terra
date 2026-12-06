@@ -1932,15 +1932,11 @@ bool SpatRaster::writeStartMulti(SpatOptions &opt, const std::vector<std::string
 
 	std::string wkt = source[0].srs.wkt;
 	if (!wkt.empty()) {
-		OGRSpatialReference *srs = NULL;
-		srs = new OGRSpatialReference;
+		OGRSpatialReference srs;
 		const char *cp = wkt.c_str();
-		srs->importFromWkt(cp);
-		if (srs != NULL) {
-			if (!var->SetSpatialRef(srs)) {
-				addWarning("failed to assign CRS to array");
-			}
-			CPLFree(srs);
+		srs.importFromWkt(cp);
+		if (!var->SetSpatialRef(&srs)) {
+			addWarning("failed to assign CRS to array");
 		}
 	}
 

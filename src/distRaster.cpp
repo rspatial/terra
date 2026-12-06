@@ -2093,7 +2093,10 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 		bool npole = (polar == 1) || (polar == 2);
 		bool spole = (polar == -1) || (polar == 2);
 		SpatRaster second = first;
-		if (!first.writeStart(ops, filenames())) { return first; }
+		if (!first.writeStart(ops, filenames())) {
+			readStop();
+			return first;
+		}
 		for (size_t i = 0; i < first.bs.n; i++) {
 			readBlock(v, first.bs, i);
 			d.resize(v.size(), std::numeric_limits<double>::infinity());
@@ -2108,7 +2111,10 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 			} else {
 				broom_dist_geo(d, v, above, res, first.bs.nrows[i], nc, lat, -1, m, np, sp);
 			}
-			if (!first.writeValues(d, first.bs.row[i], first.bs.nrows[i])) return first;
+			if (!first.writeValues(d, first.bs.row[i], first.bs.nrows[i])) {
+				readStop();
+				return first;
+			}
 		}
 		first.writeStop();
 
@@ -2117,6 +2123,7 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 			return(first);
 		}
 		if (!second.writeStart(ops, filenames())) {
+			first.readStop();
 			readStop();
 			return second;
 		}
@@ -2135,15 +2142,21 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 				broom_dist_geo(d, v, above, res, second.bs.nrows[i-1], nc, lat, 1, m, np, sp);
 			}
 			std::reverse(d.begin(), d.end());
-			if (!second.writeValuesRect(d, second.bs.row[i-1], second.bs.nrows[i-1], 0, nc)) return second;
+			if (!second.writeValuesRect(d, second.bs.row[i-1], second.bs.nrows[i-1], 0, nc)) {
+				first.readStop();
+				readStop();
+				return second;
+			}
 		}
 		second.writeStop();
+		first.readStop();
 
 		if (!second.readStart()) {
 			readStop();
 			return(second);
 		}
 		if (!out.writeStart(opt, filenames())) {
+			second.readStop();
 			readStop();
 			return out;
 		}
@@ -2151,7 +2164,7 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 		for (size_t i = 0; i < out.bs.n; i++) {
 			readBlock(v, out.bs, i);
 			second.readBlock(d, out.bs, i);
-			double lat = yFromRow(first.bs.row[i]);
+			double lat = yFromRow(out.bs.row[i]);
 			bool np = (i==0) && npole;
 			bool sp = (i==out.bs.n-1) && spole;
 			if (global) {
@@ -2159,7 +2172,11 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 			} else {
 				broom_dist_geo(d, v, above, res, out.bs.nrows[i], nc, lat, -1, m, np, sp);
 			}
-			if (!out.writeValues(d, out.bs.row[i], out.bs.nrows[i])) return out;
+			if (!out.writeValues(d, out.bs.row[i], out.bs.nrows[i])) {
+				second.readStop();
+				readStop();
+				return out;
+			}
 		}
 		second.readStop();
 		out.writeStop();
@@ -2169,21 +2186,29 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 		double scale = source[0].srs.to_meter() / m;
 		scale = std::isnan(scale) ? 1 : scale;
 
-		if (!first.writeStart(ops, filenames())) { return first; }
+		if (!first.writeStart(ops, filenames())) {
+			readStop();
+			return first;
+		}
 		std::vector<double> vv;
 		for (size_t i = 0; i < first.bs.n; i++) {
 			readBlock(v, first.bs, i);
 			d = broom_dist_planar(v, above, res, first.bs.nrows[i], nc, scale);
-			if (!first.writeValues(d, first.bs.row[i], first.bs.nrows[i])) return first;
+			if (!first.writeValues(d, first.bs.row[i], first.bs.nrows[i])) {
+				readStop();
+				return first;
+			}
 		}
 		first.writeStop();
 
 		if (!first.readStart()) {
+			readStop();
 			out.setError(first.getError());
 			return(out);
 		}
 		above = std::vector<double>(ncol(), std::numeric_limits<double>::infinity());
 		if (!out.writeStart(opt, filenames())) {
+			first.readStop();
 			readStop();
 			return out;
 		}
@@ -2193,9 +2218,14 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 			d = broom_dist_planar(v, above, res, out.bs.nrows[i-1], nc, scale);
 			first.readBlock(vv, out.bs, i-1);
 			std::transform(d.rbegin(), d.rend(), vv.begin(), vv.begin(), [](double a, double b) {return std::min(a,b);});
-			if (!out.writeValuesRect(vv, out.bs.row[i-1], out.bs.nrows[i-1], 0, nc)) return out;
+			if (!out.writeValuesRect(vv, out.bs.row[i-1], out.bs.nrows[i-1], 0, nc)) {
+				first.readStop();
+				readStop();
+				return out;
+			}
 		}
 		out.writeStop();
+		first.readStop();
 		readStop();
 	}
 	return(out);
@@ -2866,6 +2896,8 @@ std::vector<std::vector<double>> SpatRaster::sum_area_group(SpatRaster group, st
 		return {{NAN}};
 	}
 	if (!group.readStart()) {
+		readStop();
+		setError(group.getError());
 		return {{NAN}};
 	}
 
@@ -3757,12 +3789,14 @@ SpatRaster SpatRaster::hillshade(SpatRaster aspect, std::vector<double> angle, s
 		return(out);
 	}
 	if (!aspect.readStart()) {
-		out.setError(getError());
+		readStop();
+		out.setError(aspect.getError());
 		return(out);
 	}
 
   	if (!out.writeStart(opt, filenames())) {
 		readStop();
+		aspect.readStop();
 		return out;
 	}
 

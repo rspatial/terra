@@ -69,12 +69,16 @@ double distCosine(double lon1, double lat1, double lon2, double lat2) {
 	lon2 = toRad(lon2);
 	lat1 = toRad(lat1);
 	lat2 = toRad(lat2);
-	return r * acos((sin(lat1) * sin(lat2) + cos(lat1) * cos(lat2) * cos(lon1-lon2)));
+	double c = sin(lat1) * sin(lat2) + cos(lat1) * cos(lat2) * cos(lon1-lon2);
+	c = c > 1 ? 1 : (c < -1 ? -1 : c);
+	return r * acos(c);
 }
 
 double distCosineRad(const double &lon1, const double &lat1, const double &lon2, const double &lat2) {
 	const double r = 6378137;
-	return r * acos((sin(lat1) * sin(lat2) + cos(lat1) * cos(lat2) * cos(lon1-lon2)));
+	double c = sin(lat1) * sin(lat2) + cos(lat1) * cos(lat2) * cos(lon1-lon2);
+	c = c > 1 ? 1 : (c < -1 ? -1 : c);
+	return r * acos(c);
 }
 
 
@@ -500,9 +504,9 @@ void distanceCosineToNearest_lonlat(std::vector<double> &d, const std::vector<do
 		if (std::isnan(lat1[i])) {
 			continue;
 		}
-		d[i] = distCosine(lat1[i], lon1[i], lat2[0], lon2[0]);
+		d[i] = distCosine(lon1[i], lat1[i], lon2[0], lat2[0]);
 		for (int j=1; j<m; j++) {
-			s12 = 6378137 * acos((sin(lat1[i]) * sin(lat2[j]) + cos(lat1[i]) * cos(lat2[j]) * cos(lon1[i]-lon2[j])));
+			s12 = distCosine(lon1[i], lat1[i], lon2[j], lat2[j]);
 			if (s12 < d[i]) {
 				d[i] = s12;
 			}

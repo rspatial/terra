@@ -99,47 +99,46 @@ bool setRat(GDALRasterBand *poBand, SpatDataFrame &d) {
 	if (nr == 0) return true;
 
 //	GDALRasterAttributeTable *pRat = poBand->GetDefaultRAT();
-	GDALDefaultRasterAttributeTable *pRat = new GDALDefaultRasterAttributeTable();
+	GDALDefaultRasterAttributeTable rat;
 
 	for (size_t i=0; i<d.ncol(); i++) {
 		const char *fn = d.names[i].c_str();
 		if (d.itype[i] == 0) {
-			if (pRat->CreateColumn(fn, GFT_Real, GFU_Generic) != CE_None) {
+			if (rat.CreateColumn(fn, GFT_Real, GFU_Generic) != CE_None) {
 				return false;
 			};
 		} else if (d.itype[i] == 1) {
-			if (pRat->CreateColumn(fn, GFT_Integer, GFU_Generic) != CE_None) {
+			if (rat.CreateColumn(fn, GFT_Integer, GFU_Generic) != CE_None) {
 				return false;
 			}
 		} else {
-			if (pRat->CreateColumn(fn, GFT_String, GFU_Generic) != CE_None) {
+			if (rat.CreateColumn(fn, GFT_String, GFU_Generic) != CE_None) {
 				return false;
 			}
 		}
 	}
 
-	pRat->SetRowCount(nr);
+	rat.SetRowCount(nr);
 	for (size_t i=0; i<d.ncol(); i++) {
 		if (d.itype[i] == 0) {
 			std::vector<double> v = d.dv[d.iplace[i]];
-			if( pRat->ValuesIO(GF_Write, i, 0, nr, &v[0]) != CE_None ) {
+			if( rat.ValuesIO(GF_Write, i, 0, nr, &v[0]) != CE_None ) {
 				return false;
 			}
 		} else if (d.itype[i] == 1) {
 			std::vector<long> v = d.iv[d.iplace[i]];
 			for (size_t j=0; j<v.size(); j++) {
-				pRat->SetValue(j, i, (int)v[j]);
+				rat.SetValue(j, i, (int)v[j]);
 			}
 		} else {
 			std::vector<std::string> v = d.sv[d.iplace[i]];
 			for (size_t j=0; j<v.size(); j++) {
-				pRat->SetValue(j, i, v[j].c_str());
+				rat.SetValue(j, i, v[j].c_str());
 			}
 		}
 	}
 
-	CPLErr err = poBand->SetDefaultRAT(pRat);
-	delete pRat;
+	CPLErr err = poBand->SetDefaultRAT(&rat);
 	return (err == CE_None);
 }
 
@@ -739,7 +738,7 @@ bool SpatRaster::writeStartGDAL(SpatOptions &opt, const std::vector<std::string>
 				poBand->SetNoDataValue(255);
 			} else if (datatype == "INT1S") {
 				poBand->SetNoDataValue(-128); //GDT_Int8
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 // no Int64
 #else 
 			} else if (datatype == "INT8S") {
@@ -1015,9 +1014,11 @@ bool SpatRaster::writeValuesGDAL(std::vector<double> &vals, size_t startrow, siz
 		err = source[0].gdalconnection->RasterIO(GF_Write, startcol, startrow, ncols, nrows, &vals[0], ncols, nrows, GDT_Float64, nl, NULL, 0, 0, 0, NULL );
 	} else {
 		if (datatype == "INT8S") {
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 			setError("cannot write INT8S values with GDAL < 3.5");
 			GDALClose( source[0].gdalconnection );
+			source[0].gdalconnection = NULL;
+			source[0].open_write = false;
 			return false;	
 #else 			
 			std::vector<int64_t> vv;
@@ -1037,20 +1038,24 @@ bool SpatRaster::writeValuesGDAL(std::vector<double> &vals, size_t startrow, siz
 			tmp_min_max_na(vv, vals, na, (double)INT16_MIN, (double)INT16_MAX);
 			err = source[0].gdalconnection->RasterIO(GF_Write, startcol, startrow, ncols, nrows, &vv[0], ncols, nrows, GDT_Int16, nl, NULL, 0, 0, 0, NULL );
 		} else if (datatype == "INT1S") {
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 7
+#if GDAL_VERSION_NUM < 3070000
 			setError("cannot write INT1S values with GDAL < 3.7");
 			GDALClose( source[0].gdalconnection );
+			source[0].gdalconnection = NULL;
+			source[0].open_write = false;
 			return false;	
 #else 			
 			std::vector<int8_t> vv;
-			tmp_min_max_na(vv, vals, na, -127.0, 128.0);
+			tmp_min_max_na(vv, vals, na, -128.0, 127.0);
 			err = source[0].gdalconnection->RasterIO(GF_Write, startcol, startrow, ncols, nrows, &vv[0], ncols, nrows, GDT_Int8, nl, NULL, 0, 0, 0, NULL );
 #endif
 
 		} else if (datatype == "INT8U") {
-#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 5
+#if GDAL_VERSION_NUM < 3050000
 			setError("cannot write INT8U values with GDAL < 3.5");
 			GDALClose( source[0].gdalconnection );
+			source[0].gdalconnection = NULL;
+			source[0].open_write = false;
 			return false;	
 #else 			
 			std::vector<uint64_t> vv;
@@ -1078,6 +1083,8 @@ bool SpatRaster::writeValuesGDAL(std::vector<double> &vals, size_t startrow, siz
 		} else {
 			setError("bad datatype");
 			GDALClose( source[0].gdalconnection );
+			source[0].gdalconnection = NULL;
+			source[0].open_write = false;
 			return false;
 		}
 	}
@@ -1085,6 +1092,8 @@ bool SpatRaster::writeValuesGDAL(std::vector<double> &vals, size_t startrow, siz
 	if (err != CE_None ) {
 		setError("cannot write values (err: " + std::to_string(err) +")");
 		GDALClose( source[0].gdalconnection );
+		source[0].gdalconnection = NULL;
+		source[0].open_write = false;
 		return false;
 	}
 
@@ -1134,6 +1143,7 @@ bool SpatRaster::writeStopGDAL() {
 
 	if (copy_driver.empty()) {
 		GDALClose( (GDALDatasetH) source[0].gdalconnection );
+		source[0].gdalconnection = NULL;
 	} else {
 		GDALDataset *newDS;
 		GDALDriver *poDriver;
@@ -1145,15 +1155,18 @@ bool SpatRaster::writeStopGDAL() {
 			if( newDS == NULL )  {
 				setError("mem copy create failed for "+ copy_driver);
 				copy_driver = "";
-				GDALClose( (GDALDatasetH) newDS );
 				GDALClose( (GDALDatasetH) source[0].gdalconnection );
+				source[0].gdalconnection = NULL;
+				CSLDestroy(papszOptions);
 				return false;
 			}
 			copy_driver = "";
 			GDALClose( (GDALDatasetH) newDS );
 			GDALClose( (GDALDatasetH) source[0].gdalconnection );
+			source[0].gdalconnection = NULL;
 		} else {
 			GDALClose( (GDALDatasetH) source[0].gdalconnection );
+			source[0].gdalconnection = NULL;
 
 			GDALDataset *oldDS = openGDAL(copy_filename.c_str(), GDAL_OF_RASTER | GDAL_OF_READONLY, source[0].open_drivers, source[0].open_ops);
 
@@ -1161,7 +1174,7 @@ bool SpatRaster::writeStopGDAL() {
 				setError("file copy create failed for "+ copy_driver);
 				copy_driver = "";
 				copy_filename = "";
-				GDALClose( (GDALDatasetH) oldDS );
+				CSLDestroy(papszOptions);
 				return false;
 			}
 
@@ -1172,7 +1185,7 @@ bool SpatRaster::writeStopGDAL() {
 				copy_driver = "";
 				copy_filename = "";
 				GDALClose( (GDALDatasetH) oldDS );
-				GDALClose( (GDALDatasetH) newDS );
+				CSLDestroy(papszOptions);
 				return false;
 			}
 			copy_driver = "";

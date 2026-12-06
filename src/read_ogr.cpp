@@ -630,7 +630,7 @@ bool layerQueryFilter(GDALDataset *&poDS, OGRLayer *&poLayer, std::string &layer
 
 	if (query.empty()) {
 		if (layer.empty()) {
-			#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR <= 2
+			#if GDAL_VERSION_NUM < 2030000
 				// do nothing
 			#else
 			std::vector<std::string> lyrnms;
@@ -654,7 +654,7 @@ bool layerQueryFilter(GDALDataset *&poDS, OGRLayer *&poLayer, std::string &layer
 			poLayer = poDS->GetLayerByName(layer.c_str());
 			if (poLayer == NULL) {
 				errmsg = layer + " is not a valid layer name";
-			#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR <= 2
+			#if GDAL_VERSION_NUM < 2030000
 				// do nothing
 			#else
 				errmsg += "\nChoose one of: ";
@@ -999,7 +999,7 @@ SpatVector::SpatVector(std::vector<std::string> wkt) {
 
 		OGRGeometry *poGeometry;
 
-#if GDAL_VERSION_MAJOR <= 2 && GDAL_VERSION_MINOR <= 2
+#if GDAL_VERSION_NUM < 2030000
 		char *cstring = &wkt[i][0];
 		std::vector<char*> cstr = { cstring };
 		OGRErr err = ogr.createFromWkt(&cstr[0], NULL, &poGeometry );

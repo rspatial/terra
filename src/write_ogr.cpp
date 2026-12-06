@@ -210,12 +210,11 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 	}
 	poLayer = poDS->CreateLayer(lyrname.c_str(), SRS, wkb, papszOptions);
 	CSLDestroy(papszOptions);
+	if (SRS != NULL) OSRDestroySpatialReference(SRS);
     if( poLayer == NULL ) {
         setError( "Layer creation failed" );
         return poDS;
     }
-//	if (SRS != NULL) SRS->Release();
-	if (SRS != NULL) OSRDestroySpatialReference(SRS);
 
 
 	std::vector<std::string> nms = get_names();

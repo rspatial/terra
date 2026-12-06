@@ -946,6 +946,7 @@ SpatDataFrame SpatRaster::zonal(SpatRaster z, SpatRaster g, std::string fun, boo
 		return(out);
 	}
 	if (!z.readStart()) {
+		readStop();
 		out.setError(z.getError());
 		return(out);
 	}
@@ -953,6 +954,8 @@ SpatDataFrame SpatRaster::zonal(SpatRaster z, SpatRaster g, std::string fun, boo
 	std::vector<SpatCategories> cats;
 	if (groups) {
 		if (!g.readStart()) {
+			readStop();
+			z.readStop();
 			out.setError(g.getError());
 			return(out);
 		}
@@ -1200,11 +1203,14 @@ SpatDataFrame SpatRaster::zonal_weighted(SpatRaster z, SpatRaster w, bool narm, 
 		return(out);
 	}
 	if (!z.readStart()) {
+		readStop();
 		out.setError(z.getError());
 		return(out);
 	}
 	if (!w.readStart()) {
-		out.setError(z.getError());
+		readStop();
+		z.readStop();
+		out.setError(w.getError());
 		return(out);
 	}
 	opt.ncopies = 8;

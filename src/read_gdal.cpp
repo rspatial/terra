@@ -2412,7 +2412,7 @@ std::vector<double> SpatRaster::readGDALsample(size_t src, size_t srows, size_t 
 
 	std::vector<std::string> openops = source[src].open_ops;
 
-	#if GDAL_VERSION_MAJOR <= 3 && GDAL_VERSION_MINOR < 3
+	#if GDAL_VERSION_NUM < 3030000
 	// do nothing
 	#else 
 	if (!overview) {

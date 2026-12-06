@@ -970,7 +970,7 @@ Rcpp::List get_output(std::vector<std::string> names, std::vector<long> sizes) {
 }
 
 
-#if GDAL_VERSION_MAJOR >= 3 && GDAL_VERSION_MINOR >= 4
+#if GDAL_VERSION_NUM >= 3040000
 
 // [[Rcpp::export(name = ".arnames")]]
 std::vector<std::string> arnames(std::string filename, bool filter) {
