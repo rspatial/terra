@@ -603,6 +603,7 @@ setMethod("rast", signature(x="stars_proxy"),
 setMethod("NAflag<-", signature(x="SpatRaster"),
 	function(x, value)  {
 		value <- as.numeric(value)
+		x <- deepcopy(x)
 		if (!(x@pntr$setNAflag(value))) {
 			error("NAflag<-", "cannot set this value")
 		}
