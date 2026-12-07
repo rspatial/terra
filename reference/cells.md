@@ -44,7 +44,7 @@ cells(x, y)
 
 - pairs:
 
-  logical. If `TRUE` the cell values matched area also returned
+  logical. If `TRUE` the cell values matched are also returned
 
 - exact:
 

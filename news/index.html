@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">terra</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-61</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-64</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -34,9 +34,26 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="1.9-61" id="version-19-61">version 1.9-61<a class="anchor" aria-label="anchor" href="#version-19-61"></a></h2>
+<h2 class="pkg-version" data-toc-text="1.9-64" id="version-19-64">version 1.9-64<a class="anchor" aria-label="anchor" href="#version-19-64"></a></h2>
 <div class="section level3">
-<h3 id="bug-fixes-1-9-61">bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-1-9-61"></a></h3>
+<h3 id="bug-fixes-1-9-64">bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-1-9-64"></a></h3>
+<ul><li>
+<code>distance</code> on lon/lat returned the distance to the meridian of a line segment with no length due to a repeated vertex <a href="https://github.com/rspatial/terra/issues/2243" class="external-link">#2243</a> by Mike Sumner</li>
+<li>
+<code>toMemory</code> and <code>set.values</code> left source files open <a href="https://github.com/rspatial/terra/issues/2248" class="external-link">#2248</a> by Eliot McIntire</li>
+</ul></div>
+<div class="section level3">
+<h3 id="enhancements-1-9-64">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-64"></a></h3>
+<ul><li>C++ raster I/O and GDAL handle cleanup now use RAII guards (<code>SpatReadGuard</code> / <code>SpatWriteGuard</code>, plus <code>CSLGuard</code>, <code>GDALDatasetGuard</code>, <code>OSRGuard</code>, and <code>CPLErrorHandlerGuard</code>) to avoid not closing open connections. Failed or interrupted writes abort via <code>writeAbort()</code>, which closes the dataset and removes the incomplete output file</li>
+<li>exact polygon extraction of raster values with a planar CRS now uses <code>GEOSGridIntersectionFractions</code> when GEOS &gt;= 3.14 is available <a href="https://github.com/rspatial/terra/issues/2247" class="external-link">#2247</a> by Edzer Pebesma</li>
+<li>
+<code>resample</code> now warns when the input and target have different coordinate reference systems <a href="https://github.com/rspatial/terra/issues/2196" class="external-link">#2196</a> by Márcia Barbosa</li>
+</ul></div>
+</div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="1.9-62" id="version-19-62">version 1.9-62<a class="anchor" aria-label="anchor" href="#version-19-62"></a></h2>
+<div class="section level3">
+<h3 id="bug-fixes-1-9-62">bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-1-9-62"></a></h3>
 <ul><li>
 <code>extract</code> and <code>[</code> applied the scale and offset of the first layer to every layer of a file-based SpatRaster <a href="https://github.com/rspatial/terra/issues/2242" class="external-link">#2242</a> by Cássio Moquedace</li>
 <li>reading a NetCDF with the classic driver with GDAL 3.12.3 through 3.13.1 forced north-up files bottom-up when a GeoTransform attribute is present. This flipped the values vertically and terra now corrects this for these GDAL versions.</li>
@@ -44,7 +61,7 @@
 <code>spatSample&lt;SpatVector&gt;</code> could return fewer points than requested for polygons whose bounding box is much larger than their area, such as USA in lon/lat <a href="https://github.com/rspatial/terra/issues/2233" class="external-link">#2233</a> by Tyler Smith.</li>
 </ul></div>
 <div class="section level3">
-<h3 id="enhancements-1-9-61">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-61"></a></h3>
+<h3 id="enhancements-1-9-62">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-62"></a></h3>
 <ul><li>
 <code>plot(main=TRUE)</code> uses the layer or column name as the title for a single layer or column <a href="https://github.com/rspatial/terra/issues/2237" class="external-link">#2237</a> by Márcia Barbosa</li>
 <li>
@@ -57,9 +74,6 @@
 <li>
 <code>centroids&lt;SpatVector&gt;</code> gains argument “geoms=TRUE” and <code>centroids&lt;SpatRaster&gt;</code> gains argument “na.rm=TRUE”. Both gain “lonlat=FALSE” and “data.frame=FALSE” (the latter changes the default for SpatRaster to align it with the SpatVector method) <a href="https://github.com/rspatial/terra/issues/2234" class="external-link">#2234</a> by Márcia Barbosa</li>
 </ul></div>
-<div class="section level3">
-<h3 id="new-1-9-61">new<a class="anchor" aria-label="anchor" href="#new-1-9-61"></a></h3>
-</div>
 </div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="1.9-60" id="version-19-60">version 1.9-60<a class="anchor" aria-label="anchor" href="#version-19-60"></a></h2><p class="text-muted">CRAN release: 2026-11-20</p>

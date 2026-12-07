@@ -1,7 +1,7 @@
 # Adjacent cells or polygons
 
 Identify cells that are adjacent to a set of raster cells. Or identify
-adjacent polygons
+adjacent polygons.
 
 ## Usage
 
@@ -27,7 +27,7 @@ adjacent(x, type="rook", pairs=TRUE, symmetrical=FALSE)
 
 - directions:
 
-  character or matrix to indicated the directions in which cells are
+  character or matrix to indicate the directions in which cells are
   considered connected. The following character values are allowed:
   "rook" or "4" for the horizontal and vertical neighbors; "bishop" to
   get the diagonal neighbors; "queen" or "8" to get the vertical,
@@ -50,7 +50,7 @@ adjacent(x, type="rook", pairs=TRUE, symmetrical=FALSE)
 - type:
 
   character. One of "rook", "queen", "touches", or "intersects". "queen"
-  and "touches" are synonyms. "rook" exclude polygons that touch at a
+  and "touches" are synonyms. "rook" excludes polygons that touch at a
   single node only. "intersects" includes polygons that touch or overlap
 
 - symmetrical:

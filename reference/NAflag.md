@@ -7,10 +7,10 @@ values are read from the file. In contrast, if the cell values are in
 memory the change is made immediately. `NAflag` does \*not\* return the
 "NoData Value" that is stored in the file (use
 [`describe`](https://rspatial.github.io/terra/reference/describe.md) to
-find that value.
+find that value).
 
 To change cell values, you can use
-[`classify`](https://rspatial.github.io/terra/reference/classify.md)
+[`classify`](https://rspatial.github.io/terra/reference/classify.md).
 
 ## Usage
 

@@ -2,7 +2,7 @@
 
 Extract raster values along a line. That is, the returned values are
 ordered along the line. That is not the case with
-[`extract`](https://rspatial.github.io/terra/reference/extract.md)
+[`extract`](https://rspatial.github.io/terra/reference/extract.md).
 
 ## Usage
 
@@ -41,8 +41,8 @@ extractAlong(x, y, ID=TRUE, cells=FALSE, xy=FALSE, online=FALSE, bilinear=TRUE)
 
 - bilinear:
 
-  logical. If `TRUE` the returned raster values computed with bilinear
-  interpolation from the nearest four cells. Only relevant if
+  logical. If `TRUE` the returned raster values are computed with
+  bilinear interpolation from the nearest four cells. Only relevant if
   `online=TRUE`
 
 ## Value

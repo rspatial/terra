@@ -47,7 +47,7 @@ makeVRT(filename, nrow, ncol, nlyr=1, extent, xmin, ymin, xres, yres=xres, xycen
 
 - yres:
 
-  positive number. y resolution)
+  positive number. y resolution
 
 - xycenter:
 
@@ -83,7 +83,7 @@ makeVRT(filename, nrow, ncol, nlyr=1, extent, xmin, ymin, xres, yres=xres, xycen
 - byteorder:
 
   character. One of "LSB", "MSB". "MSB" is common for files generated on
-  Linux systems, whereas "LSB" is common for files generated on windows
+  Linux systems, whereas "LSB" is common for files generated on Windows
 
 - toptobottom:
 

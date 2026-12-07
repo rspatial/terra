@@ -32,7 +32,7 @@ SpatRaster
 
 - i:
 
-  if `x` is a SpatRaster: layer number(s) of name(s). If `x` is a
+  if `x` is a SpatRaster: layer number(s) or name(s). If `x` is a
   SpatVector: variable number(s) or name(s) (column of the attributes)
 
 - value:

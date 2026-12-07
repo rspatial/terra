@@ -25,8 +25,8 @@ panel(x, main, loc.main="topleft", nc, nr, maxnl=16,
 
 - loc.main:
 
-  numeric of character to set the location of the main title. Either two
-  coordinates, or a character value such as "topleft")
+  numeric or character to set the location of the main title. Either two
+  coordinates, or a character value such as "topleft"
 
 - nc:
 

@@ -1,7 +1,7 @@
 # Subset a SpatRaster or a SpatVector
 
 Select a subset of layers from a SpatRaster or select a subset of
-records (row) and/or variables (columns) from a SpatVector.
+variables (columns) from a SpatVector.
 
 ## Usage
 
@@ -36,14 +36,15 @@ x[[i, j, drop = FALSE]]
 
 - drop:
 
-  logical. If `TRUE`, the geometries will be dropped, and a data.frame
-  is returned
+  logical. If `TRUE`, the result will be simplified to an atomic vector
+  (if a single attribute was selected in the case of SpatVector) or to a
+  SpatRaster (in the case of SpatRasterDataset)
 
 ## Value
 
-if `x` is a `SpatRaster` or `SpatRasterDataset`: SpatRaster
+If `x` is a `SpatRaster` or `SpatRasterDataset`: SpatRaster
 
-if `x` is a `SpatVector`: a `data.frame`.
+If `x` is a `SpatVector`: a `data.frame` or an atomic vector
 
 ## See also
 
@@ -106,7 +107,6 @@ s["^re"]
 
 
 ### SpatVector
-
 v <- vect(system.file("ex/lux.shp", package="terra"))
 v[[2:3]]
 #>          NAME_1 ID_2

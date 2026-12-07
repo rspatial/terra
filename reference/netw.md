@@ -1,6 +1,6 @@
 # Build a SpatNetwork
 
-`netw` creates r a `SpatNetwork`, in the same spirit as
+`netw` creates a `SpatNetwork`, in the same spirit as
 [`vect`](https://rspatial.github.io/terra/reference/vect.md) for
 `SpatVector` or
 [`rast`](https://rspatial.github.io/terra/reference/rast.md) for
@@ -31,7 +31,7 @@ The same coercions are also exposed via
 
 The accessors `net_nodes`, `net_edges`, `net_nnodes`, `net_nedges`,
 `net_directed` and `net_weights` return parts of the network as ordinary
-`SpatVector`s and primitives. .
+`SpatVector`s and primitives.
 
 ## Usage
 

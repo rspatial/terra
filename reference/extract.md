@@ -132,11 +132,11 @@ extract(x, y, count=FALSE)
   distance used to find a cell with a value that is nearest to the cell
   that the point falls in if that cell that has a missing (`NA`) value.
   The value of this nearest cell, the distance to the original cell, and
-  the new cell number are returned. The radius should be expressed in m
-  if the data have lon/lat coordinates or in the distance unit of the
-  crs in other cases (typically also m). For lon/lat data, the mean
-  latitude of the points is used to compute the distances, so this may
-  be imprecise for data with a large latitudinal range
+  the new cell number are returned. The radius should be expressed in
+  meters if the data have lon/lat coordinates or in the distance unit of
+  the crs in other cases (typically also meters). For lon/lat data, the
+  mean latitude of the points is used to compute the distances, so this
+  may be imprecise for data with a large latitudinal range
 
 - wide:
 

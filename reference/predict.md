@@ -56,10 +56,10 @@ predict(object, model, fun=predict, ..., const=NULL, na.rm=FALSE,
 
 - na.rm:
 
-  logical. If `TRUE`, cells with `NA` values in any of the layers of `x`
-  are removed from the computation (even if the `NA` cell is in a layer
-  that is not used as a variable in the model). This option prevents
-  errors with models that cannot handle `NA` values when making
+  logical. If `TRUE`, cells with `NA` values in any of the layers of
+  `object` are removed from the computation (even if the `NA` cell is in
+  a layer that is not used as a variable in the model). This option
+  prevents errors with models that cannot handle `NA` values when making
   predictions. In most other cases this will not affect the output.
   However, there are some models that return predicted values even if
   some (or all) variables are `NA`

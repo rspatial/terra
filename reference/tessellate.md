@@ -46,11 +46,12 @@ tessellate(x, size, n, type="hexagon", flat_top=FALSE, align="fit", geo=NULL)
 
 - align:
 
-  character. rectangle alignment, one of "fit" (all retangles fit within
-  the extent, creating variability in size), "align" all rectangles
-  (except perhaps the polar rectangles) have equal-area, but may stick
-  out of the extent), or "cube" (rectangles are "cubes" in terms of
-  naive longitude/latitude math, and may stick out of the extent)
+  character. rectangle alignment, one of "fit" (all rectangles fit
+  within the extent, creating variability in size), "align" all
+  rectangles (except perhaps the polar rectangles) have equal-area, but
+  may stick out of the extent), or "cube" (rectangles are "cubes" in
+  terms of naive longitude/latitude math, and may stick out of the
+  extent)
 
 - geo:
 

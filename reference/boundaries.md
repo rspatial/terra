@@ -25,9 +25,9 @@ boundaries(x, classes=FALSE, inner=TRUE, directions=8,
 
 - classes:
 
-  character. Logical. If `TRUE` all different values are (after
-  rounding) distinguished, as well as `NA`. If `FALSE` (the default)
-  only edges between `NA` and non-`NA` cells are considered
+  logical. If `TRUE` all different values are (after rounding)
+  distinguished, as well as `NA`. If `FALSE` (the default) only edges
+  between `NA` and non-`NA` cells are considered
 
 - directions:
 
