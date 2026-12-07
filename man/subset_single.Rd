@@ -53,7 +53,7 @@
 \title{Extract values from a SpatRaster, SpatVector or SpatExtent}
 
 \description{
-Extract values from a SpatRaster; a subset of records (row) and/or variables (columns) from a SpatVector; or a number from a SpatExtent.  
+Extract values from a SpatRaster; a subset of records (rows) and/or variables (columns) from a SpatVector; or a number from a SpatExtent.  
 
 You can use indices (row, column, layer or cell numbers) to extract. You can also use other Spat* objects. 
 }

@@ -17,7 +17,7 @@ Detect boundaries (edges). Boundaries are cells that have more than one class in
 \arguments{
 \item{x}{SpatRaster}
 \item{inner}{logical. If \code{TRUE}, "inner" boundaries are returned, else "outer" boundaries are returned}
-\item{classes}{character. Logical. If \code{TRUE} all different values are (after rounding) distinguished, as well as \code{NA}. If \code{FALSE} (the default) only edges between \code{NA} and non-\code{NA} cells are considered}
+\item{classes}{logical. If \code{TRUE} all different values are (after rounding) distinguished, as well as \code{NA}. If \code{FALSE} (the default) only edges between \code{NA} and non-\code{NA} cells are considered}
 \item{directions}{integer. Which cells are considered adjacent? Should be 8 (Queen's case) or 4 (Rook's case)}
 \item{falseval}{numeric. The value to use for cells that are not a boundary and not \code{NA}}
 \item{ignoreNA}{logical. If \code{TRUE} and \code{classes=TRUE} external boundaries (with \code{NA} cells) are ignored, only boundaries between classes are returned (and the value of argument \code{inner} is irrelevant)}
