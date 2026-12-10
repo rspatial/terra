@@ -139,13 +139,39 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 			if (group) {
 				nms <- names(out)
 				isch <- inherits(out[,2], "character")
-				#out <- stats::reshape(out, direction="wide", idvar=nms[c(1,3)], timevar=nms[2])
-				out <- stats::reshape(out, direction="wide", idvar=nms[1], timevar=nms[2])
+				idvar <- nms[1]
+				timevar <- nms[2]
+				vcols <- nms[-c(1, 2)]
+				fill_sum <- inherits(txtfun, "character") && (txtfun == "sum")
+				# Reshape turns missing zone×group combinations into NA. For sum we
+				# want those structural NAs to be 0, but keep genuine NA results
+				# (e.g. na.rm=FALSE with missing input values) (#2256).
+				genuine_na <- NULL
+				if (fill_sum && length(vcols)) {
+					genuine_na <- list()
+					for (vc in vcols) {
+						rows <- which(is.na(out[[vc]]))
+						if (length(rows)) {
+							genuine_na[[vc]] <- out[rows, c(idvar, timevar), drop=FALSE]
+						}
+					}
+				}
+				out <- stats::reshape(out, direction="wide", idvar=idvar, timevar=timevar)
 				if (isch) {
 					colnames(out) <- gsub(paste0("^", nms[3], "."), "", colnames(out))
 				}
-				if (inherits(txtfun, "character") && (txtfun == "sum")) {
+				if (fill_sum) {
 					out[is.na(out)] <- 0
+					for (vc in names(genuine_na)) {
+						keys <- genuine_na[[vc]]
+						for (r in seq_len(nrow(keys))) {
+							col <- if (isch) as.character(keys[[2]][r]) else paste(vc, keys[[2]][r], sep=".")
+							ii <- which(out[[idvar]] == keys[[1]][r])
+							if (length(ii) && col %in% names(out)) {
+								out[ii[1], col] <- NA
+							}
+						}
+					}
 				}
 			}
 		} else { #if (nz == 1){
