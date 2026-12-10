@@ -1,4 +1,4 @@
-# version 1.9-64
+# version 1.9-65
 
 ## bug fixes
 
@@ -8,7 +8,9 @@
 - `project(..., by_util=TRUE)` ignored layer selection and reordering [#2258](https://github.com/rspatial/terra/issues/2258) [#2246](https://github.com/rspatial/terra/pull/2246) by Yucheng Du
 - `tapp` with a factor `index` could assign incorrect layer names when the order of first occurrence differed from the factor levels [#2255](https://github.com/rspatial/terra/issues/2255) by René Malenfant
 - `zonal(..., fun="sum", wide=TRUE)` replaced missing sums with 0 even when `na.rm=FALSE` [#2256](https://github.com/rspatial/terra/issues/2256) by René Malenfant
+- `tapp` and other functions ignored argument "trim" when using `mean` [#2257](https://github.com/rspatial/terra/issues/2257) by René Malenfant
 - `click<SpatVector>` with "xy=TRUE" did not work [#2254](https://github.com/rspatial/terra/issues/2254) by Krzysztof Dyba
+
 
 ## enhancements
 
