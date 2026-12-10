@@ -268,6 +268,40 @@ double vmean(const std::vector<T>& v, bool narm) {
 	return x;
 }
 
+
+// trimmed mean as in R's mean.default (trim in [0, 0.5])
+template <typename T>
+double vmeantrim(std::vector<T>& v, double trim, bool narm) {
+	size_t n = v.size();
+	std::vector<T> vv;
+	vv.reserve(n);
+	for (size_t i=0; i<n; i++) {
+		if (!is_NA(v[i])) {
+			vv.push_back(v[i]);
+		} else if (!narm) {
+			return NAN;
+		}
+	}
+	n = vv.size();
+	if (n == 0) {
+		return NAN;
+	}
+	if (trim > 0) {
+		if (trim >= 0.5) {
+			return vmedian(vv, false);
+		}
+		size_t lo = (size_t) std::floor((double)n * trim); // 0-based start
+		size_t hi = n - lo; // exclusive end
+		std::sort(vv.begin(), vv.end());
+		double x = 0;
+		for (size_t i=lo; i<hi; i++) {
+			x += vv[i];
+		}
+		return x / (double)(hi - lo);
+	}
+	return vmean(vv, false);
+}
+
 template <typename T>
 double vsd(const std::vector<T>& v, bool narm) {
 	double m = vmean(v, narm);
