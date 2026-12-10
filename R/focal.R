@@ -64,7 +64,7 @@ function(x, w=3, fun="sum", ..., na.policy="all", fillvalue=NA, expand=FALSE, si
 	if (!is.numeric(w)) {
 		error("focal", "w should be numeric vector or matrix")
 	}
-	txtfun <- .makeTextFun(fun)
+	txtfun <- .makeTextFun(fun, ...)
 
 	if (is.matrix(w)) {
 		m <- as.vector(t(w))

@@ -67,7 +67,7 @@ rasterize_points <- function(x, y, values, fun="last", background=NA, update=FAL
 	}
 
 	if (NCOL(values) == 1 && (!has_levels)) {
-		txtfun <- .makeTextFun(fun)
+		txtfun <- .makeTextFun(fun, ...)
 		if (inherits(txtfun, "character")) {
 			if (txtfun %in% c("first", "last", "pa", "sum", "mean", "count", "min", "max", "prod", "modal")) {	
 				if (is.null(wopt$names)) {
@@ -155,7 +155,7 @@ rasterize_points <- function(x, y, values, fun="last", background=NA, update=FAL
 	# allow for multiple fields
 	#r[a[,1]] <- as.matrix(a[,-1])
 	if (is.null(wopt$names)) {
-		fun <- .makeTextFun(fun)
+		fun <- .makeTextFun(fun, ...)
 		if (inherits(fun, "character")) {
 			wopt <- .set_names(wopt, cnms, fun, NCOL(values))
 		} else if (!is.null(cnms)) {
@@ -320,7 +320,7 @@ setMethod("rasterize", signature(x="SpatVector", y="SpatRaster"),
 				}
 			}
 			if (!inherits(fun, "character")) {
-				fun <- .makeTextFun(fun)
+				fun <- .makeTextFun(fun, ...)
 				if (!inherits(fun, "character")) {
 					error("rasterize", "'fun' must be 'min', 'max', 'mean', 'count', or 'sum'")
 				}

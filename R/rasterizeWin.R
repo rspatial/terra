@@ -261,7 +261,7 @@ setMethod("rasterizeWin", signature(x="data.frame", y="SpatRaster"),
 				pars[2] = pars[1]
 				pars[3] = 0;
 			}
-			algo <- .makeTextFun(fun)
+			algo <- .makeTextFun(fun, ...)
 			#algos <- c("min", "max", "range", "mean", "count", "distto", "distbetween")
 			algos <- c("distto", "distbetween")
 			builtin <- FALSE

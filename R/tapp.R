@@ -97,7 +97,7 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 	ind <- as.integer(index)
 	uin <- sort(unique(ind))
 	nms <- make.names(paste0(prename, levels(index)[uin]))
-	txtfun <- .makeTextFun(fun)
+	txtfun <- .makeTextFun(fun, ...)
 	if (inherits(txtfun, "character")) {
 		if (txtfun %in% .cpp_funs) {
 			opt <- spatOptions(filename, overwrite, wopt=wopt)

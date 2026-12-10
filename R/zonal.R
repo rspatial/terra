@@ -46,7 +46,7 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 			z <- unique(z, as.raster=TRUE)
 			made_unique <- TRUE
 		}
-		txtfun <- .makeTextFun(fun)
+		txtfun <- .makeTextFun(fun, ...)
 		if (inherits(txtfun, "character") && 
 			(txtfun %in% c("max", "min", "mean", "sum", "notNA", "isNA"))) {
 
@@ -336,7 +336,7 @@ setMethod("global", signature(x="SpatRaster"),
 
 		nms <- names(x)
 		nms <- make.unique(nms)
-		txtfun <- .makeTextFun(fun)
+		txtfun <- .makeTextFun(fun, ...)
 
 		opt <- spatOptions()
 		if (!is.null(weights)) {

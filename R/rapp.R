@@ -37,7 +37,7 @@ function(x, first, last, fun, ..., allyrs=FALSE, fill=NA, clamp=FALSE, circular=
 	compareGeom(x, index, lyrs=FALSE, crs=FALSE, warncrs=FALSE, ext=TRUE, rowcol=TRUE, res=FALSE)
 
 	if (!allyrs) {
-		txtfun <- .makeTextFun(match.fun(fun))
+		txtfun <- .makeTextFun(match.fun(fun), ...)
 		if (inherits(txtfun, "character")) {
 			if (txtfun %in% .cpp_funs) {
 				opt <- spatOptions(filename, overwrite, wopt=wopt)

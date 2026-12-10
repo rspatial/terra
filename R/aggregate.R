@@ -4,7 +4,7 @@
 # License GPL v3
 
 
-.makeTextFun <- function(fun) {
+.makeTextFun <- function(fun, ...) {
 	if (!inherits(fun, "character")) {
 		fun <- match.fun(fun)
 		if (is.primitive(fun)) {
@@ -13,10 +13,14 @@
 			test <- gsub('\")', "", test)
 			if (test %in% c("sum", "min", "max", "prod", "any", "all")) return(test);
 		} else {
-			depf <- deparse(fun)
+			depf <- deparse(fun)	
 			test1 <- isTRUE(try( depf[2] == 'UseMethod(\"mean\")', silent=TRUE))
 			test2 <- isTRUE(try( fun@generic == "mean", silent=TRUE))
-			if (test1 | test2) return("mean")
+			if (test1 | test2) {
+				# keep R mean when trim is supplied (#2257)
+				if (!is.null(list(...)$trim)) return(mean)
+				return("mean")
+			}
 			test1 <- isTRUE(try( depf[2] == 'UseMethod(\"median\")', silent=TRUE))
 			test2 <- isTRUE(try( fun@generic == "median", silent=TRUE))
 			if (test1 | test2) return("median")
@@ -30,6 +34,8 @@
 			if (isTRUE(all(depf[1] == deparse(base::which)[1]))) return("which")
 			if (isTRUE(all(depf[1] == deparse(base::table)[1]))) return("table")
 		}
+	} else if (isTRUE(fun == "mean") && (!is.null(list(...)$trim))) {
+		fun <- mean
 	}
 	return(fun)
 }
@@ -41,7 +47,7 @@ function(x, fact=2, fun="mean", ..., cores=1, filename="", overwrite=FALSE, wopt
 	# check if fact is an integer? round fact?
 
 	if (hasValues(x)) { 
-		fun <- .makeTextFun(fun)
+		fun <- .makeTextFun(fun, ...)
 		toc <- FALSE
 		if (inherits(fun, "character")) {
 			if (fun %in% c("sum", "mean", "min", "max", "median", "modal","prod", "which.min", "which.max",

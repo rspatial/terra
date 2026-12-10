@@ -1693,7 +1693,7 @@ setMethod("mosaic", signature(x="SpatRasterCollection", "missing"),
 	function(x, fun="mean", resample=FALSE, method="", filename="", ...) {
 		opt <- spatOptions(filename, ...)
 		out <- rast()
-		fun <- .makeTextFun(fun)
+		fun <- .makeTextFun(fun, ...)
 		if (!inherits(fun, "character")) {
 			error("mosaic", "function 'fun' is not valid")
 		}

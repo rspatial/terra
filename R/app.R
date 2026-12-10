@@ -55,7 +55,7 @@ export_args <- function(cores, ..., caller="app") {
 setMethod("app", signature(x="SpatRaster"),
 function(x, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())  {
 
-	txtfun <- .makeTextFun(fun)
+	txtfun <- .makeTextFun(fun, ...)
 	if (inherits(txtfun, "character")) {
 		if (txtfun %in% .cpp_funs) {
 			opt <- spatOptions(filename, overwrite, wopt=wopt)
@@ -271,7 +271,7 @@ function(x, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())  {
 setMethod("app", signature(x="SpatRasterDataset"),
 function(x, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())  {
 
-	txtfun <- .makeTextFun(match.fun(fun))
+	txtfun <- .makeTextFun(match.fun(fun), ...)
 	if (inherits(txtfun, "character")) {
 		if (txtfun %in% .cpp_funs) {
 			opt <- spatOptions(filename, overwrite, wopt=wopt)
