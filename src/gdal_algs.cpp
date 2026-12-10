@@ -1202,6 +1202,29 @@ SpatRaster SpatRaster::oldwarper(SpatRaster x, std::string crs, std::string meth
 SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string method, bool mask, bool align, bool resample, std::string pipeline, double xscale, double yscale, std::vector<std::string> warp_opts, std::vector<std::string> trans_opts, SpatOptions &opt) {
 
 	size_t ns = nsrc();
+	// Multi-source SpatRasters are materialized so GDALWarp() sees one file
+	// whose bands match the logical layer order (#2258 / #1222).
+	// Single-source layer selection/reordering is handled via -srcband/-dstband
+	// when GDAL >= 3.7 (#2246); older GDAL falls back to a temp file.
+	bool need_temp = ns > 1;
+#if GDAL_VERSION_NUM < 3070000
+	if (!need_temp) {
+		for (size_t j=0; j<ns; j++) {
+			if (!source[j].in_order(true)) {
+				need_temp = true;
+				break;
+			}
+		}
+	}
+#endif
+	if (need_temp) {
+		SpatRaster r = writeTempRaster(opt);
+		if (r.hasError()) {
+			return r;
+		}
+		return r.warper_by_util(x, crs, method, mask, align, resample, pipeline, xscale, yscale, warp_opts, trans_opts, opt);
+	}
+
 	bool fixext = false;
 	for (size_t j=0; j<ns; j++) {
 		if ((source[j].extset || source[j].flipped) && (!source[j].memory) && (!source[j].rotated)) {
@@ -1410,23 +1433,17 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 
 		for (size_t j=0; j<ns; j++) {
 			GDALDatasetH rawSrcDS = NULL;
-			if (!open_gdal(rawSrcDS, j, false, sopt)) {
+			std::vector<size_t> srcbands;
+			if (!open_gdal(rawSrcDS, j, false, sopt, &srcbands)) {
 				out.setError("cannot create dataset from source");
 				return out;
 			}
 			GDALDatasetGuard hSrcDS(rawSrcDS);
-			std::vector<size_t> srcbands = source[j].layers;
 			std::vector<size_t> dstbands(srcbands.size());
 			std::iota (dstbands.begin(), dstbands.end(), bandstart);
 			bandstart += dstbands.size();
 
 			bool ok = true; 
-			if (srcbands.size() != dstbands.size()) {
-				errmsg = "number of source bands must match number of dest bands";
-				ok =  false;
-			}
-//			int nbands = srcbands.size();
-
 			GDALResampleAlg a;
 			if (!getAlgo(a, method)) {
 				ok = false; 
@@ -1449,6 +1466,17 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 			std::string wm_str = std::to_string(wm_mb);
 
 			std::vector<std::string> warp_args = {"-r", method, "-wm", wm_str};
+#if GDAL_VERSION_NUM >= 3070000
+			// Pass selected/reordered bands; identity mapping can be omitted.
+			if (srcbands.size() != (size_t)GDALGetRasterCount(hSrcDS) || srcbands != dstbands) {
+				for (size_t k = 0; k < srcbands.size(); k++) {
+					warp_args.push_back("-srcband");
+					warp_args.push_back(std::to_string(srcbands[k] + 1));
+					warp_args.push_back("-dstband");
+					warp_args.push_back(std::to_string(dstbands[k] + 1));
+				}
+			}
+#endif
 			for (size_t ti = 0; ti < trans_opts.size(); ti++) {
 				if (trans_opts[ti].empty()) continue;
 				warp_args.push_back("-to");

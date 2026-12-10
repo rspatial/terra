@@ -4,12 +4,16 @@
 
 - `distance` on lon/lat returned the distance to the meridian of a line segment with no length due to a repeated vertex [#2243](https://github.com/rspatial/terra/issues/2243) by Mike Sumner
 - `toMemory` and `set.values` left source files open [#2248](https://github.com/rspatial/terra/issues/2248) by Eliot McIntire
+- `NAflag<-` changed objects with the same reference [#2252](https://github.com/rspatial/terra/issues/2252) by Andrea Manica
+- `project(..., by_util=TRUE)` ignored layer selection and reordering [#2258](https://github.com/rspatial/terra/issues/2258) by Yucheng Du
+
 
 ## enhancements
 
 - C++ raster I/O and GDAL handle cleanup now use RAII guards (`SpatReadGuard` / `SpatWriteGuard`, plus `CSLGuard`, `GDALDatasetGuard`, `OSRGuard`, and `CPLErrorHandlerGuard`) to avoid not closing open connections. Failed or interrupted writes abort via `writeAbort()`, which closes the dataset and removes the incomplete output file
 - exact polygon extraction of raster values with a planar CRS now uses `GEOSGridIntersectionFractions` when GEOS >= 3.14 is available [#2247](https://github.com/rspatial/terra/issues/2247) by Edzer Pebesma
 - `resample` now warns when the input and target have different coordinate reference systems [#2196](https://github.com/rspatial/terra/issues/2196) by Márcia Barbosa
+- faster date/time computations to speed up computations of dates very far in the past [#2250](https://github.com/rspatial/terra/issues/2250) by Andrea Manica
 
 
 # version 1.9-62

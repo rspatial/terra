@@ -16,6 +16,7 @@
 // along with spat. If not, see <http://www.gnu.org/licenses/>.
 
 #include <unordered_map>
+#include <numeric>
 
 #include "ogr_spatialref.h"
 
@@ -702,9 +703,10 @@ bool SpatRaster::as_gdalvrt(GDALDatasetH &hVRT, SpatOptions &opt) {
 
 
 
-bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions &opt) {
+bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions &opt, std::vector<size_t> *bands) {
 
 	size_t isrc = src < 0 ? 0 : src;
+	if (bands) *bands = source[isrc].layers;
 
 	bool fromfile = !source[isrc].memory;
 
@@ -750,7 +752,7 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 				setError(tmp.getError());
 				return false;
 			}
-			return tmp.open_gdal(hDS, 0, update, opt);
+			return tmp.open_gdal(hDS, 0, update, opt, bands);
 		}
 	}
 #endif
@@ -796,6 +798,12 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 		} else {
 			nl = source[src].layers.size();
 		}
+		// The memory dataset already contains the selected layers in order.
+		if (bands) {
+			bands->resize(nl);
+			std::iota(bands->begin(), bands->end(), 0);
+		}
+
 		size_t ncls = nrow() * ncol();
 		GDALDriverH hDrv = GDALGetDriverByName("MEM");
 
