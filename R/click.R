@@ -47,7 +47,7 @@ do_click <- function(type="p", id=FALSE, i=1, pch=20, ...) {
 	if (id) {
 		text(p$x, p$y, labels=i, pos=4, ...)
 	}
-	cbind(x=p$x, y=p$y)
+	data.frame(x=p$x, y=p$y)
 }
 
 
