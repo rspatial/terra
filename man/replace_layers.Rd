@@ -31,7 +31,7 @@ Replace the layers of SpatRaster with (layers from) another SpatRaster or replac
 \arguments{
   \item{x}{SpatRaster or SpatVector}
 
-  \item{i}{if \code{x} is a SpatRaster: layer number(s) of name(s). If \code{x} is a SpatVector: variable  number(s) or name(s) (column of the attributes)}
+  \item{i}{if \code{x} is a SpatRaster: layer number(s) or name(s). If \code{x} is a SpatVector: variable  number(s) or name(s) (column of the attributes)}
   
   \item{value}{if \code{x} is a SpatRaster: SpatRaster for which this \code{TRUE}: \code{nlyr(value) == length(i)}. if \code{x} is a SpatVector: vector or data.frame}
 }
