@@ -92,12 +92,11 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 	if (!is.factor(index)) {
 		index <- factor(index, levels=unique(index))
 	}
-	nms <- paste0(prename, as.character(index))
+	# Match C++ apply()/vunique: process groups in sorted integer-code order
+	# and name layers from the corresponding factor levels (#2255).
 	ind <- as.integer(index)
-	d <- unique(data.frame(nms, ind, stringsAsFactors=FALSE))
-	uin <- d[,2]
-	nms <- make.names(d[,1])
-	nms <- nms[uin]
+	uin <- sort(unique(ind))
+	nms <- make.names(paste0(prename, levels(index)[uin]))
 	txtfun <- .makeTextFun(fun)
 	if (inherits(txtfun, "character")) {
 		if (txtfun %in% .cpp_funs) {
@@ -182,9 +181,8 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 		for (i in 1:b$n) {
 			v <- readValues(x, b$row[i], b$nrows[i], 1, ncol(out), TRUE)
 			# like this, na.rm is not passed to FUN
-			# v <- lapply(uin, function(j, ...) apply(v[, ind==uin[j], drop=FALSE], 1, FUN=fun, ...))
-			# like this it works
-			v <- lapply(uin, function(j) apply(v[, ind==uin[j], drop=FALSE], 1, FUN=fun, ...))
+			# v <- lapply(uin, function(j, ...) apply(v[, ind==j, drop=FALSE], 1, FUN=fun, ...))
+			v <- lapply(uin, function(j) apply(v[, ind==j, drop=FALSE], 1, FUN=fun, ...))
 			if (transpose) {
 				v <- t(do.call(rbind, v))
 			} else {

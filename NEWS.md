@@ -5,8 +5,9 @@
 - `distance` on lon/lat returned the distance to the meridian of a line segment with no length due to a repeated vertex [#2243](https://github.com/rspatial/terra/issues/2243) by Mike Sumner
 - `toMemory` and `set.values` left source files open [#2248](https://github.com/rspatial/terra/issues/2248) by Eliot McIntire
 - `NAflag<-` changed objects with the same reference [#2252](https://github.com/rspatial/terra/issues/2252) by Andrea Manica
-- `project(..., by_util=TRUE)` ignored layer selection and reordering [#2258](https://github.com/rspatial/terra/issues/2258) by Yucheng Du
-
+- `project(..., by_util=TRUE)` ignored layer selection and reordering [#2258](https://github.com/rspatial/terra/issues/2258) [#2246](https://github.com/rspatial/terra/pull/2246) by Yucheng Du
+- `tapp` with a factor `index` could assign incorrect layer names when the order of first occurrence differed from the factor levels [#2255](https://github.com/rspatial/terra/issues/2255) by René Malenfant
+- `click<SpatVector>` with "xy=TRUE" did not work [#2254](https://github.com/rspatial/terra/issues/2254) by Krzysztof Dyba
 
 ## enhancements
 
