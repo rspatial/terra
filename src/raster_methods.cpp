@@ -6238,88 +6238,72 @@ SpatRaster SpatRaster::reclassify(std::vector<double> rcl, size_t nc, unsigned o
 
 
 
-std::vector<std::vector<double>> clump_getRCL(std::vector<std::vector<size_t>> rcl, size_t n) {
-	std::vector<std::vector<size_t>> rcl2(rcl[0].size());
-	for (size_t i=0; i<rcl[0].size(); i++) {
-		rcl2[i].push_back(rcl[0][i]);
-		rcl2[i].push_back(rcl[1][i]);
+// Union-find for patch labels (1-based). Fixes cross-block merge chains (#2261)
+// and avoids O(cells x merges) rewrites in clump_replace.
+static size_t clump_find(std::vector<size_t> &parent, size_t x) {
+	size_t r = x;
+	while (parent[r] != r) {
+		r = parent[r];
 	}
-    std::sort(rcl2.begin(), rcl2.end());
-    rcl2.erase(std::unique(rcl2.begin(), rcl2.end()), rcl2.end());
-	std::vector<std::vector<double>> out(2);
-	for (size_t i=0; i<rcl2.size(); i++) {
-		out[0].push_back(rcl2[i][1]);
-		out[1].push_back(rcl2[i][0]);
+	while (parent[x] != x) {
+		size_t next = parent[x];
+		parent[x] = r;
+		x = next;
 	}
-	// from - to
-	// 3 - 1
-	// 4 - 3
-    // becomes
-    // 3 - 1
-    // 4 - 1
-	for (size_t i=1; i<out[0].size(); i++) {
-		for (size_t j=0; j<i; j++) {
-			if (out[0][i] == out[1][j]) {
-				out[1][j] = out[0][i];
-			}
-		}
-	}
+	return r;
+}
 
-	std::vector<double> lost = out[0];
-	lost.push_back(n);
-	size_t sub = 0;
-	for (size_t i=0; i<lost.size(); i++) {
-		sub++;
-		for (size_t j=lost[i]+1; j<lost[i+1]; j++) {
-			out[0].push_back(j);
-			out[1].push_back(j-sub);
-		}
+static void clump_unite(std::vector<size_t> &parent, size_t a, size_t b) {
+	a = clump_find(parent, a);
+	b = clump_find(parent, b);
+	if (a == b) return;
+	if (a < b) {
+		parent[b] = a;
+	} else {
+		parent[a] = b;
 	}
-	return out;
+}
+
+static size_t clump_new_label(std::vector<size_t> &parent, size_t &ncps) {
+	parent.push_back(ncps);
+	size_t lab = ncps;
+	ncps++;
+	return lab;
+}
+
+static double clump_resolve(std::vector<size_t> &parent, double x) {
+	if (std::isnan(x)) return NAN;
+	return (double) clump_find(parent, (size_t) x);
 }
 
 
-void clump_replace(std::vector<double> &v, size_t n, std::vector<double>& d, size_t cstart, std::vector<std::vector<size_t>>& rcl, size_t &ncps) {
+void clump_replace(std::vector<double> &v, size_t n, std::vector<double>& d, std::vector<size_t> &parent, size_t &ncps) {
 
-	d.erase(std::remove_if(d.begin(), d.end(),
-		[](const double& v) { return std::isnan(v); }), d.end());
-	std::sort(d.begin(), d.end());
-	d.erase(std::unique(d.begin(), d.end()), d.end());
-
-	size_t nd = d.size();
-
-	if (nd == 0) {
-		v[n] = ncps;
-		ncps++;
-		return;
-	} else if (nd == 1) {
-		v[n] = d[0];
-		return;
-	}
-	v[n] = d[0];
-	for (size_t i=0; i<n; i++) {
-		for (size_t j=1; j<nd; j++) {
-			if (v[i] == d[j]) {
-				v[i] = d[0];
-			}
+	std::vector<size_t> labs;
+	labs.reserve(d.size());
+	for (size_t i=0; i<d.size(); i++) {
+		if (!std::isnan(d[i])) {
+			labs.push_back(clump_find(parent, (size_t) d[i]));
 		}
 	}
-	if (d[0] < cstart) {
-		for (size_t j=1; j<d.size(); j++) {
-			rcl[0].push_back(d[0]);
-			rcl[1].push_back(d[j]);
-		}
-	} else if (d[nd-1] == (ncps-1)) {  // or just "if" ?
-		ncps--;
+	std::sort(labs.begin(), labs.end());
+	labs.erase(std::unique(labs.begin(), labs.end()), labs.end());
+
+	if (labs.empty()) {
+		v[n] = (double) clump_new_label(parent, ncps);
+		return;
 	}
+	size_t root = labs[0];
+	for (size_t i=1; i<labs.size(); i++) {
+		clump_unite(parent, root, labs[i]);
+	}
+	v[n] = (double) clump_find(parent, root);
 }
 
 
 
 
-void broom_clumps(std::vector<double> &v, std::vector<double>& above, const size_t &dirs, size_t &ncps, const size_t &nr, const size_t &nc, std::vector<std::vector<size_t>> &rcl, bool is_global) {
-
-	size_t nstart = ncps;
+void broom_clumps(std::vector<double> &v, std::vector<double>& above, const size_t &dirs, size_t &ncps, const size_t &nr, const size_t &nc, std::vector<size_t> &parent, bool is_global) {
 
 	bool d4 = dirs == 4;
 	size_t stopnc = nc-1;
@@ -6327,44 +6311,36 @@ void broom_clumps(std::vector<double> &v, std::vector<double>& above, const size
 
 	//first row, no row above it, use "above"
 	//first cell
-	//Rcpp::Rcout << "r  x i v[i] nc v[i] nc" << std::endl;
 	if ( !std::isnan(v[0]) ) {
-		//Rcout << 0 << " ff " << 0 << " " << v[0] << " " << ncps << " " ;
 		if (d4) {
 			if (std::isnan(above[0])) {
-				v[0] = ncps; // new patch
-				ncps++;
+				v[0] = (double) clump_new_label(parent, ncps);
 			} else {
-				v[0] = above[0]; // same as above
+				v[0] = clump_resolve(parent, above[0]);
 			}
 		} else if (is_global) { //d8 global
 			d = {above[0], above[1], above[stopnc]} ;
-			clump_replace(v, 0, d, nstart, rcl, ncps);
+			clump_replace(v, 0, d, parent, ncps);
 		} else { //d8
 			d = {above[0], above[1]} ;
-			clump_replace(v, 0, d, nstart, rcl, ncps);
+			clump_replace(v, 0, d, parent, ncps);
 		}
-		//Rcout << v[0] << " " << ncps << std::endl;
 	}
 	// other cells
 	for (size_t i=1; i<stopnc; i++) {
 
 		if (!std::isnan(v[i])) {
-			//Rcout << 0 << " fm " << i << " " << v[i] << " " << ncps << " " ;
 			if (d4) {
 				d = {above[i], v[i-1]} ;
 			} else {
 				d = {above[i], above[i-1], above[i+1], v[i-1]} ;
 			}
-			clump_replace(v, i, d, nstart, rcl, ncps);
-			//Rcout << v[i] << " " << ncps << std::endl;
+			clump_replace(v, i, d, parent, ncps);
 		}
 	}
 	// last cell
 	size_t i = stopnc;
 	if (!std::isnan(v[i])) {
-		//Rcout << 0 << " fl " << i << " " << v[i] << " " << ncps << " " ;
-
 		if (is_global) {
 			if (d4) {
 				d = {above[i], v[i-1], v[0]} ;
@@ -6378,8 +6354,7 @@ void broom_clumps(std::vector<double> &v, std::vector<double>& above, const size
 				d = {above[i], above[i-1], v[i-1]} ;
 			}
 		}
-		clump_replace(v, i, d, nstart, rcl, ncps);
-		//Rcout << v[i] << " " << ncps << std::endl;
+		clump_replace(v, i, d, parent, ncps);
 	}
 
 	////////
@@ -6389,33 +6364,29 @@ void broom_clumps(std::vector<double> &v, std::vector<double>& above, const size
 		size_t i=start;
 		// first cell
 		if (!std::isnan(v[i])) {
-			//Rcout << r << " f " << i << " " << v[i] << " " << ncps << " " ;
 			if (is_global) {
 				if (d4) {
 					if (std::isnan(v[i-nc])) {
-						v[i] = ncps;
-						ncps++;
+						v[i] = (double) clump_new_label(parent, ncps);
 					} else {
-						v[i] = v[i-nc];
+						v[i] = clump_resolve(parent, v[i-nc]);
 					}
 				} else {
 					d = {v[i-1], v[i-nc], v[i-nc+1]}; //above and left-above
-					clump_replace(v, i, d, nstart, rcl, ncps);
+					clump_replace(v, i, d, parent, ncps);
 				}
 			} else {
 				if (d4) {
 					if (std::isnan(v[i-nc])) {
-						v[i] = ncps;
-						ncps++;
+						v[i] = (double) clump_new_label(parent, ncps);
 					} else {
-						v[i] = v[i-nc];
+						v[i] = clump_resolve(parent, v[i-nc]);
 					}
 				} else {
 					d = {v[i-nc], v[i-nc+1]}; //above and left-above
-					clump_replace(v, i, d, nstart, rcl, ncps);
+					clump_replace(v, i, d, parent, ncps);
 				}
 			}
-			//Rcout << v[i] << " " << ncps << std::endl;
 		}
 
 		size_t stop = start + stopnc;
@@ -6423,21 +6394,18 @@ void broom_clumps(std::vector<double> &v, std::vector<double>& above, const size
 		// other cells
 		for (size_t i=(start+1); i<stop; i++) {
 			if (!std::isnan(v[i])) {
-				//Rcout << r << " m " << i << " " << v[i] << " " << ncps << " " ;
 				if (d4) {
 					d = {v[i-nc], v[i-1]} ;
 				} else {
 					d = {v[i-nc], v[i-nc-1], v[i-nc+1], v[i-1]} ;
 				}
-				clump_replace(v, i, d, nstart, rcl, ncps);
-				//Rcout << v[i] << " " << ncps << std::endl;
+				clump_replace(v, i, d, parent, ncps);
 			}
 		}
 
 		// last cell
 		i = stop;
 		if (!std::isnan(v[i])) {
-			//Rcout << r << " l " << i << " " << v[i] << " " << ncps << " " ;
 			if (is_global) {
 				if (d4) {
 					d = {v[i-nc], v[i-1], v[start]} ;
@@ -6451,8 +6419,7 @@ void broom_clumps(std::vector<double> &v, std::vector<double>& above, const size
 					d = {v[i-nc], v[i-nc-1], v[i-1]} ;
 				}
 			}
-			clump_replace(v, i, d, nstart, rcl, ncps);
-			//Rcout << v[i] << " " << ncps << std::endl;
+			clump_replace(v, i, d, parent, ncps);
 		}
 	}
 	size_t off = (nr-1) * nc;
@@ -6493,9 +6460,7 @@ SpatRaster SpatRaster::clumps(int directions, bool zeroAsNA, SpatOptions &opt) {
 		return out;
 	}
 
-	std::vector<size_t> dim = {nrow(), ncol()};
-
-    std::vector<double> d, v, vv;
+    std::vector<double> v;
 	SpatReadGuard rg(*this);
 	if (!rg.start()) {
 		out.setError(getError());
@@ -6521,8 +6486,8 @@ SpatRaster SpatRaster::clumps(int directions, bool zeroAsNA, SpatOptions &opt) {
 	}
 	size_t nc = ncol();
 	size_t ncps = 1;
+	std::vector<size_t> parent(1, 0); // 1-based labels
 	std::vector<double> above(nc, NAN);
-	std::vector<std::vector<size_t>> rcl(2);
 
 	bool is_global = is_global_lonlat();
 	for (size_t i = 0; i < out.bs.n; i++) {
@@ -6530,20 +6495,39 @@ SpatRaster SpatRaster::clumps(int directions, bool zeroAsNA, SpatOptions &opt) {
 		if (zeroAsNA) {
 			std::replace(v.begin(), v.end(), 0.0, (double)NAN);
 		}
-		broom_clumps(v, above, directions, ncps, out.bs.nrows[i], nc, rcl, is_global);
+		broom_clumps(v, above, directions, ncps, out.bs.nrows[i], nc, parent, is_global);
 		if (!out.writeBlock(v, i)) return out;
-		// perhaps here keep track of unique values, so that gaps can be removed
 	}
 	wg.stop();
 	rg.stop();
 
 	opt.set_filenames({filename});
-	if (!rcl[0].empty()) {
-		std::vector<std::vector<double>> rc = clump_getRCL(rcl, ncps);
-		out = out.reclassify(rc, 3, true, false, 0.0, false, false, false, opt);
-	} else if (!filename.empty()) {
-		out = out.writeRaster(opt);
+	if (ncps <= 1) {
+		if (!filename.empty()) {
+			out = out.writeRaster(opt);
+		}
+		return out;
 	}
+
+	// Collapse union-find to consecutive IDs 1..n (O(labels)), then remap
+	// cells with a direct LUT via lookup_apply (O(cells)).
+	std::vector<size_t> root_id(ncps, 0);
+	size_t next_id = 1;
+	for (size_t i=1; i<ncps; i++) {
+		size_t r = clump_find(parent, i);
+		if (root_id[r] == 0) {
+			root_id[r] = next_id++;
+		}
+	}
+	std::vector<double> from_vals;
+	std::vector<double> to_vals;
+	from_vals.reserve(ncps - 1);
+	to_vals.reserve(ncps - 1);
+	for (size_t i=1; i<ncps; i++) {
+		from_vals.push_back((double) i);
+		to_vals.push_back((double) root_id[clump_find(parent, i)]);
+	}
+	out = out.lookup_apply(from_vals, to_vals, false, NAN, opt);
 	return out;
 }
 
