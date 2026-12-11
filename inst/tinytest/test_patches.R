@@ -67,3 +67,28 @@ p_z1 <- patches(r_z, directions=4, values=TRUE, zeroAsNA=TRUE)
 expect_equal(as.vector(values(p_z1)), c(1, 2, 3, 4))
 p_z2 <- patches(r_z, directions=4, values=TRUE, zeroAsNA=FALSE)
 expect_equal(values(p_z1), values(p_z2))
+
+# multi-block must match single-block partition (#2261)
+set.seed(1)
+n <- 80
+r <- rast(nrows=n, ncols=n, xmin=0, xmax=n, ymin=0, ymax=n, crs="local")
+values(r) <- ifelse(runif(ncell(r)) < 0.5, 1, NA)
+same_partition <- function(a, b) {
+	ok <- which(!is.na(a) & !is.na(b))
+	u <- unique(cbind(a[ok], b[ok]))
+	!anyDuplicated(u[,1]) && !anyDuplicated(u[,2])
+}
+terraOptions(progress=0)
+terraOptions(steps=1)
+p1 <- patches(r, directions=8)
+terraOptions(steps=2)
+p2 <- patches(r, directions=8)
+terraOptions(steps=10)
+p10 <- patches(r, directions=8)
+terraOptions(steps=4) # restore a common default-ish
+expect_true(same_partition(values(p1)[,1], values(p2)[,1]))
+expect_true(same_partition(values(p1)[,1], values(p10)[,1]))
+expect_equal(length(unique(na.omit(values(p1)[,1]))),
+             length(unique(na.omit(values(p2)[,1]))))
+expect_equal(length(unique(na.omit(values(p1)[,1]))),
+             length(unique(na.omit(values(p10)[,1]))))

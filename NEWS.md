@@ -9,6 +9,7 @@
 - `tapp` with a factor `index` could assign incorrect layer names when the order of first occurrence differed from the factor levels [#2255](https://github.com/rspatial/terra/issues/2255) by René Malenfant
 - `zonal(..., fun="sum", wide=TRUE)` replaced missing sums with 0 even when `na.rm=FALSE` [#2256](https://github.com/rspatial/terra/issues/2256) by René Malenfant
 - `tapp` and other functions ignored argument "trim" when using `mean` [#2257](https://github.com/rspatial/terra/issues/2257) by René Malenfant
+- `patches` could split patches that crossed block boundaries and could be very slow [#2261](https://github.com/rspatial/terra/issues/2261) by Nikhil Kaza
 - `click<SpatVector>` with "xy=TRUE" did not work [#2254](https://github.com/rspatial/terra/issues/2254) by Krzysztof Dyba
 
 
