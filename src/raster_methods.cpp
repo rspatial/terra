@@ -3986,7 +3986,8 @@ SpatRaster SpatRaster::init(std::vector<double> values, bool mask, SpatOptions &
 		double val = values[0];
 		std::vector<double> v;
 		for (size_t i = 0; i < out.bs.n; i++) {
-			v.resize(out.bs.nrows[i]*nc*nl, val);
+			// assign, not resize: equal-sized blocks must not keep NAs from the previous mask
+			v.assign(out.bs.nrows[i]*nc*nl, val);
 			if (!init_write_masked(*this, out, v, i, mask, nc)) {
 				return out;
 			}

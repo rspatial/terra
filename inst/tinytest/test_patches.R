@@ -79,6 +79,7 @@ same_partition <- function(a, b) {
 	!anyDuplicated(u[,1]) && !anyDuplicated(u[,2])
 }
 terraOptions(progress=0)
+steps <-  terra::terraOptions(print=F)$steps
 terraOptions(steps=1)
 p1 <- patches(r, directions=8)
 terraOptions(steps=2)
@@ -92,3 +93,5 @@ expect_equal(length(unique(na.omit(values(p1)[,1]))),
              length(unique(na.omit(values(p2)[,1]))))
 expect_equal(length(unique(na.omit(values(p1)[,1]))),
              length(unique(na.omit(values(p10)[,1]))))
+
+terraOptions(steps=steps)
