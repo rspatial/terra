@@ -82,20 +82,67 @@ setMethod("plet", signature(x="missing"),
 #}
 
 
+# OSM tile servers require a Referer (or X-Requested-With for file:// pages).
+# R leaflet still ships Leaflet 1.3.x, which ignores TileLayer.referrerPolicy,
+# so patch createTile via onRender. On file://, fetch OSM tiles with
+# X-Requested-With as recommended by the OSM tile usage policy.
+.plet_fix_tile_referrer <- function(map) {
+	htmlwidgets::onRender(map, "function(el, x) {
+		var policy = 'no-referrer-when-downgrade';
+		var isFile = (typeof location !== 'undefined' && location.protocol === 'file:');
+		var hdr = {'X-Requested-With': 'terra-plet'};
+		var osmHost = /openstreetmap\\.org|tile\\.osm\\.org/i;
+		function patch(layer) {
+			if (!(layer instanceof L.TileLayer) || layer._terraOsmPatched) return;
+			layer._terraOsmPatched = true;
+			layer.options.referrerPolicy = policy;
+			layer.createTile = function(coords, done) {
+				var tile = document.createElement('img');
+				L.DomEvent.on(tile, 'load', L.bind(this._tileOnLoad, this, done, tile));
+				L.DomEvent.on(tile, 'error', L.bind(this._tileOnError, this, done, tile));
+				if (this.options.crossOrigin) {
+					tile.crossOrigin = '';
+				}
+				tile.alt = '';
+				tile.setAttribute('role', 'presentation');
+				tile.referrerPolicy = policy;
+				var url = this.getTileUrl(coords);
+				if (isFile && osmHost.test(url)) {
+					fetch(url, {headers: hdr, referrerPolicy: policy, mode: 'cors'})
+						.then(function(r) {
+							if (!r.ok) throw new Error(String(r.status));
+							return r.blob();
+						})
+						.then(function(b) { tile.src = URL.createObjectURL(b); })
+						.catch(function() { tile.src = url; });
+				} else {
+					tile.src = url;
+				}
+				return tile;
+			};
+			if (layer._map) layer.redraw();
+		}
+		this.eachLayer(patch);
+		this.on('layeradd', function(e) { patch(e.layer); });
+	}")
+}
+
 baselayers <- function(tiles, wrap=TRUE) {
 	map <- leaflet::leaflet()
 	if ((!is.null(tiles)) && (length(tiles) > 0)) {
+		tile_opts <- leaflet::tileOptions(noWrap = !wrap,
+			referrerPolicy = "no-referrer-when-downgrade")
 		if ("Streets" %in% tiles) {
-			map <- leaflet::addTiles(map, group="Streets", 
-			       options=leaflet::tileOptions(noWrap = !wrap))
+			map <- leaflet::addTiles(map, group="Streets", options=tile_opts)
 			tiles <- tiles[tiles != "Streets"]
 		} 
 		if (length(tiles) > 0) {
 			for (i in 1:length(tiles)) {
-				map <- leaflet::addProviderTiles(map, tiles[i], group=tiles[i], 
-					       options=leaflet::tileOptions(noWrap = !wrap))
+				map <- leaflet::addProviderTiles(map, tiles[i], group=tiles[i],
+					options=tile_opts)
 			}
 		}
+		map <- .plet_fix_tile_referrer(map)
 	}
 	map
 }
