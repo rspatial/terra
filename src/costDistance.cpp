@@ -733,11 +733,17 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 				}
 				old.readBlock(d, first.bs, i);
 				if (nearest) {
+					// old has distance+nearest layers; keep them separate for cost_dist
 					size_t bsz = first.bs.nrows[i] * nc;
-					id_vec.assign(bsz, NAN);
-					for (size_t j = 0; j < bsz; j++) {
-						if (d[j] == 0 && !std::isnan(v[j])) {
-							id_vec[j] = (double)(block_offset + j + 1);
+					if (d.size() >= 2 * bsz) {
+						id_vec.assign(d.begin() + bsz, d.begin() + 2 * bsz);
+						d.resize(bsz);
+					} else {
+						id_vec.assign(bsz, NAN);
+						for (size_t j = 0; j < bsz; j++) {
+							if (d[j] == 0 && !std::isnan(v[j])) {
+								id_vec[j] = (double)(block_offset + j + 1);
+							}
 						}
 					}
 				}

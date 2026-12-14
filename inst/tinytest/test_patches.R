@@ -37,7 +37,9 @@ m <- matrix(c(1, 1, 2, 2,
 r <- rast(m)
 
 p4 <- patches(r, directions=4, values=TRUE)
-expect_equal(as.vector(values(p4)), c(1, 1, 2, 2, 1, 2, 2, 4, 5, 5, 4, 4))
+# consecutive IDs after persistent union-find collapse (same partition as
+# the historical gapped labels 1,2,4,5)
+expect_equal(as.vector(values(p4)), c(1, 1, 2, 2, 1, 2, 2, 3, 4, 4, 3, 3))
 
 p8 <- patches(r, directions=8, values=TRUE)
 expect_equal(as.vector(values(p8)), c(1, 1, 2, 2, 1, 2, 2, 3, 4, 4, 3, 3))
