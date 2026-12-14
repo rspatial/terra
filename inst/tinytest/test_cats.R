@@ -69,7 +69,8 @@ expect_equal(names(r_cat), c("val1", "val2"))
 expect_false(any(is.factor(r_cat)))
 expect_silent(show(r_cat))
 expect_equal(as.vector(values(r_cat[[1]])), as.vector(values(r)) + 100)
-expect_equal(as.vector(values(r_cat[[2]])), as.vector(values(r)) * 0.1)
+# tolerance: FLT4S on-disk may round 0.1 multiples
+expect_equal(as.vector(values(r_cat[[2]])), as.vector(values(r)) * 0.1, tolerance = 1e-6)
 
 r_num <- as.numeric(r)
 expect_false(any(is.factor(r_num)))

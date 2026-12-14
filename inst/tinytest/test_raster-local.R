@@ -83,7 +83,8 @@ expect_equal(as.numeric(values(tr)), as.numeric(values(br)))
 scl <- scale_linear(r, min = 0, max = 1)
 mn <- min(v)
 mx <- max(v)
-expect_equal(as.vector(values(scl)), (v - mn) / (mx - mn))
+# tolerance: FLT4S on-disk rounding
+expect_equal(as.vector(values(scl)), (v - mn) / (mx - mn), tolerance = 1e-6)
 
 ## focalMat — circle weights (d in map units relative to resolution)
 fm <- focalMat(r, d = 3 * res(r)[1], type = "circle")

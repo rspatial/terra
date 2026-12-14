@@ -337,7 +337,9 @@ SpatRaster SpatRaster::geometry_opt(long nlyrs, bool properties, bool time, bool
 		}
 	}
 	// inherit "no NoData" from file sources so crop/write do not invent
-	// an integer sentinel (e.g. 65535 for INT2U) (#2207)
+	// an integer sentinel (e.g. 65535 for INT2U) (#2207). Only do this when
+	// the output datatype is also an integer without NA — float→int writes
+	// must keep the integer NoData default so NaNs can be preserved.
 	double naflag;
 	if (!opt.has_NAflag(naflag)) {
 		bool fromfile = false;
@@ -348,7 +350,17 @@ SpatRaster SpatRaster::geometry_opt(long nlyrs, bool properties, bool time, bool
 			}
 		}
 		if (fromfile && !sourceHasFileNA()) {
-			opt.set_NAflag(NAN);
+			std::string dt = opt.get_datatype();
+			bool out_int = dt.size() >= 3 && dt.compare(0, 3, "INT") == 0;
+			if (!out_int) {
+				opt.set_NAflag(NAN);
+			} else {
+				std::vector<std::string> sdt = getDataType(true, true);
+				bool src_int = !sdt.empty() && sdt[0].size() >= 3 && sdt[0].compare(0, 3, "INT") == 0;
+				if (src_int) {
+					opt.set_NAflag(NAN);
+				}
+			}
 		}
 	}
 

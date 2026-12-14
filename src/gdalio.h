@@ -31,6 +31,7 @@ std::vector<std::string> get_metadata_sds(std::string filename);
 std::vector<std::vector<std::string>> parse_metadata_sds(std::vector<std::string> meta);
 void getGDALdriver(std::string &filename, std::string &driver);
 bool getNAvalue(GDALDataType gdt, double & naval);
+bool naflagValidForType(GDALDataType gdt, double naflag);
 GDALDataset* openGDAL(std::string filename, unsigned OpenFlag, std::vector<std::string> allowed_drivers, std::vector<std::string> open_options);
 void gdal_capture_messages_begin();
 void gdal_capture_messages_end(bool emit);

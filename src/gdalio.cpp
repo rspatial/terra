@@ -601,6 +601,48 @@ bool getNAvalue(GDALDataType gdt, double &naval) {
 	return true;
 }
 
+// True if naflag can actually appear in cells of type gdt. GDAL sometimes
+// reports NoData outside the storage type (e.g. Byte NoData=-1 on RGB
+// GeoTIFFs). Treating those as real NA metadata makes writers invent a
+// different integer sentinel (255) and turns valid data into NA.
+bool naflagValidForType(GDALDataType gdt, double naflag) {
+	if (std::isnan(naflag)) {
+		return (gdt == GDT_Float32 || gdt == GDT_Float64);
+	}
+	if (gdt == GDT_Byte) {
+		return naflag >= 0.0 && naflag <= 255.0 && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_UInt16) {
+		return naflag >= 0.0 && naflag <= (double)UINT16_MAX && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_Int16) {
+		return naflag >= (double)INT16_MIN && naflag <= (double)INT16_MAX && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_UInt32) {
+		return naflag >= 0.0 && naflag <= (double)UINT32_MAX && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_Int32) {
+		return naflag >= (double)INT32_MIN && naflag <= (double)INT32_MAX && naflag == std::floor(naflag);
+	}
+#if GDAL_VERSION_NUM >= 3070000
+	if (gdt == GDT_Int8) {
+		return naflag >= -128.0 && naflag <= 127.0 && naflag == std::floor(naflag);
+	}
+#endif
+#if GDAL_VERSION_NUM >= 3050000
+	if (gdt == GDT_UInt64) {
+		return naflag >= 0.0 && naflag == std::floor(naflag);
+	}
+	if (gdt == GDT_Int64) {
+		return naflag == std::floor(naflag);
+	}
+#endif
+	if (gdt == GDT_Float32 || gdt == GDT_Float64) {
+		return true;
+	}
+	return true;
+}
+
 
 
 bool getGDALDataType(std::string datatype, GDALDataType &gdt) {

@@ -1877,7 +1877,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 		int success;
 		if (!s.hasFileNA) {
 			double naflag = poBand->GetNoDataValue(&success);
-			if (success && !std::isnan(naflag)) {
+			if (success && naflagValidForType(poBand->GetRasterDataType(), naflag)) {
 				s.hasFileNA = true;
 				s.fileNAflag = naflag;
 			}

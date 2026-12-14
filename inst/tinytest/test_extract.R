@@ -12,7 +12,8 @@ expect_equal(e[,1], c(0.5121819, 0.81227813))
 # multiple sources and band subset/order
 s <- rast(system.file("ex/logo.tif", package="terra"))
 e <- extract(c(s[[2:3]], s/10, s[[3:1]]), cbind(41.5, 52.5))
-expect_equal(as.vector(unlist(e)), c(146, 185, 13.7, 14.6, 18.5, 185, 146, 137))
+# tolerance: s/10 may be FLT4S on disk
+expect_equal(as.vector(unlist(e)), c(146, 185, 13.7, 14.6, 18.5, 185, 146, 137), tolerance = 1e-6)
  
 
 f <- system.file("ex/lux.shp", package="terra")
@@ -34,10 +35,10 @@ expect_true(inherits(e, "array"))
 x <- rast(y, res=.2)
 values(x) <- 1:ncell(x)
 expect_equal(cells(x, y), cbind(ID=c(1,2), cell=c(1,4)))
-expect_equal(as.vector(cells(x, y, weights=TRUE)), c(1, 1, 1, 2, 2, 2, 1, 2, 4, 2, 3, 4, 0.521988, 0.414648, 0.043812, 0.000240, 0.072960, 0.491532))
+expect_equal(as.vector(cells(x, y, weights=TRUE)), c(1, 1, 1, 2, 2, 2, 1, 2, 4, 2, 3, 4, 0.521988, 0.414648, 0.043812, 0.000240, 0.072960, 0.491532), tolerance = 1e-6)
 
 expect_equivalent(unlist(extract(x, y, ID=TRUE)), c(1,2,1,4))
-expect_equivalent(unlist(extract(x, y, cells=TRUE, weights=TRUE, ID=TRUE)), c(1, 1, 1, 2, 2, 2, 1, 2, 4, 2, 3, 4, 1, 2, 4, 2, 3, 4, 0.521988, 0.414648, 0.043812, 0.000240, 0.072960, 0.491532))
+expect_equivalent(unlist(extract(x, y, cells=TRUE, weights=TRUE, ID=TRUE)), c(1, 1, 1, 2, 2, 2, 1, 2, 4, 2, 3, 4, 1, 2, 4, 2, 3, 4, 0.521988, 0.414648, 0.043812, 0.000240, 0.072960, 0.491532), tolerance = 1e-6)
 
 
 r <- rast(nrows=5, ncols=5, xmin=0, xmax=1, ymin=0, ymax=1, names="test")
