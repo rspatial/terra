@@ -168,6 +168,21 @@ writeSources <- function(x, fsource, ftarget, overwrite, ...) {
 }
 
 
+# R-level attributes on SpatRaster (not slots). Exclude class/pntr.
+.user_attributes <- function(x) {
+	a <- attributes(x)
+	a[setdiff(names(a), c("class", "pntr"))]
+}
+
+.set_user_attributes <- function(x, a) {
+	if (length(a) > 0) {
+		for (nm in names(a)) {
+			attr(x, nm) <- a[[nm]]
+		}
+	}
+	x
+}
+
 finalizeWrap <- function(x, r, mem) {
 
 	if (any(is.factor(x))) {
@@ -214,6 +229,11 @@ finalizeWrap <- function(x, r, mem) {
 		} else {
 			r@attributes$longnames <- v		
 		}
+	}
+
+	ua <- .user_attributes(x)
+	if (length(ua) > 0) {
+		r@attributes$user_attributes <- ua
 	}
 	r
 }
@@ -375,7 +395,7 @@ setMethod("unwrap", signature(x="PackedSpatRaster"),
 				longnames(r) <- x@attributes$longnames
 			}
 		}
-		r
+		.set_user_attributes(r, x@attributes$user_attributes)
 	}
 )
 
