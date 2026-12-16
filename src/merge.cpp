@@ -103,26 +103,39 @@ static std::vector<RastInfo> collect_info(SpatRasterCollection &src) {
 }
 
 
-static void read_block(SpatRasterCollection &src, std::vector<RastInfo> &ri, 
+static bool read_block(SpatRasterCollection &src, std::vector<RastInfo> &ri, 
 		std::vector<BlockRead> &br, double bymax, double bymin, size_t n) {
 
 	for (size_t i = 0; i < n; i++) {
 		br[i].active = false;
+		br[i].vals.clear();
 		SpatExtent& ei = ri[i].ext;
 
+		if (ri[i].nrow == 0 || ri[i].ncol == 0 || ri[i].nlyr == 0) continue;
+		if (ri[i].xres == 0.0 || ri[i].yres == 0.0) continue;
 		if (bymin >= ei.ymax || bymax <= ei.ymin) continue;
 
 		double y_top = std::min(bymax, ei.ymax);
 		double y_bot = std::max(bymin, ei.ymin);
 
-		size_t ir_first = (size_t)std::floor((ei.ymax - y_top) / ri[i].yres);
-		size_t ir_last  = (size_t)std::ceil ((ei.ymax - y_bot) / ri[i].yres);
-		if (ir_first >= ri[i].nrow) ir_first = ri[i].nrow - 1;
+		double r0 = std::floor((ei.ymax - y_top) / ri[i].yres);
+		double r1 = std::ceil ((ei.ymax - y_bot) / ri[i].yres);
+		if (r0 < 0.0) r0 = 0.0;
+		if (r1 < 0.0) r1 = 0.0;
+		size_t ir_first = (size_t)r0;
+		size_t ir_last  = (size_t)r1;
+		if (ir_first >= ri[i].nrow) continue;
 		if (ir_last  >  ri[i].nrow) ir_last  = ri[i].nrow;
+		if (ir_last <= ir_first) continue;
 		size_t ir_nrow = ir_last - ir_first;
-		if (ir_nrow == 0) continue;
 
 		src.ds[i].readValues(br[i].vals, ir_first, ir_nrow, 0, ri[i].ncol);
+		if (src.ds[i].hasError()) {
+			src.setError(src.ds[i].getError());
+			return false;
+		}
+		// Empty window: treat as inactive for this block (do not mark active).
+		if (br[i].vals.empty()) continue;
 
 		br[i].nrow = ir_nrow;
 		br[i].ncol = ri[i].ncol;
@@ -132,13 +145,14 @@ static void read_block(SpatRasterCollection &src, std::vector<RastInfo> &ri,
 		br[i].yres = ri[i].yres;
 		br[i].active = true;
 	}
+	return true;
 }
 
 // Look up the value for a cell at (x,y) in block-read i, layer lyr. Layers are recycled
 // Returns false if the cell is outside the raster or the value is NA.
 static bool lookup(std::vector<BlockRead> &br, std::vector<RastInfo> &ri,
                    size_t i, size_t lyr, double x, double y, double &val) {
-	if (!br[i].active) return false;
+	if (!br[i].active || br[i].nrow == 0 || br[i].ncol == 0 || ri[i].nlyr == 0) return false;
 	SpatExtent& ei = ri[i].ext;
 	if (x <= ei.xmin || x >= ei.xmax ||
 	    y <= ei.ymin || y >= ei.ymax) return false;
@@ -150,7 +164,9 @@ static bool lookup(std::vector<BlockRead> &br, std::vector<RastInfo> &ri,
 
 	size_t rl = lyr % ri[i].nlyr;
 	size_t cellsPerLyr = br[i].nrow * br[i].ncol;
-	val = br[i].vals[rl * cellsPerLyr + ir * br[i].ncol + ic];
+	size_t idx = rl * cellsPerLyr + ir * br[i].ncol + ic;
+	if (idx >= br[i].vals.size()) return false;
+	val = br[i].vals[idx];
 	return !std::isnan(val);
 }
 
@@ -159,7 +175,7 @@ static bool lookup(std::vector<BlockRead> &br, std::vector<RastInfo> &ri,
 // raster's extent — even if the value is NaN.  Needed for narm=false.
 static bool lookup_raw(std::vector<BlockRead> &br, std::vector<RastInfo> &ri,
                        size_t i, size_t lyr, double x, double y, double &val) {
-	if (!br[i].active) return false;
+	if (!br[i].active || br[i].nrow == 0 || br[i].ncol == 0 || ri[i].nlyr == 0) return false;
 	SpatExtent& ei = ri[i].ext;
 	if (x <= ei.xmin || x >= ei.xmax ||
 	    y <= ei.ymin || y >= ei.ymax) return false;
@@ -171,7 +187,9 @@ static bool lookup_raw(std::vector<BlockRead> &br, std::vector<RastInfo> &ri,
 
 	size_t rl = lyr % ri[i].nlyr;
 	size_t cellsPerLyr = br[i].nrow * br[i].ncol;
-	val = br[i].vals[rl * cellsPerLyr + ir * br[i].ncol + ic];
+	size_t idx = rl * cellsPerLyr + ir * br[i].ncol + ic;
+	if (idx >= br[i].vals.size()) return false;
+	val = br[i].vals[idx];
 	return true;
 }
 
@@ -232,7 +250,10 @@ SpatRaster SpatRasterCollection::blend(bool resample, std::string method, SpatOp
 		double bymin = oe.ymax - (brow + bnrow) * oyres;
 
 		std::vector<BlockRead> br(n);
-		read_block(*this, ri, br, bymax, bymin, n);
+		if (!read_block(*this, ri, br, bymax, bymin, n)) {
+			out.setError(getError());
+			return out;
+		}
 
 		std::vector<double> result(lyrsize * nl,
 		                           std::numeric_limits<double>::quiet_NaN());
@@ -348,7 +369,10 @@ SpatRaster SpatRasterCollection::mosaic(std::string fun, bool resample, std::str
 		double bymin = oe.ymax - (brow + bnrow) * oyres;
 
 		std::vector<BlockRead> br(n);
-		read_block(*this, ri, br, bymax, bymin, n);
+		if (!read_block(*this, ri, br, bymax, bymin, n)) {
+			out.setError(getError());
+			return out;
+		}
 
 		std::vector<double> result(lyrsize * nl, std::numeric_limits<double>::quiet_NaN());
 
@@ -590,7 +614,10 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 			double bymin = oe.ymax - (brow + bnrow) * oyres;
 
 			std::vector<BlockRead> br(n);
-			read_block(*this, ri, br, bymax, bymin, n);
+			if (!read_block(*this, ri, br, bymax, bymin, n)) {
+				out.setError(getError());
+				return out;
+			}
 
 			std::vector<double> result(lyrsize * nl,
 									   std::numeric_limits<double>::quiet_NaN());

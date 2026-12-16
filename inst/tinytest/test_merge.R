@@ -36,3 +36,28 @@ d <- diag(as.matrix(m1, wide=T))
 
 # tolerance: FLT4S on-disk rounding of blend weights
 expect_equal(d, c(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1.03333333333333, 1.1, 1.16666666666667, 1.23333333333333, 1.3, 1.36666666666667, 1.43333333333333, 1.5, 1.56666666666667, 1.63333333333333, 1.7, 1.76666666666667, 1.83333333333333, 1.88461538461538, 1.95454545454545, 2.05, 2.15, 2.25, 2.35, 2.45, 2.55, 2.65, 2.75, 2.85, 2.95, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3), tolerance = 1e-6)
+
+
+# #2264: merge(algo=2) after mask + write/read must not crash
+r_full <- rast(system.file("ex/elev.tif", package="terra"))
+v <- vect(system.file("ex/lux.shp", package="terra"))
+vrast <- rasterize(v, y=r_full, field="AREA")
+vr312 <- trim(ifel(vrast == 312, vrast, NA))
+vr76 <- trim(ifel(vrast == 76, vrast, NA))
+aoi_base <- v[v$AREA %in% c(312, 76)]
+aoi1 <- buffer(aoi_base, width=6000)
+aoi2 <- intersect(aoi1[aoi1$AREA == 312], aoi1[aoi1$AREA == 76])
+aoi <- buffer(aoi2, width=-500)
+r_aoi <- crop(extend(r_full, aoi), aoi)
+r312 <- mask(r_aoi, crop(extend(vr312, aoi), aoi), inverse=TRUE, maskvalues=312)
+r76 <- mask(r_aoi, crop(extend(vr76, aoi), aoi), inverse=TRUE, maskvalues=76)
+f312 <- file.path(tempdir(), "terra2264_r312.tif")
+f76 <- file.path(tempdir(), "terra2264_r76.tif")
+writeRaster(r312, f312, overwrite=TRUE)
+writeRaster(r76, f76, overwrite=TRUE)
+m_mem <- merge(sprc(r312, r76), algo=2)
+m_file <- merge(sprc(c(f312, f76)), algo=2)
+expect_equal(dim(m_mem), dim(m_file))
+expect_equal(minmax(m_mem)[1,], minmax(m_file)[1,])
+expect_equal(minmax(m_mem)[2,], minmax(m_file)[2,])
+unlink(c(f312, f76))
