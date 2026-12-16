@@ -15,3 +15,19 @@ y <- unwrap(wrap(x))
 expect_identical(attr(y, "provenance"), "manual")
 expect_identical(attr(y, "note"), list(a=1))
 expect_equal(values(y), values(x))
+
+v <- vect(cbind(1:3, 1:3), type="points", crs="EPSG:4326")
+attr(v, "provenance") <- "manual"
+attr(v, "note") <- list(a=1)
+w <- unwrap(wrap(v))
+expect_identical(attr(w, "provenance"), "manual")
+expect_identical(attr(w, "note"), list(a=1))
+expect_equal(geom(w)[, c("x", "y")], geom(v)[, c("x", "y")])
+
+e <- ext(0, 1, 0, 1)
+attr(e, "provenance") <- "manual"
+expect_identical(attr(unwrap(wrap(e)), "provenance"), "manual")
+
+s <- sds(x, x)
+attr(s, "provenance") <- "manual"
+expect_identical(attr(unwrap(wrap(s)), "provenance"), "manual")

@@ -1,3 +1,14 @@
+# version 1.9-67
+
+## bug fixes
+
+- `wrap` dropped all raster units when any layer had an empty unit [#2265](https://github.com/rspatial/terra/issues/2265) by Kevin Ushey
+
+## enhancements
+
+- `wrap`/`unwrap` now preserve user-defined attributes [#2266](https://github.com/rspatial/terra/issues/2266) by Kevin Ushey
+
+
 # version 1.9-66
 
 ## bug fixes

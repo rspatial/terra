@@ -75,7 +75,7 @@ setMethod("wrap", signature(x="SpatVector"),
 		i <- which(!duplicated(g))
 		vd@index <- cbind(g[i, ,drop=FALSE], start=i)
 		vd@attributes <- as.data.frame(x)
-		vd
+		.pack_user_attributes(x, vd)
 	}
 )
 
@@ -88,7 +88,7 @@ setMethod("unwrap", signature(x="PackedSpatVector"),
 			crs(p, warn=FALSE) <- x@crs
 		}
 		if (nrow(x@coordinates) == 0) {
-			return(p)
+			return(.unpack_user_attributes(x, p))
 		}
 
 		n <- ncol(x@index)
@@ -103,7 +103,8 @@ setMethod("unwrap", signature(x="PackedSpatVector"),
 		if (nrow(x@attributes) > 0) {
 			values(p) <- x@attributes
 		}
-		messages(p, "pack")
+		p <- messages(p, "pack")
+		.unpack_user_attributes(x, p)
 	}
 )
 
@@ -168,10 +169,11 @@ writeSources <- function(x, fsource, ftarget, overwrite, ...) {
 }
 
 
-# R-level attributes on SpatRaster (not slots). Exclude class/pntr.
+# User-defined R attributes (not S4 slots). Stored on Packed* as attr "user_attributes".
 .user_attributes <- function(x) {
 	a <- attributes(x)
-	a[setdiff(names(a), c("class", "pntr"))]
+	drop <- c("class", "user_attributes", tryCatch(methods::slotNames(class(x)), error=function(e) character()))
+	a[setdiff(names(a), drop)]
 }
 
 .set_user_attributes <- function(x, a) {
@@ -181,6 +183,18 @@ writeSources <- function(x, fsource, ftarget, overwrite, ...) {
 		}
 	}
 	x
+}
+
+.pack_user_attributes <- function(from, to) {
+	ua <- .user_attributes(from)
+	if (length(ua) > 0) {
+		attr(to, "user_attributes") <- ua
+	}
+	to
+}
+
+.unpack_user_attributes <- function(packed, x) {
+	.set_user_attributes(x, attr(packed, "user_attributes"))
 }
 
 finalizeWrap <- function(x, r, mem) {
@@ -231,11 +245,7 @@ finalizeWrap <- function(x, r, mem) {
 		}
 	}
 
-	ua <- .user_attributes(x)
-	if (length(ua) > 0) {
-		r@attributes$user_attributes <- ua
-	}
-	r
+	.pack_user_attributes(x, r)
 }
 
 setMethod("wrapCache", signature(x="SpatRaster"),
@@ -284,13 +294,13 @@ setMethod("wrap", signature(x="SpatExtent"),
 	function(x) {
 		r <- methods::new("PackedSpatExtent")
 		r@extent <- as.vector(x)
-		r
+		.pack_user_attributes(x, r)
 	}
 )
 
 setMethod("unwrap", signature(x="PackedSpatExtent"),
 	function(x) {
-		ext(x@extent)
+		.unpack_user_attributes(x, ext(x@extent))
 	}
 )
 
@@ -395,7 +405,7 @@ setMethod("unwrap", signature(x="PackedSpatRaster"),
 				longnames(r) <- x@attributes$longnames
 			}
 		}
-		.set_user_attributes(r, x@attributes$user_attributes)
+		.unpack_user_attributes(x, r)
 	}
 )
 
@@ -404,8 +414,8 @@ setMethod("wrap", signature(x="SpatRasterDataset"),
 	function(x, proxy=FALSE) {
 		r <- methods::new("PackedSpatRasterDC")
 		r@type <- "SpatRasterDataset"
-		r@rasters <- lapply(x, wrap)
-		r
+		r@rasters <- lapply(x, wrap, proxy=proxy)
+		.pack_user_attributes(x, r)
 	}
 )
 
@@ -413,20 +423,22 @@ setMethod("wrap", signature(x="SpatRasterCollection"),
 	function(x, proxy=FALSE) {
 		r <- methods::new("PackedSpatRasterDC")
 		r@type <- "SpatRasterCollection"
-		r@rasters <- lapply(x, wrap)
-		r
+		r@rasters <- lapply(x, wrap, proxy=proxy)
+		.pack_user_attributes(x, r)
 	}
 )
 
 setMethod("unwrap", signature(x="PackedSpatRasterDC"),
 	function(x) {
 		type <- x@type
-		x <- lapply(x@rasters, unwrap)
+		ua <- attr(x, "user_attributes")
+		r <- lapply(x@rasters, unwrap)
 		if (type == "SpatRasterCollection") {
-			sprc(x)
+			r <- sprc(r)
 		} else {
-			sds(x)
+			r <- sds(r)
 		}
+		.set_user_attributes(r, ua)
 	}
 )
 
