@@ -2,17 +2,6 @@
 
 ## bug fixes
 
-- `wrap` dropped all raster units when any layer had an empty unit [#2265](https://github.com/rspatial/terra/issues/2265) by Kevin Ushey
-
-## enhancements
-
-- `wrap`/`unwrap` now preserve user-defined attributes [#2266](https://github.com/rspatial/terra/issues/2266) by Kevin Ushey
-
-
-# version 1.9-66
-
-## bug fixes
-
 - `extract` and `[` applied the scale and offset of the first layer to every layer of a file-based SpatRaster [#2242](https://github.com/rspatial/terra/issues/2242) by Cássio Moquedace
 - reading a NetCDF with the classic driver with GDAL 3.12.3 through 3.13.1 forced north-up files bottom-up when a GeoTransform attribute is present. This flipped the values vertically and terra now corrects this for these GDAL versions.
 - `spatSample<SpatVector>` could return fewer points than requested for polygons whose bounding box is much larger than their area, such as USA in lon/lat [#2233](https://github.com/rspatial/terra/issues/2233) by Tyler Smith.
@@ -25,6 +14,7 @@
 - `tapp` and other functions ignored argument "trim" when using `mean` [#2257](https://github.com/rspatial/terra/issues/2257) by René Malenfant
 - `patches` could split patches that crossed block boundaries and could be very slow [#2261](https://github.com/rspatial/terra/issues/2261) by Nikhil Kaza
 - `click<SpatVector>` with "xy=TRUE" did not work [#2254](https://github.com/rspatial/terra/issues/2254) by Krzysztof Dyba
+- `wrap` dropped all raster units when any layer had an empty unit [#2265](https://github.com/rspatial/terra/issues/2265) by Kevin Ushey
 
 
 ## enhancements
@@ -39,6 +29,7 @@
 - exact polygon extraction of raster values with a planar CRS now uses `GEOSGridIntersectionFractions` when GEOS >= 3.14 is available [#2247](https://github.com/rspatial/terra/issues/2247) by Edzer Pebesma
 - `resample` now warns when the input and target have different coordinate reference systems [#2196](https://github.com/rspatial/terra/issues/2196) by Márcia Barbosa
 - faster date/time computations to speed up computations of dates very far in the past [#2250](https://github.com/rspatial/terra/issues/2250) by Andrea Manica
+- `wrap`/`unwrap` now preserve user-defined attributes [#2266](https://github.com/rspatial/terra/issues/2266) by Kevin Ushey
 
 
 

@@ -33,7 +33,7 @@ NIDP is computed first to compute flow-accumulation with the algorithm by Zhou e
 
 
 \references{
-Zhou, G., Wei, H. & Fu, S. A fast and simple algorithm for calculating flow accumulation matrices from raster digital elevation. Front. Earth Sci. 13, 317–326 (2019). https://doi.org/10.1007/s11707-018-0725-9
+Zhou, G., Wei, H. & Fu, S. A fast and simple algorithm for calculating flow accumulation matrices from raster digital elevation. Front. Earth Sci. 13, 317-326 (2019). https://doi.org/10.1007/s11707-018-0725-9
 \url{https://link.springer.com/article/10.1007/s11707-018-0725-9}
 }
 
