@@ -184,7 +184,7 @@ finalizeWrap <- function(x, r, mem) {
 		r@attributes$tinfo <- timeInfo(x)
 	}
 	v <- units(x)
-	if (all(v != "")) {
+	if (any(v != "")) {
 		r@attributes$units <- v
 	}
 	v <- depth(x)
