@@ -1,34 +1,6 @@
 # Changelog
 
-## version 1.9-64
-
-### bug fixes
-
-- `distance` on lon/lat returned the distance to the meridian of a line
-  segment with no length due to a repeated vertex
-  [\#2243](https://github.com/rspatial/terra/issues/2243) by Mike Sumner
-- `toMemory` and `set.values` left source files open
-  [\#2248](https://github.com/rspatial/terra/issues/2248) by Eliot
-  McIntire
-
-### enhancements
-
-- C++ raster I/O and GDAL handle cleanup now use RAII guards
-  (`SpatReadGuard` / `SpatWriteGuard`, plus `CSLGuard`,
-  `GDALDatasetGuard`, `OSRGuard`, and `CPLErrorHandlerGuard`) to avoid
-  not closing open connections. Failed or interrupted writes abort via
-  `writeAbort()`, which closes the dataset and removes the incomplete
-  output file
-- exact polygon extraction of raster values with a planar CRS now uses
-  `GEOSGridIntersectionFractions` when GEOS \>= 3.14 is available
-  [\#2247](https://github.com/rspatial/terra/issues/2247) by Edzer
-  Pebesma
-- `resample` now warns when the input and target have different
-  coordinate reference systems
-  [\#2196](https://github.com/rspatial/terra/issues/2196) by Márcia
-  Barbosa
-
-## version 1.9-62
+## version 1.9-67
 
 ### bug fixes
 
@@ -44,6 +16,37 @@
   polygons whose bounding box is much larger than their area, such as
   USA in lon/lat [\#2233](https://github.com/rspatial/terra/issues/2233)
   by Tyler Smith.
+- `distance` on lon/lat returned the distance to the meridian of a line
+  segment with no length due to a repeated vertex
+  [\#2243](https://github.com/rspatial/terra/issues/2243) by Mike Sumner
+- `toMemory` and `set.values` left source files open
+  [\#2248](https://github.com/rspatial/terra/issues/2248) by Eliot
+  McIntire
+- `NAflag<-` changed objects with the same reference
+  [\#2252](https://github.com/rspatial/terra/issues/2252) by Andrea
+  Manica
+- `project(..., by_util=TRUE)` ignored layer selection and reordering
+  [\#2258](https://github.com/rspatial/terra/issues/2258)
+  [\#2246](https://github.com/rspatial/terra/pull/2246) by Yucheng Du
+- `tapp` with a factor `index` could assign incorrect layer names when
+  the order of first occurrence differed from the factor levels
+  [\#2255](https://github.com/rspatial/terra/issues/2255) by René
+  Malenfant
+- `zonal(..., fun="sum", wide=TRUE)` replaced missing sums with 0 even
+  when `na.rm=FALSE`
+  [\#2256](https://github.com/rspatial/terra/issues/2256) by René
+  Malenfant
+- `tapp` and other functions ignored argument “trim” when using `mean`
+  [\#2257](https://github.com/rspatial/terra/issues/2257) by René
+  Malenfant
+- `patches` could split patches that crossed block boundaries and could
+  be very slow [\#2261](https://github.com/rspatial/terra/issues/2261)
+  by Nikhil Kaza
+- `click<SpatVector>` with “xy=TRUE” did not work
+  [\#2254](https://github.com/rspatial/terra/issues/2254) by Krzysztof
+  Dyba
+- `wrap` dropped all raster units when any layer had an empty unit
+  [\#2265](https://github.com/rspatial/terra/issues/2265) by Kevin Ushey
 
 ### enhancements
 
@@ -70,6 +73,26 @@
   for SpatRaster to align it with the SpatVector method)
   [\#2234](https://github.com/rspatial/terra/issues/2234) by Márcia
   Barbosa
+- C++ raster I/O and GDAL handle cleanup now use RAII guards
+  (`SpatReadGuard` / `SpatWriteGuard`, plus `CSLGuard`,
+  `GDALDatasetGuard`, `OSRGuard`, and `CPLErrorHandlerGuard`) to avoid
+  not closing open connections. Failed or interrupted writes abort via
+  `writeAbort()`, which closes the dataset and removes the incomplete
+  output file
+- exact polygon extraction of raster values with a planar CRS now uses
+  `GEOSGridIntersectionFractions` when GEOS \>= 3.14 is available
+  [\#2247](https://github.com/rspatial/terra/issues/2247) by Edzer
+  Pebesma
+- `resample` now warns when the input and target have different
+  coordinate reference systems
+  [\#2196](https://github.com/rspatial/terra/issues/2196) by Márcia
+  Barbosa
+- faster date/time computations to speed up computations of dates very
+  far in the past
+  [\#2250](https://github.com/rspatial/terra/issues/2250) by Andrea
+  Manica
+- `wrap`/`unwrap` now preserve user-defined attributes
+  [\#2266](https://github.com/rspatial/terra/issues/2266) by Kevin Ushey
 
 ## version 1.9-60
 
