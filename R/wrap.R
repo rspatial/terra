@@ -119,7 +119,7 @@ setMethod("vect", signature(x="PackedSpatVector"),
 
 setMethod("as.character", signature(x="SpatRaster"),
 	function(x) {
-		e <- as.vector(ext(x))
+		e <- sprintf("%.17g", as.vector(ext(x)))
 		d <- crs(x, describe=TRUE)
 		if (!(is.na(d$authority) || is.na(d$code))) {
 			crs <- paste0(", crs='", d$authority, ":", d$code, "'")

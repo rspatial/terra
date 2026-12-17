@@ -385,7 +385,7 @@ setMethod("as.vector", signature(x="SpatExtent"),
 
 setMethod("as.character", signature(x="SpatExtent"),
 	function(x) {
-		e <- as.vector(x)
+		e <- sprintf("%.17g", as.vector(x))
 		paste0("ext(", paste(e, collapse=", "), ")")
 	}
 )
