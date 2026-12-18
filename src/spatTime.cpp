@@ -322,64 +322,30 @@ SpatTime_t get_time_noleap(int syear, int smonth, int sday, int shour, int smin,
 
 
 SpatTime_t get_time_360(int syear, int smonth, int sday, int shour, int smin, int ssec, double n, std::string step) {
-
-	// set start to beginning of year 
-	int sdays = (smonth-1) * 30 + (sday-1);
-	double s = ssec + smin * 60 + shour * 3600 + sdays * 86400;
-
-	double ndays;
+	// CF 360_day day counts are model days of 86400s. Do not expand through
+	// Gregorian month lengths (Feb 30 is valid on this calendar).
+	double secs;
 	if (step == "hours") {
-		ndays = (n + s/3600) / 24;
+		secs = n * 3600;
 	} else if (step == "minutes") {
-		n += s/60;
-		ndays = n / 1440;
+		secs = n * 60;
 	} else if (step == "seconds") {
-		ndays = (n+s) / 86400;
+		secs = n;
 	} else if (step == "days") {
-		ndays = n + s/86400;
+		secs = n * 86400;
 	} else {
 		return 0;
 	}
-
-	int year = ndays / 360;
-	double rem = ndays - year * 360;
-
-	if (rem < 0) {
-		year--;
-		rem = 365 + rem;
-	}
-
-	int month = rem / 30;
-	rem -= month * 30;
-	month++;
-	int day = rem;
-	rem -= day;
-	day++;
-	rem *= 24;
-	int hr = rem;
-	rem -= hr;
-	int mn = rem * 60;
-	rem -= mn;
-	int sc = rem * 60;
-
-	return get_time(year+syear, month, day, hr, mn, sc);
+	return get_time(syear, smonth, sday, shour, smin, ssec) + (SpatTime_t) secs;
 }
 
 
 SpatTime_t time_from_day_360(int syear, int smonth, int sday, double ndays) {
-    static const int md[13] =  {0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360 };
-	int year = ndays / 360;
-	//int doy = ndays % 360;
-	int doy = ndays - (year * 360);
-	int month;
-	for (month=1; month<13; month++) {
-		if (doy < md[month]) {
-			break;
-		}
-	}
-	month--;
-	int day = doy - md[month];
-	SpatTime_t time = get_time(year+syear, month+smonth, day+sday, 0, 0, 0);
+	// Same encoding as time_from_day: origin unix + n * 86400. Expanding
+	// 360-day Y/M/D through Gregorian get_time remapped day 0 to 15 and
+	// collapsed Feb 29/30 onto March (#2268).
+	SpatTime_t time = get_time(syear, smonth, sday, 0, 0, 0);
+	time += ndays * 86400;
 	return time;
 }
 

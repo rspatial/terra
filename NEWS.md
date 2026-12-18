@@ -2,10 +2,14 @@
 
 ## bug fixes
 
+- `360_day` time axes could be out of order around month boundaries [#2268](https://github.com/rspatial/terra/issues/2268) by Kush Choudhary
+
 ## enhancements
 
 
 # version 1.9-67
+
+Released 2026-12-17
 
 ## bug fixes
 
