@@ -69,6 +69,12 @@ setMethod("svc", signature(x="list"),
 		for (i in seq_along(x)) {
 			if (inherits(x[[i]], "SpatVector")) {
 				r@pntr$push_back(x[[i]]@pntr)
+			} else if (inherits(x[[i]], "raw")) {
+				# one SpatVector per WKB so mixed geometry types are allowed (#2267)
+				v <- vect(list(x[[i]]))
+				r@pntr$push_back(v@pntr)
+			} else if (!is.null(x[[i]])) {
+				warn("svc", "cannot add objects of class: ", class(x[[i]]))
 			}
 		}
 		r <- messages(r, "svc")

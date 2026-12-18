@@ -559,7 +559,9 @@ setMethod("vect", signature(x="list"),
 	function(x, type="points", crs="") {
 	
 		v <- methods::new("SpatVector")
-		if (inherits(x[[1]], "raw")) {
+		if (length(x) == 0) {
+			v@pntr <- SpatVector$new()
+		} else if (inherits(x[[1]], "raw")) {
 			v@pntr <- SpatVector$new()
 			v@pntr$addWKB(x)
 		} else {

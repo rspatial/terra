@@ -551,11 +551,14 @@ void addOGRgeometry(SpatVector &x, OGRGeometry *poGeometry) {
 		const char *geomtypechar = OGRGeometryTypeToName(gtype);
 		std::string strgeomtype = geomtypechar;
 		x.setError("cannot read geometry type: " + strgeomtype);
+		OGRGeometryFactory::destroyGeometry(poGeometry);
 		return;
 	}
-	if ((x.size() > 1) && (x.geoms[0].gtype != g.gtype)) {
+	// size()>0 so the second feature is checked (#2267); size()>1 skipped it
+	if ((x.size() > 0) && (x.geoms[0].gtype != g.gtype)) {
 		if (x.geoms[0].gtype != null) {
-			x.setError("a SpatVector can only have a single geometry type");
+			x.setError("a SpatVector can only have a single geometry type (use \"svc\" instead)");
+			OGRGeometryFactory::destroyGeometry(poGeometry);
 			return;
 		}
 	}
@@ -576,8 +579,11 @@ bool SpatVector::addRawGeoms(std::vector<unsigned char*> wkbs, std::vector<size_
 		OGRGeometry *poGeometry;
 		OGRErr err = OGRGeometryFactory::createFromWkb(wkbs[i], NULL, &poGeometry, sizes[i]);
 		if (err == OGRERR_NONE) {
-			if (poGeometry != NULL) {				
+			if (poGeometry != NULL) {
 				addOGRgeometry(*this, poGeometry);
+				if (hasError()) {
+					return false;
+				}
 			}
 		} else {
 			setError("not valid WKB");
@@ -1035,7 +1041,7 @@ SpatVector::SpatVector(std::vector<std::string> wkt) {
 					haveGeomt = true;
 					geomt = g.gtype;
 				} else if (geomt != g.gtype) {
-					setError("a SpatVector can only have a single geometry type");
+					setError("a SpatVector can only have a single geometry type (use \"svc\" instead)");
 					return;			
 				}
 				addGeom(g);
