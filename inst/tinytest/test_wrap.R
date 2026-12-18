@@ -31,3 +31,10 @@ expect_identical(attr(unwrap(wrap(e)), "provenance"), "manual")
 s <- sds(x, x)
 attr(s, "provenance") <- "manual"
 expect_identical(attr(unwrap(wrap(s)), "provenance"), "manual")
+
+# extent must round-trip as doubles, not via 15-digit as.character (#2269)
+x <- rast(xmin=165714.6671201805, xmax=265714.6671201805, ymin=5977701.747386626,
+		ymax=6077701.747386626, resolution=500, crs="EPSG:3400", vals=1L)
+y <- unwrap(wrap(x))
+expect_identical(as.vector(ext(y)), as.vector(ext(x)))
+expect_identical(res(y), res(x))

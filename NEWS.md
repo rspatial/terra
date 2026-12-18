@@ -3,6 +3,7 @@
 ## bug fixes
 
 - `360_day` time axes could be out of order around month boundaries [#2268](https://github.com/rspatial/terra/issues/2268) by Kush Choudhary
+- `wrap`/`unwrap` of SpatRaster could lose precision in the extent [#2269](https://github.com/rspatial/terra/pull/2269) by Eliot McIntire
 
 ## enhancements
 

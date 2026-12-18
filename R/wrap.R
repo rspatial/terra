@@ -199,6 +199,11 @@ writeSources <- function(x, fsource, ftarget, overwrite, ...) {
 
 finalizeWrap <- function(x, r, mem) {
 
+	# Keep extent as doubles so wrap/unwrap does not round-trip them through
+	# as.character (15 significant digits). Old PackedSpatRaster objects without
+	# this key still unwrap via @definition.
+	r@attributes$extent <- as.vector(ext(x))
+
 	if (any(is.factor(x))) {
 		r@attributes$levels <- cats(x)
 		r@attributes$levindex <- activeCat(x, 0)
@@ -346,6 +351,10 @@ setMethod("unwrap", signature(x="PackedSpatRaster"),
 	function(x) {
 
 		r <- eval(parse(text=x@definition))
+		# Prefer exact doubles when present (new wraps); else keep definition extent
+		if (!is.null(x@attributes$extent)) {
+			ext(r) <- x@attributes$extent
+		}
 		if (!is.null(x@attributes$filename)) { # single file, all layers
 			rr <- rast(x@attributes$filename)
 			ext(rr) <- ext(r)
