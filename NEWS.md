@@ -8,6 +8,7 @@
 
 ## enhancements
 
+- the documentation of `rast` now describes the default `md=NULL` and that `md=FALSE` restores the layer order of the classic GDAL driver, for example for GRIB files [#2260](https://github.com/rspatial/terra/issues/2260) by Pascal Oettli
 - `svc()` now accepts a list of WKB raw vectors so mixed types can be kept in a collection
 
 # version 1.9-67
