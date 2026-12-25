@@ -5,6 +5,7 @@
 - `360_day` time axes could be out of order around month boundaries [#2268](https://github.com/rspatial/terra/issues/2268) by Kush Choudhary
 - `wrap`/`unwrap` of SpatRaster could lose precision in the extent [#2269](https://github.com/rspatial/terra/pull/2269) by Eliot McIntire
 - `vect()` from WKB did not reject a geometry-type mismatch on the second feature [#2267](https://github.com/rspatial/terra/issues/2267) by Michael Sumner
+- `expanse` with `transform=FALSE` returned the wrong area for polygons whose CRS units were not metres
 
 ## enhancements
 

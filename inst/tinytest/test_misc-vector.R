@@ -80,3 +80,9 @@ h60b <- hull(pts[d <= stats::quantile(d, 0.6)])
 expect_true(relate(h60, h60b, "equals"))
 expect_error(hull(pts, percent=0))
 expect_error(hull(pts, percent=101))
+
+## planar expanse with a non-metre CRS converts native units to m2
+sq <- vect("POLYGON((6620000 1960000, 6620100 1960000, 6620100 1960100, 6620000 1960100, 6620000 1960000))", crs="EPSG:2226")
+m <- linearUnits(sq)
+expect_equal(expanse(sq, transform=FALSE), 10000 * m * m, tolerance=1e-6)
+expect_equal(expanse(sq, transform=FALSE, unit="ha"), m * m, tolerance=1e-9)

@@ -1584,7 +1584,7 @@ std::vector<double> SpatVector::area(std::string unit, bool transform, std::vect
 			} else {
 				transform = false;
 				double m = srs.to_meter();
-				adj *= std::isnan(m) ? 1 : m * m;
+				adj /= std::isnan(m) ? 1 : m * m;
 				if (domask) {
 					for (size_t i=0; i<s; i++) {
 						if (std::isnan(mask[i])) {
