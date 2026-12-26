@@ -527,14 +527,14 @@ function(x, w=3, fun, ..., fillvalue=NA, silent=TRUE, filename="", overwrite=FAL
 		if (any(is.na(x)) || any(is.na(y)) || (NROW(y) < (NCOL(x) + 1))) { 
 			return(rep(NA, NCOL(x)+1))
 		}
-		stats::.lm.fit(cbind(1, x), y)$coefficients
+		.ols_fit(cbind(1, x), y)
 	}
 
 	ols_noi <- function(x, y, ...) {
 		if (any(is.na(x)) || any(is.na(y)) || (NROW(y) < (NCOL(x)))) { 
 			return(rep(NA, NCOL(x)))
 		}
-		stats::.lm.fit(as.matrix(x), y)$coefficients
+		.ols_fit(as.matrix(x), y)
 	}
 
 	ols_narm <- function(x, y, ...) {
@@ -542,7 +542,7 @@ function(x, w=3, fun, ..., fillvalue=NA, silent=TRUE, filename="", overwrite=FAL
 		if (nrow(v) < (NCOL(x) + 1)) {
 			return( cbind(rep(NA, NCOL(x)+1)) )
 		}
-		stats::.lm.fit(cbind(1, v[,-1]), v[,1])$coefficients
+		.ols_fit(cbind(1, v[,-1]), v[,1])
 	}
 	
 	ols_noi_narm <- function(x, y, ...) {
@@ -550,7 +550,7 @@ function(x, w=3, fun, ..., fillvalue=NA, silent=TRUE, filename="", overwrite=FAL
 		if (nrow(v) < (NCOL(x))) {
 			return( cbind(rep(NA, NCOL(x))) )
 		}
-		stats::.lm.fit(v[,-1,drop=FALSE], v[,1])$coefficients
+		.ols_fit(v[,-1,drop=FALSE], v[,1])
 	}
 
 	weighted_ols <- function(x, y, weights, ...) {

@@ -26,6 +26,7 @@
 #include "geos_spat.h"
 #include "distance.h"
 #include "recycle.h"
+#include "NA.h"
 #include "string_utils.h"
 #include "spatNetwork.h"
 
@@ -3031,12 +3032,192 @@ SpatVector SpatVector::gaps() {
 
 // also use GEOSPreparedNearestPoints_r()
 
+static void nearest_add_atts(SpatVector &out, std::vector<std::vector<double>> &from, std::vector<long> &id, std::vector<std::vector<double>> &to, std::vector<double> &dist) {
+	std::vector<long> fromid(id.size());
+	std::iota(fromid.begin(), fromid.end(), 0);
+	long longNA = NA<long>::value;
+	for (size_t i=0; i<id.size(); i++) {
+		if (id[i] < 0) id[i] = longNA;
+	}
+	out.df.add_column(fromid, "from_id");
+	out.df.add_column(from[0], "from_x");
+	out.df.add_column(from[1], "from_y");
+	out.df.add_column(id, "to_id");
+	out.df.add_column(to[0], "to_x");
+	out.df.add_column(to[1], "to_y");
+	out.df.add_column(dist, "distance");
+}
+
+
+// the nearest points on two geometries. The first point is on a, the second on b
+static bool geos_nearest_xy(GEOSContextHandle_t hGEOSCtxt, const GEOSGeometry* a, const GEOSGeometry* b, std::vector<double> &xy) {
+	GEOSCoordSequence* csq = GEOSNearestPoints_r(hGEOSCtxt, a, b);
+	if (csq == NULL) return false;
+	xy.resize(4);
+	bool ok = GEOSCoordSeq_getX_r(hGEOSCtxt, csq, 0, &xy[0]) && GEOSCoordSeq_getY_r(hGEOSCtxt, csq, 0, &xy[1])
+			&& GEOSCoordSeq_getX_r(hGEOSCtxt, csq, 1, &xy[2]) && GEOSCoordSeq_getY_r(hGEOSCtxt, csq, 1, &xy[3]);
+	GEOSCoordSeq_destroy_r(hGEOSCtxt, csq);
+	return ok;
+}
+
+
+// The nearest other geometry for lines and polygons (or a mix of these with points).
+// v is NULL to compare the geometries of x with each other.
+// For lon/lat, distances are computed between nodes that are at most 1 km apart. 
+static SpatVector nearest_geoms(SpatVector &x, SpatVector *v, bool parallel, bool lonlat, const std::string &method) {
+
+	SpatVector out;
+	bool within = v == NULL;
+	SpatVector *y = within ? &x : v;
+	size_t nx = x.size();
+	size_t ny = y->size();
+	if (parallel && (nx != ny)) {
+		out.setError("SpatVectors do not have the same size");
+		return out;
+	}
+
+	std::vector<std::vector<double>> from(2, std::vector<double>(nx, NAN));
+	std::vector<std::vector<double>> to(2, std::vector<double>(nx, NAN));
+	std::vector<double> dist(nx, NAN);
+	std::vector<long> id(nx, -1);
+
+	// lon/lat nodes, and the geometry they belong to 
+	std::vector<std::vector<std::vector<double>>> xnodes, ynodes;
+	if (lonlat) {
+		auto get_nodes = [](SpatVector &z, std::vector<std::vector<std::vector<double>>> &nodes) {
+			SpatVector d = z.type() == "points" ? z : z.densify(1000, false, false);
+			nodes.resize(d.size());
+			for (size_t i=0; i<d.size(); i++) {
+				nodes[i] = d.getGeom(i).coordinates();
+			}
+		};
+		get_nodes(x, xnodes);
+		if (within) {
+			ynodes = xnodes;
+		} else {
+			get_nodes(*y, ynodes);
+		}
+	}
+
+	// fast approach for planar points
+	bool points = (!lonlat) && (x.type() == "points") && (y->type() == "points");
+	if (points) {
+		from = x.coordinates();
+		to = y->coordinates();
+		points = (from[0].size() == nx) && (to[0].size() == ny); // no multi-points
+		if (points) {
+			std::vector<std::vector<double>> py = to;
+			to = std::vector<std::vector<double>>(2, std::vector<double>(nx, NAN));
+			for (size_t i=0; i<nx; i++) {
+				if (std::isnan(from[0][i])) continue;
+				size_t start = parallel ? i : 0;
+				size_t end = parallel ? i+1 : ny;
+				for (size_t j=start; j<end; j++) {
+					if (within && (i == j)) continue;
+					double dx = py[0][j] - from[0][i];
+					double dy = py[1][j] - from[1][i];
+					double d = dx * dx + dy * dy;
+					if ((!std::isnan(d)) && ((id[i] < 0) || (d < dist[i]))) {
+						dist[i] = d;
+						id[i] = j;
+					}
+				}
+				if (id[i] >= 0) {
+					dist[i] = std::sqrt(dist[i]);
+					to[0][i] = py[0][id[i]];
+					to[1][i] = py[1][id[i]];
+				}
+			}
+		} else {
+			from = std::vector<std::vector<double>>(2, std::vector<double>(nx, NAN));
+			to = from;
+		}
+	}
+
+	GEOSContextScope hGEOSCtxt;
+	std::vector<GeomPtr> gx, gy;
+	if (!points) {
+		gx = geos_geoms(&x, hGEOSCtxt);
+		gy = geos_geoms(y, hGEOSCtxt);
+	}
+	std::vector<double> xy;
+
+	for (size_t i=0; (!points) && (i<nx); i++) {
+		if (GEOSisEmpty_r(hGEOSCtxt, gx[i].get())) continue;
+		size_t start = parallel ? i : 0;
+		size_t end = parallel ? i+1 : ny;
+
+		if (!lonlat) {
+			for (size_t j=start; j<end; j++) {
+				if ((within && (i == j)) || GEOSisEmpty_r(hGEOSCtxt, gy[j].get())) continue;
+				double d;
+				if (!GEOSDistance_r(hGEOSCtxt, gx[i].get(), gy[j].get(), &d)) continue;
+				if ((id[i] < 0) || (d < dist[i])) {
+					dist[i] = d;
+					id[i] = j;
+					if (d == 0) break;
+				}
+			}
+		} else {
+			for (size_t j=start; j<end; j++) {
+				if (within && (i == j)) continue;
+				if (GEOSIntersects_r(hGEOSCtxt, gx[i].get(), gy[j].get()) == 1) {
+					dist[i] = 0;
+					id[i] = j;
+					break;
+				}
+			}
+			if (id[i] < 0) {
+				std::vector<double> ylon, ylat;
+				std::vector<size_t> yid;
+				for (size_t j=start; j<end; j++) {
+					if (within && (i == j)) continue;
+					ylon.insert(ylon.end(), ynodes[j][0].begin(), ynodes[j][0].end());
+					ylat.insert(ylat.end(), ynodes[j][1].begin(), ynodes[j][1].end());
+					yid.resize(ylon.size(), j);
+				}
+				if (ylon.empty()) continue;
+				std::vector<double> d, nlon, nlat;
+				std::vector<long> nid;
+				nearest_lonlat(nid, d, nlon, nlat, xnodes[i][0], xnodes[i][1], ylon, ylat, method);
+				for (size_t j=0; j<d.size(); j++) {
+					if ((nid[j] >= 0) && (!std::isnan(d[j])) && ((id[i] < 0) || (d[j] < dist[i]))) {
+						dist[i] = d[j];
+						id[i] = yid[nid[j]];
+						from[0][i] = xnodes[i][0][j];
+						from[1][i] = xnodes[i][1][j];
+						to[0][i] = nlon[j];
+						to[1][i] = nlat[j];
+					}
+				}
+				continue;
+			}
+		}
+		if ((id[i] >= 0) && geos_nearest_xy(hGEOSCtxt, gx[i].get(), gy[id[i]].get(), xy)) {
+			from[0][i] = xy[0];
+			from[1][i] = xy[1];
+			to[0][i] = xy[2];
+			to[1][i] = xy[3];
+		}
+	}
+
+	if (!lonlat) { 
+		double m = x.srs.to_meter();
+		m = std::isnan(m) ? 1 : m;
+		for (double &d : dist) d *= m;
+	}
+	out.srs = x.srs;
+	out.setPointsGeometry(to[0], to[1]);
+	nearest_add_atts(out, from, id, to, dist);
+	return out;
+}
+
+
 SpatVector SpatVector::nearest_point(SpatVector v, bool parallel, const std::string method) {
 	SpatVector out;
 
-
 	if ((size() == 0) || v.empty()) {
-		out.setError("empty SpatVecor(s)");
+		out.setError("empty SpatVector(s)");
 		return out;
 	}
 	if (!srs.is_equal(v.srs)) {
@@ -3048,124 +3229,58 @@ SpatVector SpatVector::nearest_point(SpatVector v, bool parallel, const std::str
 		std::vector<std::string> methods = {"geo", "cosine", "haversine"};
 		if (!is_in_vector(method, methods)) {
 			out.setError("invalid distance method");
-		}
-	}
-	out.srs = srs;
-
-
-	if (lonlat) {
-		SpatVector x = *this;
-		if (x.type() != "points") {
-			x = x.densify(1000, false, false);
-			x = x.as_points(false);
-		}
-		if (v.type() != "points") {
-			v = v.densify(1000, false, false);
-			v = v.as_points(false);
-		}
-		std::vector<double> nlon, nlat, dist;
-		std::vector<long> id;
-		std::vector<std::vector<double>> p = coordinates();
-		std::vector<std::vector<double>> pv = v.coordinates();
-		nearest_lonlat(id, dist, nlon, nlat, p[0], p[1], pv[0], pv[1], method);
-		out.setPointsGeometry(nlon, nlat);
-		std::vector<long> fromid(id.size());
-		std::iota(fromid.begin(), fromid.end(), 0);
-		out.df.add_column(fromid, "from_id");
-		out.df.add_column(p[0], "from_x");
-		out.df.add_column(p[1], "from_y");
-		out.df.add_column(id, "to_id");
-		out.df.add_column(nlon, "to_x");
-		out.df.add_column(nlat, "to_y");
-		out.df.add_column(dist, "distance");
-		return out;
-	}
-
-	GEOSContextScope hGEOSCtxt;
-	if (parallel) {
-		if ((size() != v.size())) {
-			out.setError("SpatVecors do not have the same size");
 			return out;
 		}
-		std::vector<GeomPtr> x = geos_geoms(this, hGEOSCtxt);
-		std::vector<GeomPtr> y = geos_geoms(&v, hGEOSCtxt);
-		std::vector<GeomPtr> b(size());
-		for (size_t i=0; i < x.size(); i++) {
-			GEOSCoordSequence* csq = GEOSNearestPoints_r(hGEOSCtxt, x[i].get(), y[i].get());
-			GEOSGeometry* geom = GEOSGeom_createLineString_r(hGEOSCtxt, csq);
-			b[i] = geos_ptr(geom, hGEOSCtxt);
-		}
-		out = vect_from_geos(b, hGEOSCtxt, "lines");
-
-	} else {
-		SpatVector mp = v.aggregate(false);
-		std::vector<GeomPtr> x = geos_geoms(this, hGEOSCtxt);
-		std::vector<GeomPtr> y = geos_geoms(&mp, hGEOSCtxt);
-		std::vector<GeomPtr> b(size());
-		for (size_t i = 0; i < x.size(); i++) {
-			GEOSCoordSequence* csq = GEOSNearestPoints_r(hGEOSCtxt, x[i].get(), y[0].get());
-			GEOSGeometry* geom = GEOSGeom_createLineString_r(hGEOSCtxt, csq);
-			b[i] = geos_ptr(geom, hGEOSCtxt);
-		}
-		out = vect_from_geos(b, hGEOSCtxt, "lines");
 	}
-	out.srs = srs;
-	return out;
+
+	if (lonlat && (type() == "points") && (v.type() == "points")) {
+		out.srs = srs;
+		std::vector<double> dist;
+		std::vector<long> id;
+		std::vector<std::vector<double>> to(2);
+		std::vector<std::vector<double>> p = coordinates();
+		std::vector<std::vector<double>> pv = v.coordinates();
+		nearest_lonlat(id, dist, to[0], to[1], p[0], p[1], pv[0], pv[1], method);
+		out.setPointsGeometry(to[0], to[1]);
+		nearest_add_atts(out, p, id, to, dist);
+		return out;
+	}
+	return nearest_geoms(*this, &v, parallel, lonlat, method);
 }
+
 
 SpatVector SpatVector::nearest_point(const std::string method) {
 	SpatVector out;
 	if ((size() == 0)) {
-		out.addWarning("empty SpatVecor");
+		out.addWarning("empty SpatVector");
 		return out;
 	}
 	if ((size() == 1)) {
 		out.setError("single geometry");
 		return out;
 	}
-	size_t n = size();
-	out.srs = srs;
-
 
 	bool lonlat = is_lonlat();
 	if (lonlat) {
 		std::vector<std::string> methods = {"geo", "cosine", "haversine"};
 		if (!is_in_vector(method, methods)) {
 			out.setError("invalid distance method");
-		}
-	}
-
-
-	if (lonlat) {
-		if (type() == "points") {
-			std::vector<double> nlon, nlat, dist;
-			std::vector<long> id;
-			std::vector<std::vector<double>> p = coordinates();
-			nearest_lonlat_self(id, dist, nlon, nlat, p[0], p[1], method);
-			out.setPointsGeometry(nlon, nlat);
-			out.df.add_column(id, "id");
-			out.df.add_column(dist, "distance");
-			return out;
-		} else {
-			out.setError("not yet implement for non-point lonlat vector data");
 			return out;
 		}
 	}
 
-	GEOSContextScope hGEOSCtxt;
-	std::vector<GeomPtr> x = geos_geoms(this, hGEOSCtxt);
-	std::vector<GeomPtr> b(n);
-	for (size_t i = 0; i < n; i++) {
-		SpatVector xa = remove_rows({i});
-		xa = xa.aggregate(false);
-		std::vector<GeomPtr> y = geos_geoms(&xa, hGEOSCtxt);
-		GEOSCoordSequence* csq = GEOSNearestPoints_r(hGEOSCtxt, x[i].get(), y[0].get());
-		GEOSGeometry* geom = GEOSGeom_createLineString_r(hGEOSCtxt, csq);
-		b[i] = geos_ptr(geom, hGEOSCtxt);
+	if (lonlat && (type() == "points")) {
+		out.srs = srs;
+		std::vector<double> dist;
+		std::vector<long> id;
+		std::vector<std::vector<double>> to(2);
+		std::vector<std::vector<double>> p = coordinates();
+		nearest_lonlat_self(id, dist, to[0], to[1], p[0], p[1], method);
+		out.setPointsGeometry(to[0], to[1]);
+		nearest_add_atts(out, p, id, to, dist);
+		return out;
 	}
-	out = vect_from_geos(b, hGEOSCtxt, "lines");
-	out.srs = srs;
-	return out;
+	return nearest_geoms(*this, NULL, false, lonlat, method);
 }
 
 #ifdef GEOS361
@@ -3353,7 +3468,6 @@ SpatVector SpatVector::point_on_surface(bool check_lonlat) {
 
 
 // nearest location on source geometry
-// planar data returns the nearest-connection line, last vertex is the geometry.
 static bool corrected_centroid_on_source(SpatVector &np, double &rx, double &ry) {
 	if (np.hasError() || (np.nrow() == 0)) return false;
 	std::vector<std::vector<double>> nc = np.coordinates();
@@ -3414,14 +3528,14 @@ SpatVector SpatVector::corrected_centroid(bool check_lonlat, bool inside) {
 				oy[idx[k]] = pxy[1][k];
 			}
 		} else if (!is_lonlat()) {
-			// planar: one pairwise nearest_point() call for the whole subset. Use last node of line returned
+			// planar: one pairwise nearest_point() call for the whole subset
 			SpatVector np = sub_cen.nearest_point(sub_src, true, method);
 			if (!np.hasError() && (np.size() == m)) {
 				for (size_t k = 0; k < m; k++) {
 					if (np.geoms[k].parts.empty()) continue;
 					const std::vector<double> &lx = np.geoms[k].parts[0].x;
 					const std::vector<double> &ly = np.geoms[k].parts[0].y;
-					if (lx.size() < 2) continue;
+					if (lx.empty() || std::isnan(lx.back())) continue;
 					ox[idx[k]] = lx.back();
 					oy[idx[k]] = ly.back();
 				}
@@ -3628,7 +3742,7 @@ SpatVector SpatVector::snap_to(SpatVector x, bool paired, SpatOptions &opt) {
 					if (np.geoms[k].parts.empty()) continue;
 					const std::vector<double> &lx = np.geoms[k].parts[0].x;
 					const std::vector<double> &ly = np.geoms[k].parts[0].y;
-					if (lx.size() < 2) continue;
+					if (lx.empty() || std::isnan(lx.back())) continue;
 					ox[idx[k]] = lx.back();
 					oy[idx[k]] = ly.back();
 				}

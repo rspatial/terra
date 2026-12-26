@@ -15,10 +15,10 @@ setMethod("chunk", signature(x="SpatRaster"),
 		}
 		g <- getTileExtents(x, n, extend=FALSE, buffer=buffer)
 
-		buf <- FALSE
-		if (all(buffer > 0)) {
-			be <- rep(res(x) * buffer, each=2)
-			buf <- TRUE
+		buf <- any(buffer > 0)
+		if (buf) {
+			# the tiles without the buffer 
+			core <- getTileExtents(x, n, extend=FALSE, buffer=0)
 		}
 
 		x <- deepcopy(x)
@@ -37,7 +37,7 @@ setMethod("chunk", signature(x="SpatRaster"),
 				r <- fun(x, ...)			
 			}
 			if (buf) {
-				rlst[[i]] <- crop(r, ext(r) - be, filename=tmpf[i])	
+				rlst[[i]] <- crop(r, ext(core[i,]), filename=tmpf[i])
 			} else {
 				rlst[[i]] <- writeRaster(r, tmpf[i])
 			}

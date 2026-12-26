@@ -31,7 +31,7 @@ setMethod("centroids", signature(x="SpatRaster"),
 		} else {
 			opt <- spatOptions()
 			if (nlyr(x) > 1) {
-				out <- lapply(1:nlyr(x), function(i) centroids(x[[i]], weighted=weighted))
+				out <- lapply(1:nlyr(x), function(i) centroids(x[[i]], weighted=weighted, data.frame=TRUE))
 				out <- do.call(rbind, out)
 			} else {
 				out <- x@pntr$centroid(weighted[1], opt)
@@ -39,17 +39,19 @@ setMethod("centroids", signature(x="SpatRaster"),
 				out <- data.frame(x=out[1], y=out[2])
 			}
 		}
+		colnames(out) <- c("x", "y")
+		rownames(out) <- NULL
+		out <- vect(out, geom=c("x", "y"), crs=crs(x))
 		if (lonlat) {
 			geo <- is.lonlat(x)
 			if (isTRUE(crs(x) == "") | is.na(geo)) {
 				warn("centroids", "cannot determine if the crs of x is longitude/latitude, centroids are not transformed to lon/lat")
 			} else if (!isTRUE(geo)) {
-				out <- vect(out, geom=c("x", "y"))
-				out <- project(out, crs(x), "epsg:4326")
+				out <- project(out, "epsg:4326")
 			}
 		} 
-		if (!isTRUE(data.frame)) {
-			out <- vect(out, geom=c("x", "y"))
+		if (isTRUE(data.frame)) {
+			out <- data.frame(crds(out))
 		} 
 		out
 	}

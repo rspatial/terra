@@ -362,76 +362,14 @@ setMethod("nearest", signature(x="SpatVector"),
 			z@pntr <- x@pntr$near_between(y@pntr, pairs, method)
 		}
 		z <- messages(z, "nearest")
-		if (geomtype(z) == "points") { 
-		
-			if (within) {
-				names(z)[1] <- "to_id"
-				z$to_id <- z$to_id + 1
-				crd <- crds(x)
-				X <- cbind(crd[,1], crd[z$to_id, 1])
-				Y <- cbind(crd[,2], crd[z$to_id, 2])
-				if (lines) {
-					geom <- cbind(rep(1:nrow(x), each=2), 1, as.vector(t(X)), as.vector(t(Y)))
-					z <- vect(geom, "lines", crs=crs(z), atts=values(z))
-				}
-				values(z) <- data.frame(from_id=1:nrow(z), from_x=X[,1], from_y=Y[,2], to_id=z$to_id, to_x=X[,2], to_y=Y[,2], distance=z$distance)
-				return(z)
-			}
-		
-			if (lines) {
-				x <- z[,c(2,5), drop=TRUE]
-				y <- z[,c(3,6), drop=TRUE]
-				geom <- cbind(rep(1:nrow(x), each=2), 1, as.vector(t(x)), as.vector(t(y)))
-				zz <- vect(geom, "lines", crs=crs(z))
-				values(zz) <- values(z)
-				zz$to_id = zz$to_id + 1
-				zz$from_id = zz$from_id + 1
-				return(zz)
-			} else {
-				z$to_id = z$to_id + 1
-				z$from_id = z$from_id + 1
-				return(z)
-			}
-		} else {
-			if (lines) return(z)
-			values(y) <- data.frame(to_id=1:nrow(y))
-			dis <- perim(z)
-			zz <- as.points(z)
-			from <- zz[seq(1, nrow(zz), 2), ]
-			to <- zz[seq(2, nrow(zz), 2), ]
-			values(to) <- data.frame(id=1:nrow(to))
-			to_int <- as.data.frame(intersect(to, y))
-			to_int <- to_int[!duplicated(to_int[,1]), ]
-			to_int <- as.data.frame(merge(to, to_int, by="id", all.x=TRUE))
-			if (any(is.na(to_int$to_id))) {
-				zz <- as.points(elongate(z, 1))
-				from2 <- zz[seq(1, nrow(zz), 2), ]
-				to2 <- zz[seq(2, nrow(zz), 2), ]
-				values(to2) <- data.frame(id=1:nrow(to2))
-				to_int2 <- as.data.frame(intersect(to2, y))
-				colnames(to_int2)[2] <- "to_id2"
-				to_int <- merge(to_int, to_int2, all.x=TRUE)
-				i <- is.na(to_int$to_id)
-				to_int$to_id[i] <- to_int$to_id2[i]
-				to_int <- to_int[,1:2]
-			}
-			
-			to_int <- to_int[order(to_int[["id"]]), ]
-
-			if (nrow(to_int) > nrow(to)) {
-				to_int <- aggregate(to_int[, "to_id",drop=FALSE], to_int[,"id",drop=FALSE], function(x)x[1])
-#			}
-#			if (nrow(to_int) < nrow(to)) {
-#				to_int <- rep(NA, nrow(to))
-			} else {
-				to_int <- to_int[,2]
-			}
-			from <- geom(from)[, c("x", "y"),drop=FALSE]
-			to <- geom(to)[, c("x", "y"),drop=FALSE]
-			d <- data.frame(1:nrow(from), from, to_int, to, dis)
-			colnames(d) <- c("from_id", "from_x", "from_y", "to_id", "to_x", "to_y", "distance")
-			vect(d, c("to_x", "to_y"), crs=crs(x))
+		z$from_id <- z$from_id + 1
+		z$to_id <- z$to_id + 1
+		if (lines) {
+			d <- values(z)
+			geom <- cbind(rep(1:nrow(d), each=2), 1, as.vector(t(d[,c("from_x", "to_x")])), as.vector(t(d[,c("from_y", "to_y")])))
+			z <- vect(geom, "lines", atts=d, crs=crs(z))
 		}
+		z
 	}
 )
 

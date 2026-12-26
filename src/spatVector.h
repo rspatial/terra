@@ -491,9 +491,13 @@ class SpatVectorCollection {
 		}
 		SpatVectorCollection subset(std::vector<size_t> i) { 
 			SpatVectorCollection out;
-			for (size_t j=0; j<size(); j++) {
+			out.reserve(i.size());
+			for (size_t j=0; j<i.size(); j++) {
 				if (i[j] < size()) {
 					out.push_back(v[i[j]]); 
+					if (i[j] < names.size()) {
+						out.names.back() = names[i[j]];
+					}
 				} 
 			}
 			return out;

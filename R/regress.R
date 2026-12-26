@@ -5,6 +5,17 @@
 
 
 
+# .lm.fit returns the coefficients in pivoted order. That matters if a variable 
+# is constant, or otherwise a linear combination of other variables. The 
+# coefficient of such a variable is zero.
+.ols_fit <- function(x, y) {
+	m <- stats::.lm.fit(x, y)
+	b <- m$coefficients
+	b[m$pivot] <- m$coefficients
+	b
+}
+
+
 .reg_constX <- function(formula, X, na.rm=FALSE, nl) {
 	formula <- eval(stats::as.formula(formula))
 	nas <- eval(rep(NA, nl))
@@ -16,14 +27,14 @@
 			if (nrow(m) == 0) {
 				return(nas)
 			}
-			stats::.lm.fit(m[,-1,drop=FALSE], m[,1])$coefficients
+			.ols_fit(m[,-1,drop=FALSE], m[,1])
 		}
 	} else {
 		ols <- function(y, ...) {
 			if (any(is.na(y))) {
 				return(nas)
 			}
-			stats::.lm.fit(mm, y)$coefficients
+			.ols_fit(mm, y)
 		}
 	}
 	ols
@@ -100,7 +111,7 @@ function(y, x, formula=y~x, na.rm=FALSE, cores=1, filename="", overwrite=FALSE, 
 			if (nrow(m) == 0) {
 				return(nas)
 			}
-			stats::.lm.fit(m[,-1,drop=FALSE], m[,1])$coefficients
+			.ols_fit(m[,-1,drop=FALSE], m[,1])
 		}
 	} else {
 		ols <- function(v, ...) {
@@ -109,7 +120,7 @@ function(y, x, formula=y~x, na.rm=FALSE, cores=1, filename="", overwrite=FALSE, 
 			}
 			d  <- data.frame(matrix(v, ncol=2, dimnames=list(NULL, c("y", "x"))))
 			mm <- eval(stats::model.matrix(formula, data=d))
-			stats::.lm.fit(mm, d$y)$coefficients
+			.ols_fit(mm, d$y)
 		}
 	}
 	ols
@@ -182,12 +193,12 @@ function(y, x, formula=y~x, na.rm=FALSE, cores=1, filename="", overwrite=FALSE, 
 			ok <- !is.na(y)
 			if (!any(ok)) return(nas)
 			if (sum(ok) < outnl) return(nas)
-			stats::.lm.fit(mm[ok, , drop=FALSE], y[ok])$coefficients
+			.ols_fit(mm[ok, , drop=FALSE], y[ok])
 		}
 	} else {
 		function(y, ...) {
 			if (any(is.na(y))) return(nas)
-			stats::.lm.fit(mm, y)$coefficients
+			.ols_fit(mm, y)
 		}
 	}
 }
