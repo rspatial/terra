@@ -20,7 +20,8 @@ ifel(test, yes, no, filename="", ...)
 
 - test:
 
-  SpatRaster with logical (TRUE/FALSE) values
+  SpatRaster with logical (TRUE/FALSE) values. Numeric values are
+  coerced: zero is `FALSE` and all other numbers are `TRUE`
 
 - yes:
 

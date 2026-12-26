@@ -3,11 +3,13 @@
 
 Standard arithmetic operators for computations with SpatRasters. Computations are local (applied on a cell by cell basis). If multiple SpatRasters are used, these must have the same geometry (extent and resolution). These operators have been implemented:
  +, -, *, /, ^, %%, %/%
+The result is always NA if one of the values is NA. That is different from base R for 1^NA and NA^0, which are 1 in base R.
 You can also use a SpatRaster and a vector or a matrix. If you use a SpatRaster with a vector of multiple numbers, each element in the vector is considered a layer (with a constant value). If you use a SpatRaster with a matrix, the number of columns of the matrix must match the number of layers of the SpatRaster. The rows are used to match the cells. That is, if there are two rows, these match cells 1 and 2, and they are recycled to 3 and 4, etc.
 The following methods have been implemented for (SpatExtent, SpatExtent): +, -, and the following for (SpatExtent, numeric): +, -, *, /, %%"><meta property="og:description" content="
 
 Standard arithmetic operators for computations with SpatRasters. Computations are local (applied on a cell by cell basis). If multiple SpatRasters are used, these must have the same geometry (extent and resolution). These operators have been implemented:
  +, -, *, /, ^, %%, %/%
+The result is always NA if one of the values is NA. That is different from base R for 1^NA and NA^0, which are 1 in base R.
 You can also use a SpatRaster and a vector or a matrix. If you use a SpatRaster with a vector of multiple numbers, each element in the vector is considered a layer (with a constant value). If you use a SpatRaster with a matrix, the number of columns of the matrix must match the number of layers of the SpatRaster. The rows are used to match the cells. That is, if there are two rows, these match cells 1 and 2, and they are recycled to 3 and 4, etc.
 The following methods have been implemented for (SpatExtent, SpatExtent): +, -, and the following for (SpatExtent, numeric): +, -, *, /, %%"><meta property="og:image" content="https://rspatial.github.io/terra/logo.png"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
@@ -17,7 +19,7 @@ The following methods have been implemented for (SpatExtent, SpatExtent): +, -, 
 
     <a class="navbar-brand me-2" href="../index.html">terra</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-67</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-68</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -49,6 +51,7 @@ The following methods have been implemented for (SpatExtent, SpatExtent): +, -, 
 
 <p>Standard arithmetic operators for computations with SpatRasters. Computations are local (applied on a cell by cell basis). If multiple SpatRasters are used, these must have the same geometry (extent and resolution). These operators have been implemented:</p>
 <p><code> +, -, *, /, ^, %%, %/% </code></p>
+<p>The result is always <code>NA</code> if one of the values is <code>NA</code>. That is different from base R for <code>1^NA</code> and <code>NA^0</code>, which are 1 in base R.</p>
 <p>You can also use a SpatRaster and a vector or a matrix. If you use a SpatRaster with a vector of multiple numbers, each element in the vector is considered a layer (with a constant value). If you use a SpatRaster with a matrix, the number of columns of the matrix must match the number of layers of the SpatRaster. The rows are used to match the cells. That is, if there are two rows, these match cells 1 and 2, and they are recycled to 3 and 4, etc.</p>
 <p>The following methods have been implemented for <code>(SpatExtent, SpatExtent)</code>: <code>+, -</code>, and the following for <code>(SpatExtent, numeric)</code>: <code>+, -, *, /, %%</code></p>
     </div>

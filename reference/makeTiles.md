@@ -151,10 +151,10 @@ getTileExtents(r, cores=4)   # smaller tiles, sized for 4 concurrent workers
 filename <- paste0(tempfile(), "_.tif")
 ff <- makeTiles(r, x, filename)
 ff
-#> [1] "/tmp/RtmpeXuokN/file256c30cbec98_1.tif"
-#> [2] "/tmp/RtmpeXuokN/file256c30cbec98_2.tif"
-#> [3] "/tmp/RtmpeXuokN/file256c30cbec98_3.tif"
-#> [4] "/tmp/RtmpeXuokN/file256c30cbec98_4.tif"
+#> [1] "/tmp/Rtmpo1Ud1r/file224038571968_1.tif"
+#> [2] "/tmp/Rtmpo1Ud1r/file224038571968_2.tif"
+#> [3] "/tmp/Rtmpo1Ud1r/file224038571968_3.tif"
+#> [4] "/tmp/Rtmpo1Ud1r/file224038571968_4.tif"
 
 vrt(ff)
 #> class       : SpatRaster
@@ -162,8 +162,8 @@ vrt(ff)
 #> resolution  : 3.6, 1.8  (x, y)
 #> extent      : -180, 180, -90, 90  (xmin, xmax, ymin, ymax)
 #> coord. ref. : lon/lat WGS 84 (EPSG:4326)
-#> source      : spat_256c23e9ce9d_9580_DvggOkjkTOQeAAI.vrt
-#> name        : spat_256c23e9ce9d_9580_DvggOkjkTOQeAAI
+#> source      : spat_22405f390217_8768_DvggOkjkTOQeAAI.vrt
+#> name        : spat_22405f390217_8768_DvggOkjkTOQeAAI
 #> min value   :                                      1
 #> max value   :                                  10000
 ```

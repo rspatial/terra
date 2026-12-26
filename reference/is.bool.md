@@ -7,6 +7,10 @@ For a `SpatRaster`, `as.logical` and `isTRUE` are equivalent to
 `as.bool`. `isFALSE` is equivalent to `!as.bool`, and `as.integer` is
 the same as `as.int`.
 
+As in base R, zero is considered `FALSE` and all other numbers are
+`TRUE`. Note that, unlike in base R, `isTRUE` and `isFALSE` are
+cell-wise and also work for numeric values.
+
 `as.bool` and `as.int` force the values into the correct range (e.g.
 whole integers) but in-memory cell values are still stored as numeric.
 They will behave like the assigned types, though, and will be written to

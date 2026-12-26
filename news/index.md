@@ -1,21 +1,36 @@
 # Changelog
 
-## version 1.9-67
+## version 1.9-68
 
 ### bug fixes
 
-- `extract` and `[` applied the scale and offset of the first layer to
-  every layer of a file-based SpatRaster
-  [\#2242](https://github.com/rspatial/terra/issues/2242) by Cássio
-  Moquedace
-- reading a NetCDF with the classic driver with GDAL 3.12.3 through
-  3.13.1 forced north-up files bottom-up when a GeoTransform attribute
-  is present. This flipped the values vertically and terra now corrects
-  this for these GDAL versions.
-- `spatSample<SpatVector>` could return fewer points than requested for
-  polygons whose bounding box is much larger than their area, such as
-  USA in lon/lat [\#2233](https://github.com/rspatial/terra/issues/2233)
-  by Tyler Smith.
+- `360_day` time axes could be out of order around month boundaries
+  [\#2268](https://github.com/rspatial/terra/issues/2268) by Kush
+  Choudhary
+- `wrap`/`unwrap` of SpatRaster could lose precision in the extent
+  [\#2269](https://github.com/rspatial/terra/pull/2269) by Eliot
+  McIntire
+- [`vect()`](https://rspatial.github.io/terra/reference/vect.md) from
+  WKB did not reject a geometry-type mismatch on the second feature
+  [\#2267](https://github.com/rspatial/terra/issues/2267) by Michael
+  Sumner
+- `expanse` with `transform=FALSE` returned the wrong area for polygons
+  whose CRS units were not metres
+
+### enhancements
+
+- [`svc()`](https://rspatial.github.io/terra/reference/svc.md) now
+  accepts a list of WKB raw vectors so mixed types can be kept in a
+  collection
+
+## version 1.9-67
+
+CRAN release: 2026-12-17
+
+Released 2026-12-17
+
+### bug fixes
+
 - `distance` on lon/lat returned the distance to the meridian of a line
   segment with no length due to a repeated vertex
   [\#2243](https://github.com/rspatial/terra/issues/2243) by Mike Sumner
@@ -50,6 +65,50 @@
 
 ### enhancements
 
+- C++ raster I/O and GDAL handle cleanup now use RAII guards
+  (`SpatReadGuard` / `SpatWriteGuard`, plus `CSLGuard`,
+  `GDALDatasetGuard`, `OSRGuard`, and `CPLErrorHandlerGuard`) to avoid
+  not closing open connections. Failed or interrupted writes abort via
+  `writeAbort()`, which closes the dataset and removes the incomplete
+  output file
+- exact polygon extraction of raster values with a planar CRS now uses
+  `GEOSGridIntersectionFractions` when GEOS \>= 3.14 is available
+  [\#2247](https://github.com/rspatial/terra/issues/2247) by Edzer
+  Pebesma
+- `resample` now warns when the input and target have different
+  coordinate reference systems
+  [\#2196](https://github.com/rspatial/terra/issues/2196) by Márcia
+  Barbosa
+- faster date/time computations to speed up computations of dates very
+  far in the past
+  [\#2250](https://github.com/rspatial/terra/issues/2250) by Andrea
+  Manica
+- `wrap`/`unwrap` now preserve user-defined attributes
+  [\#2266](https://github.com/rspatial/terra/issues/2266) by Kevin Ushey
+
+## version 1.9-62
+
+CRAN release: 2026-12-15
+
+Released 2026-12-15
+
+### bug fixes
+
+- `extract` and `[` applied the scale and offset of the first layer to
+  every layer of a file-based SpatRaster
+  [\#2242](https://github.com/rspatial/terra/issues/2242) by Cássio
+  Moquedace
+- reading a NetCDF with the classic driver with GDAL 3.12.3 through
+  3.13.1 forced north-up files bottom-up when a GeoTransform attribute
+  is present. This flipped the values vertically and terra now corrects
+  this for these GDAL versions.
+- `spatSample<SpatVector>` could return fewer points than requested for
+  polygons whose bounding box is much larger than their area, such as
+  USA in lon/lat [\#2233](https://github.com/rspatial/terra/issues/2233)
+  by Tyler Smith.
+
+### enhancements
+
 - `plot(main=TRUE)` uses the layer or column name as the title for a
   single layer or column
   [\#2237](https://github.com/rspatial/terra/issues/2237) by Márcia
@@ -73,26 +132,6 @@
   for SpatRaster to align it with the SpatVector method)
   [\#2234](https://github.com/rspatial/terra/issues/2234) by Márcia
   Barbosa
-- C++ raster I/O and GDAL handle cleanup now use RAII guards
-  (`SpatReadGuard` / `SpatWriteGuard`, plus `CSLGuard`,
-  `GDALDatasetGuard`, `OSRGuard`, and `CPLErrorHandlerGuard`) to avoid
-  not closing open connections. Failed or interrupted writes abort via
-  `writeAbort()`, which closes the dataset and removes the incomplete
-  output file
-- exact polygon extraction of raster values with a planar CRS now uses
-  `GEOSGridIntersectionFractions` when GEOS \>= 3.14 is available
-  [\#2247](https://github.com/rspatial/terra/issues/2247) by Edzer
-  Pebesma
-- `resample` now warns when the input and target have different
-  coordinate reference systems
-  [\#2196](https://github.com/rspatial/terra/issues/2196) by Márcia
-  Barbosa
-- faster date/time computations to speed up computations of dates very
-  far in the past
-  [\#2250](https://github.com/rspatial/terra/issues/2250) by Andrea
-  Manica
-- `wrap`/`unwrap` now preserve user-defined attributes
-  [\#2266](https://github.com/rspatial/terra/issues/2266) by Kevin Ushey
 
 ## version 1.9-60
 

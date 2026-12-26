@@ -7,6 +7,9 @@ resolution). These operators have been implemented:
 
 ` +, -, *, /, ^, %%, %/% `
 
+The result is always `NA` if one of the values is `NA`. That is
+different from base R for `1^NA` and `NA^0`, which are 1 in base R.
+
 You can also use a SpatRaster and a vector or a matrix. If you use a
 SpatRaster with a vector of multiple numbers, each element in the vector
 is considered a layer (with a constant value). If you use a SpatRaster
