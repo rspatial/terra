@@ -10,3 +10,16 @@ expect_equal(metags(r, layer=1), data.frame(layer=1, name="this", value="that"))
 
 
 
+## tags as a write option
+f <- tempfile(fileext=".tif")
+tags <- function(x) {
+	x <- metags(x)
+	x[x$name != "AREA_OR_POINT", ]
+}
+w <- crop(x, ext(6, 6.2, 49.7, 49.9), filename=f, wopt=list(metadata=c("author=me", "a:b=c")))
+expect_equivalent(tags(w), data.frame(name=c("author", "b"), value=c("me", "c"), domain=c("", "a")))
+# only the default domain is read by default
+expect_equivalent(tags(rast(f)), tags(w)[1,])
+expect_equal(sort(tags(rast(f, domains=c("", "a")))$name), c("author", "b"))
+w <- writeRaster(x * 1, f, overwrite=TRUE, metadata=c(author="me"))
+expect_equivalent(tags(rast(f)), data.frame(name="author", value="me", domain=""))

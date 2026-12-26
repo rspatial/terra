@@ -69,10 +69,11 @@
 
 	i <- which(nms == "metadata")
 	if (length(i) > 0) {
-		m <- try(parse_tags(wopt[[i]], "USER_TAGS"))
+		m <- try(parse_tags(wopt[[i]], ""))
 		if (!inherits(m, "try-error")) {
 			if (NROW(m) > 0) {
-				x$metadata <- apply(m, 1, function(i) paste(i, collapse="_#_"))
+				# parse_tags returns domain, name, value
+				x$metadata <- paste(m[,2], m[,3], m[,1], sep="_#_")
 			}
 		}
 		wopt <- wopt[-i]

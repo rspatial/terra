@@ -272,13 +272,17 @@ function(x, y, fun=NULL, method="simple", cells=FALSE, xy=FALSE, ID=TRUE, weight
 			e <- x@pntr$extractBuffer(pts[,1], pts[,2], search_radius, opt)
 			messages(x, "extract")
 			e <- do.call(cbind, e)
-			colnames(e) <- c(names(x)[1], "distance", "cell")		
+			colnames(e) <- c(names(x)[1], "distance", "cell")
 			e[,3] <- e[,3] + 1
+			cxy <- NULL
 			if (xy) {
-				e <- cbind(xyFromCell(x, e[,3]), e)
+				cxy <- xyFromCell(x, e[,3])
 			}
 			if (!raw) {
-				e <- cbind(.makeDataFrame(x, e[,1,drop=FALSE]), e[,2:3])
+				e <- cbind(.makeDataFrame(x, e[,1,drop=FALSE]), e[,2:3,drop=FALSE])
+			}
+			if (xy) {
+				e <- cbind(e, cxy)
 			}
 			if (bind) {
 				e <- data.frame(e)
