@@ -433,11 +433,12 @@ SpatRaster SpatRaster::arith(double x, std::string oper, bool reverse, bool fals
 }
 
 SpatRaster SpatRaster::is_true(bool falseNA, SpatOptions &opt) {
-	return arith(1, "==", false, false, opt);
+	// as in base R, all numbers except zero are true
+	return arith(0.0, "!=", false, falseNA, opt);
 }
 
 SpatRaster SpatRaster::is_false(bool falseNA, SpatOptions &opt) {
-	return arith(1, "!=", false, falseNA, opt);
+	return arith(0.0, "==", false, falseNA, opt);
 }
 
 
@@ -1096,17 +1097,18 @@ std::vector<T> operator&(const std::vector<T>& a, const std::vector<T>& b) {
 }
 */
 
+// zero is false, all other numbers are true (as in base R)
 inline void logical_and(std::vector<double>& a, const std::vector<double>& b) {
 	for (size_t i=0; i<a.size(); i++) {
 		if (std::isnan(a[i])) {
-			if (!std::isnan(b[i]) && (b[i] != 1)) {
+			if (b[i] == 0) {
 				a[i] = 0; // NA & false = false
 			}	
 		} else if (std::isnan(b[i])) {
-			a[i] = (a[i] != 1) ? 0 : NAN;
+			a[i] = (a[i] == 0) ? 0 : NAN;
 
 		} else {
-			a[i] = (a[i]==1) && (b[i]==1);
+			a[i] = (a[i] != 0) && (b[i] != 0);
 		}
 	}
 }
@@ -1116,14 +1118,14 @@ inline void logical_and(std::vector<double>& a, const std::vector<double>& b) {
 inline void logical_or(std::vector<double>& a, const std::vector<double>& b) {
 	for (size_t i=0; i<a.size(); i++) {
 		if (std::isnan(a[i])) {
-			if (b[i] == 1) {
+			if (!std::isnan(b[i]) && (b[i] != 0)) {
 				a[i] = 1; // NA | true = true
 			}	
 		} else {
 			if (std::isnan(b[i])) {
-				a[i] = (a[i] == 1) ? 1 : NAN; // NA | true = true
+				a[i] = (a[i] != 0) ? 1 : NAN; // true | NA = true
 			} else {
-				a[i] = (a[i]==1) || (b[i]==1);
+				a[i] = (a[i] != 0) || (b[i] != 0);
 			}
 		}
 	}
@@ -1255,16 +1257,16 @@ SpatRaster SpatRaster::logic(double x, std::string oper, SpatOptions &opt) {
 		if (std::isnan(x)) {
 			if (oper == "&") {
 				for (size_t j=0; j<a.size(); j++) {
-					if ((!std::isnan(a[j])) && (a[j] != 1)) {
-						a[j] = 0;
+					if (a[j] == 0) {
+						a[j] = 0; // false & NA = false
 					} else {
 						a[j] = NAN;						
 					}
 				}
 			} else if (oper == "|") {
 				for (size_t j=0; j<a.size(); j++) {
-					if (a[j] != 1) {
-						a[j] = 1;
+					if ((!std::isnan(a[j])) && (a[j] != 0)) {
+						a[j] = 1; // true | NA = true
 					} else {
 						a[j] = NAN;						
 					}
@@ -1279,7 +1281,7 @@ SpatRaster SpatRaster::logic(double x, std::string oper, SpatOptions &opt) {
 				if (std::isnan(a[j])) {
 					a[j] = !b ? 0 : NAN;	
 				} else {
-					a[j] = (a[j] == 1) && b;
+					a[j] = (a[j] != 0) && b;
 				}
 			}
 		} else if (oper == "|") {
@@ -1288,13 +1290,13 @@ SpatRaster SpatRaster::logic(double x, std::string oper, SpatOptions &opt) {
 				for(double& d : a) d = 1;
 			} else {
 				for(double& d : a) {
-					d = std::isnan(d) ? NAN : (d==1);
+					d = std::isnan(d) ? NAN : (d != 0);
 				}
 			}
 		} else if (oper == "istrue") {
-			for(double& d : a)  d = d==1 ? 1 : 0;
+			for(double& d : a)  d = ((!std::isnan(d)) && (d != 0)) ? 1 : 0;
 		} else { // if (oper == "isfalse") {
-			for(double& d : a)  d = d!=1 ? 1 : 0;
+			for(double& d : a)  d = ((!std::isnan(d)) && (d != 0)) ? 0 : 1;
 		} 
 		if (!out.writeBlock(a, i)) return out;
 	}
@@ -1343,9 +1345,9 @@ SpatRaster SpatRaster::logic(std::vector<double> x, std::string oper, SpatOption
 		} else if (oper == "|") {
 			logical_or(a, x);
 		} else if (oper == "istrue") {
-			for(double& d : a)  d = std::isnan(d) ? NAN : (d==1 ? 1 : 0);
+			for(double& d : a)  d = std::isnan(d) ? NAN : (d != 0 ? 1 : 0);
 		} else { //if (oper == "isfalse") {
-			for(double& d : a)  d = std::isnan(d) ? NAN : (d!=1 ? 1 : 0);
+			for(double& d : a)  d = std::isnan(d) ? NAN : (d == 0 ? 1 : 0);
 		} 
 		if (!out.writeBlock(a, i)) return out;
 	}

@@ -16,7 +16,7 @@ Implementation of \code{\link[base]{ifelse}} for SpatRasters. This method allows
 }
 
 \arguments{
-  \item{test}{SpatRaster with logical (TRUE/FALSE) values}
+  \item{test}{SpatRaster with logical (TRUE/FALSE) values. Numeric values are coerced: zero is \code{FALSE} and all other numbers are \code{TRUE}}
   \item{yes}{SpatRaster or numeric}
   \item{no}{SpatRaster or numeric}
   \item{filename}{character. Output filename}
