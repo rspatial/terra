@@ -21,7 +21,7 @@ You can provide a SpatVector or additional SpatRaster to define zones for which 
 \arguments{
   \item{x}{SpatRaster}
   \item{digits}{integer. Used for rounding the values before tabulation. Ignored if \code{NA}}
-  \item{value}{numeric. An optional single value to only count the number of cells with that value. This value can be \code{NA}}
+  \item{value}{numeric (or, for a categorical SpatRaster, the name of a category). An optional single value to only count the number of cells with that value. This value can be \code{NA}}
   \item{bylayer}{logical. If \code{TRUE} tabulation is done by layer}  
   \item{usenames}{logical. If \code{TRUE} layers are identified by their names instead of their numbers. Only relevant if \code{bylayer} is \code{TRUE}}
   \item{zones}{SpatRaster or SpatVector to define zones for which the tabulation should be done}
@@ -30,7 +30,7 @@ You can provide a SpatVector or additional SpatRaster to define zones for which 
 }
 
 \value{
-A \code{data.frame} with 3 columns (layer, value, count) unless \code{bylayer=FALSE} in which case a \code{data.frame} with two columns is returned (value, count). 
+A \code{data.frame} with 3 columns (layer, value, count) unless \code{bylayer=FALSE} in which case a \code{data.frame} with two columns is returned (value, count). If argument \code{zones} is used, there is an additional column (zone) with the values of the SpatRaster or the geometry numbers of the SpatVector. 
 }
 
 \author{Andrew Gene Brown, Robert J. Hijmans}

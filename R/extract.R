@@ -189,11 +189,62 @@ do_fun <- function(e, fun, ...) {
 }
 
 
+# argument "layer" for lines and polygons. x only has the layers that are used, 
+# and layer has the layer number for each geometry
+extract_geom_layer <- function(x, y, layer, fun, ID, bind, raw, ...) {
+	nl <- nlyr(x)
+	nms <- names(x)
+	names(x) <- paste0("lyr", 1:nl)
+	e <- extract(x, y, fun=fun, ID=TRUE, raw=raw, ...)
+	n <- ncol(e)
+	extra <- 0
+	if (is.null(fun)) {
+		extra <- sum(colnames(e) %in% c("cell", "x", "y", "weight", "fraction"))
+	}
+	if (n != (nl + 1 + extra)) {
+		error("extract", "'fun' must return a single number if you use argument 'layer'")
+	}
+	k <- layer[e[,1]]
+	if (raw) {
+		out <- cbind(ID=e[,1], value=e[cbind(seq_along(k), k + 1)])
+	} else {
+		if (nl == 1) {
+			value <- e[,2]
+		} else {
+			value <- rep(NA, nrow(e))
+			for (i in 1:nl) {
+				j <- which(k == i)
+				v <- e[j, i+1]
+				if (is.factor(v)) v <- as.character(v)
+				value[j] <- v
+			}
+		}
+		out <- data.frame(ID=e[,1], layer=nms[k], value=value)
+	}
+	if (extra > 0) {
+		out <- cbind(out, e[, (nl+2):n, drop=FALSE])
+	}
+	if (bind) {
+		if (nrow(out) == nrow(y)) {
+			return(cbind(y, data.frame(out)[,-1,drop=FALSE]))
+		}
+		warn("extract", "cannot return a SpatVector because the number of records extracted does not match the number of rows in y (perhaps you need to use a summarizing function)")
+	} else if (!ID) {
+		out <- out[,-1,drop=FALSE]
+	}
+	out
+}
+
+
 setMethod("extract", signature(x="SpatRaster", y="SpatVector"),
 function(x, y, fun=NULL, method="simple", cells=FALSE, xy=FALSE, ID=TRUE, weights=FALSE, exact=FALSE, touches=is.lines(y), small=TRUE, layer=NULL, bind=FALSE, raw=FALSE, search_radius=0, wide=FALSE, ...) {
 
 	geo <- geomtype(y)
 	if (!is.null(layer)) {
+		if (is.character(layer) && (length(layer) == 1) && (!(layer %in% names(x))) && (layer %in% names(y))) {
+			layer <- y[[layer]][,1]
+			if (is.factor(layer)) layer <- as.character(layer)
+		}
 		if (length(layer) > nrow(y)) {
 			error("extract", "length(layer) > nrow(y)")
 		} else { # recycle
@@ -274,6 +325,16 @@ function(x, y, fun=NULL, method="simple", cells=FALSE, xy=FALSE, ID=TRUE, weight
 		raw <- TRUE
 	} 
 	
+	if ((!is.null(layer)) && (geo != "points")) {
+		if (is.character(layer)) layer <- match(layer, names(x))
+		if (any(is.na(layer))) {
+			error("extract", "argument 'layer' has invalid values")
+		}
+		u <- unique(layer)
+		return(extract_geom_layer(x[[u]], y, match(layer, u), fun, ID=ID, bind=bind, raw=is.null(fun) && raw, 
+			cells=cells, xy=xy, weights=weights, exact=exact, touches=touches, small=small, ...))
+	}
+
 	if (is.null(layer)) {
 		e <- x@pntr$extractVectorFlat(y@pntr, "", FALSE, touches[1], small[1], method, isTRUE(cells[1]), isTRUE(xy[1]), isTRUE(weights[1]), isTRUE(exact[1]), opt)
 		x <- messages(x, "extract")

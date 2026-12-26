@@ -1146,7 +1146,8 @@ setMethod("rotate", signature(x="SpatRaster"),
 
 setMethod("rotate", signature(x="SpatVector"),
 	function(x, longitude=0, split=TRUE, left=TRUE, normalize=FALSE) {
-		if (split) {
+		# points cannot be split
+		if (split && (geomtype(x) != "points")) {
 			e <- ext(x)
 			if ((longitude < e$xmin) || (longitude > e$xmax)) {
 				if (left) {
@@ -1173,8 +1174,9 @@ setMethod("rotate", signature(x="SpatVector"),
 				out <- aggregate(out, "unique_id_for_aggregation", id=F)
 				i <- match(out$unique_id_for_aggregation, x$unique_id_for_aggregation)
 				values(out) <- values(x)[i,,drop=FALSE]
-				x <- out
 			} 
+			# back to the original order
+			x <- out[order(out$unique_id_for_aggregation), ]
 			x$unique_id_for_aggregation <- NULL
 			crs(x) <- xcrs
 		} else {

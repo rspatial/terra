@@ -444,13 +444,23 @@ setMethod("freq", signature(x="SpatRaster"),
 				}
 				compareGeom(x, zones, crs=FALSE)
 				if (nlyr(zones) > 1) zones <- zones[[1]]
+				zlabels <- NULL
+				if (is.factor(zones)) {
+					zlabels <- levels(zones)[[1]]
+					levels(zones) <- NULL
+				}
 				u <- unlist(unique(zones))
 				out <- vector("list", length(u))
 				for (i in 1:length(u)) {
-					r <- mask(x, zones, maskvalues=u[i], inverse=TRUE)
+					# when counting NAs, the cells outside the zone should not be NA 
+					r <- mask(x, zones, maskvalues=u[i], inverse=TRUE, updatevalue=ifelse(vna, 0, NA))
 					f <- freq(r, digits=digits, value=value, bylayer=bylayer, usenames=usenames, zones=NULL, wide=FALSE)
 					if (nrow(f) > 0) {
-						f$zone <- u[i]	
+						if (is.null(zlabels)) {
+							f$zone <- u[i]	
+						} else {
+							f$zone <- zlabels[match(u[i], zlabels[,1]), 2]
+						}
 						out[[i]] <- f
 					}
 				}
@@ -461,13 +471,15 @@ setMethod("freq", signature(x="SpatRaster"),
 			if (is.null(out)) return(out)
 			out <- out[!is.na(out$count), ]
 			if (nrow(out) == 0) return(out)
-			out <- out[order(out$layer), ]
+			if (bylayer) {
+				out <- out[order(out$layer), ]
+			}
 			if (wide) {
 				out$count[is.na(out$count)] <- 0
 				if (vna) {
 					out$value <- "NA"
 				}
-				out <- stats::reshape(out, idvar=c("layer", "zone"), timevar="value", direction="wide")
+				out <- stats::reshape(out, idvar=c(if (bylayer) "layer", "zone"), timevar="value", direction="wide")
 				colnames(out) <- gsub("count.", "", colnames(out))
 				out[is.na(out)] <- 0
 			}
@@ -491,11 +503,16 @@ setMethod("freq", signature(x="SpatRaster"),
 				if (!any(ff)) {
 					error("freq", "a character value is only meaningful for categorical rasters")
 				}
-				f <- freq(x[[ff]])
+				f <- freq(x[[which(ff)]])
+				f <- f[which(f$value == value), ]
+				rownames(f) <- NULL
+				if (!bylayer) {
+					return(data.frame(value=value, count=sum(f$count)))
+				}
+				f$layer <- which(ff)[f$layer]
 				if (usenames) {
 					f$layer <- names(x)[f$layer]
 				}
-				f <- f[f$label == value,]
 				return(f)
 			}
 
@@ -554,9 +571,16 @@ setMethod("freq", signature(x="SpatRaster"),
 			if ((!is.null(value)) && is.na(value)) {
 				v$value <- "NA"
 			}
+			if (!bylayer) v$layer <- 1
 			v <- stats::reshape(v, idvar="layer", timevar="value", direction="wide")
 			colnames(v) <- gsub("count.", "", colnames(v))
 			v[is.na(v)] <- 0
+			if (!bylayer) v$layer <- NULL
+			if (is.null(value)) {
+				# from layers that only have missing values
+				v <- v[, colnames(v) != "NA", drop=FALSE]
+			}
+			return(v)
 		}
 	
 		v[!is.na(v$count), ]
