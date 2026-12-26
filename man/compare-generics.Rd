@@ -10,6 +10,8 @@
 \alias{Compare,SpatRaster,SpatRaster-method}
 \alias{Compare,numeric,SpatRaster-method}
 \alias{Compare,SpatRaster,numeric-method}
+\alias{Compare,logical,SpatRaster-method}
+\alias{Compare,SpatRaster,logical-method}
 \alias{Compare,SpatRaster,character-method}
 \alias{Compare,SpatRaster,matrix-method}
 \alias{Compare,matrix,SpatRaster-method}

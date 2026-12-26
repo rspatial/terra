@@ -181,8 +181,8 @@ setMethod("Arith", signature(e1="matrix", e2="SpatRaster"),
     function(e1, e2){
 		oper <- as.vector(.Generic)[1]
 		opt <- spatOptions()
-		e1@pntr <- e1@pntr$arith_m(as.vector(e2), oper, dim(e2)[1:2], TRUE, opt)
-		messages(e1, oper)
+		e2@pntr <- e2@pntr$arith_m(as.vector(e1), oper, dim(e1)[1:2], TRUE, opt)
+		messages(e2, oper)
 	}
 )
 
@@ -217,6 +217,20 @@ setMethod("Compare", signature(e1="numeric", e2="SpatRaster"),
 	}
 )
 
+setMethod("Compare", signature(e1="SpatRaster", e2="logical"),
+    function(e1, e2){
+		methods::callGeneric(e1, as.integer(e2))
+	}
+)
+
+
+setMethod("Compare", signature(e1="logical", e2="SpatRaster"),
+    function(e1, e2){
+		methods::callGeneric(as.integer(e1), e2)
+	}
+)
+
+
 setMethod("Compare", signature(e1="SpatRaster", e2="matrix"),
     function(e1, e2){
 		oper <- as.vector(.Generic)[1]
@@ -230,8 +244,8 @@ setMethod("Compare", signature(e1="matrix", e2="SpatRaster"),
     function(e1, e2){
 		oper <- as.vector(.Generic)[1]
 		opt <- spatOptions()
-		e1@pntr <- e1@pntr$arith_m(as.vector(e2), oper, dim(e2)[1:2], TRUE, opt)
-		messages(e1, oper)
+		e2@pntr <- e2@pntr$arith_m(as.vector(e1), oper, dim(e1)[1:2], TRUE, opt)
+		messages(e2, oper)
 	}
 )
 
