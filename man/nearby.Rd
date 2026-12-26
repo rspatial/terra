@@ -34,7 +34,9 @@ Identify geometries that are near to each other. Either get the index of all geo
 \seealso{\code{\link{distance}}, \code{\link{relate}}, \code{\link{adjacent}}}
 
 \value{
-matrix
+\code{nearby}: matrix
+
+\code{nearest}: SpatVector with one geometry for each geometry of \code{x}. These are the nearest locations (points) on another geometry; or, if \code{lines=TRUE}, the lines that connect the nearest locations. The attributes are \code{from_id}, \code{from_x}, \code{from_y}, \code{to_id}, \code{to_x}, \code{to_y} and \code{distance}. The distance is zero for geometries that intersect or touch. For lines and polygons with lon/lat coordinates, the nearest locations are searched for among nodes that are at most 1 km apart. 
 }
 
 \examples{
