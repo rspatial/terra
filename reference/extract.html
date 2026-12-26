@@ -102,7 +102,7 @@ Alternatively, you can use zonal after using rasterize with a SpatVector (this m
 <dd><p>logical. If <code>TRUE</code>, values for all cells in touched polygons are extracted if none of the cells center points is within the polygon; even if <code>touches=FALSE</code></p></dd>
 
 <dt id="arg-layer">layer<a class="anchor" aria-label="anchor" href="#arg-layer"></a></dt>
-<dd><p>character or numeric to select the layer to extract from for each geometry. If <code>layer</code> is a character it can be a name in <code>y</code> or a vector of layer names. If it is numeric, it must be integer values between <code>1</code> and <code>nlyr(x)</code></p></dd>
+<dd><p>character or numeric to select the layer to extract from for each geometry. If <code>layer</code> is a character it can be a name in <code>y</code> or a vector of layer names. If it is numeric, it must be integer values between <code>1</code> and <code>nlyr(x)</code>. The extracted values are returned in a single column "value". For lines and polygons there is also a column "layer" with the name of the layer (unless <code>raw=TRUE</code>)</p></dd>
 
 <dt id="arg-bind">bind<a class="anchor" aria-label="anchor" href="#arg-bind"></a></dt>
 <dd><p>logical. If <code>TRUE</code>, a SpatVector is returned consisting of the input SpatVector <code>y</code> and the <code>cbind</code>-ed extracted values</p></dd>

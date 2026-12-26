@@ -58,7 +58,7 @@ You can provide a SpatVector or additional SpatRaster to define zones for which 
 <dd><p>integer. Used for rounding the values before tabulation. Ignored if <code>NA</code></p></dd>
 
   <dt id="arg-value">value<a class="anchor" aria-label="anchor" href="#arg-value"></a></dt>
-<dd><p>numeric. An optional single value to only count the number of cells with that value. This value can be <code>NA</code></p></dd>
+<dd><p>numeric (or, for a categorical SpatRaster, the name of a category). An optional single value to only count the number of cells with that value. This value can be <code>NA</code></p></dd>
 
   <dt id="arg-bylayer">bylayer<a class="anchor" aria-label="anchor" href="#arg-bylayer"></a></dt>
 <dd><p>logical. If <code>TRUE</code> tabulation is done by layer</p></dd>
@@ -78,7 +78,7 @@ You can provide a SpatVector or additional SpatRaster to define zones for which 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>A <code>data.frame</code> with 3 columns (layer, value, count) unless <code>bylayer=FALSE</code> in which case a <code>data.frame</code> with two columns is returned (value, count).</p>
+    <p>A <code>data.frame</code> with 3 columns (layer, value, count) unless <code>bylayer=FALSE</code> in which case a <code>data.frame</code> with two columns is returned (value, count). If argument <code>zones</code> is used, there is an additional column (zone) with the values of the SpatRaster or the geometry numbers of the SpatVector.</p>
     </div>
     <div class="section level2">
     <h2 id="author">Author<a class="anchor" aria-label="anchor" href="#author"></a></h2>

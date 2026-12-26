@@ -112,7 +112,9 @@ extract(x, y, count=FALSE)
   character or numeric to select the layer to extract from for each
   geometry. If `layer` is a character it can be a name in `y` or a
   vector of layer names. If it is numeric, it must be integer values
-  between `1` and `nlyr(x)`
+  between `1` and `nlyr(x)`. The extracted values are returned in a
+  single column "value". For lines and polygons there is also a column
+  "layer" with the name of the layer (unless `raw=TRUE`)
 
 - bind:
 

@@ -27,8 +27,9 @@ freq(x, digits=0, value=NULL, bylayer=TRUE, usenames=FALSE,
 
 - value:
 
-  numeric. An optional single value to only count the number of cells
-  with that value. This value can be `NA`
+  numeric (or, for a categorical SpatRaster, the name of a category). An
+  optional single value to only count the number of cells with that
+  value. This value can be `NA`
 
 - bylayer:
 
@@ -58,7 +59,9 @@ freq(x, digits=0, value=NULL, bylayer=TRUE, usenames=FALSE,
 
 A `data.frame` with 3 columns (layer, value, count) unless
 `bylayer=FALSE` in which case a `data.frame` with two columns is
-returned (value, count).
+returned (value, count). If argument `zones` is used, there is an
+additional column (zone) with the values of the SpatRaster or the
+geometry numbers of the SpatVector.
 
 ## Author
 
