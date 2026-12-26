@@ -359,5 +359,11 @@ expect_equal(as.numeric(extract(x, 1)), c(10, 205, 3000))
 expect_equal(as.numeric(x[1]), c(10, 205, 3000))
 expect_equal(as.numeric(extract(x, vect(xyFromCell(x, 1), crs=crs(x)))[1, -1]), c(10, 205, 3000))
 expect_equal(as.numeric(extract(x[[2:3]], 1)), c(205, 3000))
+
+## extract from polygons requires x to be polygons
+p <- vect(system.file("ex/lux.shp", package="terra"))
+pts <- vect(cbind(6, 50), crs=crs(p))
+expect_error(extract(pts, p), "x must have polygons")
+expect_equal(extract(p, pts)$NAME_2, "Wiltz")
  
 

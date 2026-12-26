@@ -87,7 +87,7 @@ libVersion <- function(lib="all", parse=FALSE) {
 		out <- proj_version()
 	} else if (lib=="geos") {
 		out <- .geos_version()
-	} else if (lib=="TBB") {
+	} else if (lib=="tbb") {
 		return(.have_TBB())
 	} else {
 		out <- data.frame(gdal=.gdal_version(), proj=proj_version(), geos=.geos_version(), TBB=.have_TBB())
@@ -95,8 +95,6 @@ libVersion <- function(lib="all", parse=FALSE) {
 	if (parse) {
 		if (lib=="all") {
 			out$TBB <- NULL
-		} else if (lib == "tbb") {
-			return(out)
 		}
 		nms <- names(out)
 		out <- unlist(out)

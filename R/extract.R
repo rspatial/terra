@@ -457,6 +457,10 @@ function(x, y, cells=FALSE, xy=FALSE) {
 setMethod("extract", c("SpatVector", "SpatVector"),
 function(x, y, count=FALSE) {
 
+	if (geomtype(x) != "polygons") {
+		error("extract", "x must have polygons")
+	}
+
 	e <- relate(y, x, "coveredby", pairs=TRUE, na.rm=FALSE)
 	if (count) {
 		if ((geomtype(x) == "polygons") && (geomtype(y) == "points")) {

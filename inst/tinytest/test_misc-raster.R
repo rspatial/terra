@@ -185,3 +185,8 @@ if (dir.exists("/proc/self/fd")) {
 	unlink(f3)
 }
 
+## libVersion("tbb") returns the TBB availability flag
+expect_identical(libVersion("tbb"), libVersion("all")$TBB)
+expect_identical(libVersion("TBB"), libVersion("tbb"))
+expect_true(is.logical(libVersion("tbb")))
+

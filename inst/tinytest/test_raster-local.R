@@ -174,3 +174,10 @@ expect_false(is.na(values(ap)[5, 1]))
 ## sum across layers (per-cell)
 rs <- app(c(r, r2), sum)
 expect_equal(as.vector(values(rs)), v + 2 * v)
+
+## rapp circular custom function uses first:nlyr and 1:last
+rr <- rast(nrows=1, ncols=2, nlyrs=5, vals=rep(1:5, each=2))
+rf <- rast(rr, nlyrs=1, vals=4)
+rl <- rast(rr, nlyrs=1, vals=2)
+expect_equal(as.vector(values(rapp(rr, rf, rl, "sum", circular=TRUE))), c(12, 12))
+expect_equal(as.vector(values(rapp(rr, rf, rl, function(i) sum(i), circular=TRUE))), c(12, 12))

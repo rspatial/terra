@@ -3664,7 +3664,7 @@ std::vector<std::vector<double>> SpatRaster::rappvals(SpatRaster x, double first
 					size_t off = k * ncell + j;
 					r[j].push_back(v[off]);
 				}
-				for (int k=0; k<=start; k++){
+				for (int k=0; k<=end; k++){
 					size_t off = k * ncell + j;
 					r[j].push_back(v[off]);
 				}
