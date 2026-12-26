@@ -1,11 +1,11 @@
-# Mirror terra's src/ into rspatial/tappa/terra_lib/ whenever src/ changes on
+# Mirror terra's src/ into rspatial/spat/terra_lib/ whenever src/ changes on
 # the default branch. That folder holds upstream C++ only; Python code stays under
 # src/, pybind glue under native/terra_module.cpp.
 # Skips R-only / R package build artefacts: Rcpp*.cpp, Makevars*, *.o (if present).
 #
 # Requires repository secret TAPPA_SYNC_PAT on rspatial/terra (Settings → Secrets
 # and variables → Actions). Use a fine-grained PAT with Contents: Read+Write on
-# rspatial/tappa only. Without it, checkout fails: "Input required: token".
+# rspatial/spat only. Without it, checkout fails: "Input required: token".
 #
 # If the Python repo is named tarra, change TAPPA_REPO below.
 
@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  TAPPA_REPO: rspatial/tappa
+  TAPPA_REPO: rspatial/spat
   TAPPA_BRANCH: main
 
 jobs:
@@ -43,7 +43,7 @@ jobs:
           if [ -z "$PAT" ]; then
             echo "::error::Missing Actions secret TAPPA_SYNC_PAT on this repository."
             echo "1. GitHub → Settings → Developer settings → Fine-grained tokens"
-            echo "2. Create a token with Contents Read+Write on repository rspatial/tappa"
+            echo "2. Create a token with Contents Read+Write on repository rspatial/spat"
             echo "3. rspatial/terra → Settings → Secrets and variables → Actions → New repository secret"
             echo "   Name: TAPPA_SYNC_PAT   Value: (paste token)"
             exit 1
