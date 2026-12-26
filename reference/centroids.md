@@ -83,7 +83,7 @@ centroids(r)
 #> geometry    : points
 #> dimensions  : 1, 0  (geometries, attributes)
 #> extent      : 6.091757, 6.091757, 49.77608, 49.77608  (xmin, xmax, ymin, ymax)
-#> coord. ref. : 
+#> coord. ref. : lon/lat WGS 84 (EPSG:4326)
 
 
 p <- vect("POLYGON ((5.9 50, 6.3 50, 6.5 49.8, 6.3 49.6, 5.9 49.5, 6.3 49.7, 6.3 49.9, 5.9 50))")

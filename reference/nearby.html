@@ -84,7 +84,8 @@
     </div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>matrix</p>
+    <p><code>nearby</code>: matrix</p>
+<p><code>nearest</code>: SpatVector with one geometry for each geometry of <code>x</code>. These are the nearest locations (points) on another geometry; or, if <code>lines=TRUE</code>, the lines that connect the nearest locations. The attributes are <code>from_id</code>, <code>from_x</code>, <code>from_y</code>, <code>to_id</code>, <code>to_x</code>, <code>to_y</code> and <code>distance</code>. The distance is zero for geometries that intersect or touch. For lines and polygons with lon/lat coordinates, the nearest locations are searched for among nodes that are at most 1 km apart.</p>
     </div>
 
     <div class="section level2">

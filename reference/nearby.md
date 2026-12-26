@@ -68,7 +68,15 @@ nearest(x, y, pairs=FALSE, centroids=TRUE, lines=FALSE, method="geo")
 
 ## Value
 
-matrix
+`nearby`: matrix
+
+`nearest`: SpatVector with one geometry for each geometry of `x`. These
+are the nearest locations (points) on another geometry; or, if
+`lines=TRUE`, the lines that connect the nearest locations. The
+attributes are `from_id`, `from_x`, `from_y`, `to_id`, `to_x`, `to_y`
+and `distance`. The distance is zero for geometries that intersect or
+touch. For lines and polygons with lon/lat coordinates, the nearest
+locations are searched for among nodes that are at most 1 km apart.
 
 ## Examples
 
