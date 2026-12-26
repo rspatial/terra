@@ -1,4 +1,4 @@
-# version 1.9-68 
+# version 1.9-69
 
 ## bug fixes
 
@@ -6,10 +6,15 @@
 - `wrap`/`unwrap` of SpatRaster could lose precision in the extent [#2269](https://github.com/rspatial/terra/pull/2269) by Eliot McIntire
 - `vect()` from WKB did not reject a geometry-type mismatch on the second feature [#2267](https://github.com/rspatial/terra/issues/2267) by Michael Sumner
 - `expanse` with `transform=FALSE` returned the wrong area for polygons whose CRS units were not metres
+- `libVersion("tbb")` returned all library versions instead of the TBB availability flag
+- `rapp` with `circular=TRUE` and a custom function used the wrong layer range
+- `as.logical<SpatRaster>`, `as.bool`, `isTRUE`, `isFALSE`, `&`, `|` and `ifel` only considered cells with the value 1 as `TRUE`. Now, as in base R, all numbers except zero are `TRUE`
+
 
 ## enhancements
 
 - `svc()` now accepts a list of WKB raw vectors so mixed types can be kept in a collection
+- comparison operators now accept logical values, e.g. `x == TRUE`. As in base R, `TRUE` is compared as 1
 
 # version 1.9-67
 

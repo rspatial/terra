@@ -181,3 +181,9 @@ rf <- rast(rr, nlyrs=1, vals=4)
 rl <- rast(rr, nlyrs=1, vals=2)
 expect_equal(as.vector(values(rapp(rr, rf, rl, "sum", circular=TRUE))), c(12, 12))
 expect_equal(as.vector(values(rapp(rr, rf, rl, function(i) sum(i), circular=TRUE))), c(12, 12))
+
+
+## regress with a variable that is constant
+y <- rast(nrows=1, ncols=1, nlyrs=4, vals=c(5, 7, 9, 11))
+z <- data.frame(a=c(1,1,1,1), b=1:4)
+expect_equivalent(unlist(regress(y, z)[1]), c(3, 0, 2))

@@ -33,3 +33,31 @@ z <- r
 values(z) <- 1
 f5 <- freq(r, zones=z)
 expect_true(is.data.frame(f5))
+
+
+## freq with zones
+i <- c(1,1,2,2,NA,3,3,2,1,2,2,3,1,1,2,NA)
+r <- rast(nrows=4, ncols=4, nlyrs=2, xmin=0, xmax=4, ymin=0, ymax=4, crs="local", vals=c(i, i+1), names=c("a", "b"))
+v <- vect(c("POLYGON((0 0,2 0,2 4,0 4,0 0))", "POLYGON((1.2 2.2,4 2.2,4 4,1.2 4,1.2 2.2))"), crs="local")
+z <- rast(r, 1)
+values(z) <- rep(c(5, 7), each=8)
+e <- freq(r, zones=z, bylayer=FALSE)
+expect_equal(names(e), c("value", "count", "zone"))
+expect_equal(e$count[e$zone == 5], c(2, 5, 5, 2))
+expect_equal(freq(r, zones=z, bylayer=FALSE, wide=TRUE)$zone, c(5, 7))
+expect_equal(freq(r, zones=v, bylayer=FALSE)$zone, rep(1:2, each=4))
+# only the NAs in the zone
+values(z) <- c(rep(5, 7), rep(7, 9))
+expect_equal(freq(r, zones=z, value=NA)$count, c(1, 1, 1, 1))
+expect_equal(freq(r, zones=v, value=NA)$count, c(1, 0, 1, 0))
+# categories
+x <- r
+levels(x[[1]]) <- data.frame(id=1:3, cover=c("x", "y", "w"))
+expect_equal(freq(x, value="y")$count, 6)
+expect_equal(freq(x, value="y", bylayer=FALSE)$count, 6)
+expect_equal(freq(x, zones=z, value="y")$count, c(2, 4))
+levels(z) <- data.frame(id=c(5, 7), zone=c("n", "s"))
+expect_equal(freq(r, zones=z, value=2)$zone, c("n", "s", "n", "s"))
+# wide, without zones
+expect_equal(dim(freq(r, wide=TRUE)), c(2, 5))
+expect_equivalent(unlist(freq(r, bylayer=FALSE, wide=TRUE)), c(5, 11, 9, 3))

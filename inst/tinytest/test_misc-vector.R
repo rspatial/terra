@@ -86,3 +86,20 @@ sq <- vect("POLYGON((6620000 1960000, 6620100 1960000, 6620100 1960100, 6620000 
 m <- linearUnits(sq)
 expect_equal(expanse(sq, transform=FALSE), 10000 * m * m, tolerance=1e-6)
 expect_equal(expanse(sq, transform=FALSE, unit="ha"), m * m, tolerance=1e-9)
+
+
+## rotate a SpatVector that is on both sides of longitude
+w <- vect(c("POLYGON((200 0,210 0,210 10,200 10,200 0))", "POLYGON((10 0,20 0,20 5,10 5,10 0))",
+	"POLYGON((170 0,190 0,190 10,170 10,170 0))"), crs="EPSG:4326")
+w$id <- 1:3
+# nothing to split
+x <- rotate(w[1:2], 180)
+expect_equal(x$id, 1:2)
+expect_equal(as.vector(ext(x)), c(xmin=-160, xmax=20, ymin=0, ymax=10))
+x <- rotate(w, 180)
+expect_equal(x$id, 1:3)
+expect_equal(names(x), "id")
+expect_equal(as.vector(ext(x[1])), c(xmin=-160, xmax=-150, ymin=0, ymax=10))
+expect_equal(nrow(disagg(x[3])), 2)
+p <- vect(cbind(c(10, 180, 190), 1:3), crs="EPSG:4326")
+expect_equivalent(crds(rotate(p, 180)), cbind(c(10, 180, -170), 1:3))

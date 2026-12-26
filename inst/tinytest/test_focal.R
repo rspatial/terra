@@ -83,3 +83,9 @@ expect_equal(sum(values(x), na.rm=TRUE), 0)
 expect_error(focal(r, 3, fun=mean, na.rm=TRUE, NAonly=TRUE), pattern="na.policy")
 expect_warning(focal(r, 3, fun=mean, na.rm=TRUE, pad=TRUE), pattern="pad")
 
+
+## focalReg with a variable that is constant
+i <- 0:8
+x <- rast(nrows=3, ncols=3, nlyrs=3, vals=c(2*i+1, rep(1,9), i))
+expect_equivalent(unlist(focalReg(x, 3)[5]), c(1, 0, 2))
+expect_equivalent(unlist(focalReg(x, 3, na.rm=TRUE)[5]), c(1, 0, 2))

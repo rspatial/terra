@@ -190,3 +190,23 @@ expect_identical(libVersion("tbb"), libVersion("all")$TBB)
 expect_identical(libVersion("TBB"), libVersion("tbb"))
 expect_true(is.logical(libVersion("tbb")))
 
+
+## centroids of a SpatRaster
+r <- rast(system.file("ex/elev.tif", package="terra"))
+x <- c(r, r * 2)
+a <- centroids(r, data.frame=TRUE)
+expect_equal(a, centroids(x, data.frame=TRUE)[1,])
+expect_equal(dim(centroids(x, data.frame=TRUE)), c(2, 2))
+expect_true(same.crs(centroids(x), x))
+expect_equal(nrow(centroids(x, weighted=TRUE)), 2)
+expect_equal(nrow(centroids(x, na.rm=FALSE, data.frame=TRUE)), 2)
+b <- centroids(project(r, "EPSG:32632"), lonlat=TRUE, data.frame=TRUE)
+expect_equal(a, b, tolerance=0.001)
+
+
+## chunk with a buffer
+f <- function(x) focal(x, 5, "mean", na.rm=TRUE)
+e <- f(r)
+expect_equal(values(chunk(r, f, n=40, buffer=2)), values(e), tolerance=1e-6)
+expect_equal(values(chunk(r, f, n=c(30, 50), buffer=c(2, 3))), values(e), tolerance=1e-6)
+expect_equal(as.vector(ext(chunk(r, f, n=40, buffer=2))), as.vector(ext(r)))
