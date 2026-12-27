@@ -54,10 +54,14 @@
 </li>
 <li>
 <code>distance&lt;SpatRaster&gt;</code> now use an exact algorithm for planar rasters with cells that are not square.</li>
+<li>NetCDF time in “months since” was read as if the origin was January 1970, whatever the origin in the file <a href="https://github.com/rspatial/terra/issues/2272" class="external-link">#2272</a> <a href="https://github.com/rspatial/terra/pull/2273" class="external-link">#2273</a> by Claniel</li>
+<li>NetCDF time in “seconds since” with a <code>noleap</code> (<code>365_day</code>) calendar was read as if the unit was minutes, and the minutes and seconds of the time of day were wrong for all time units with that calendar</li>
 </ul></div>
 <div class="section level3">
 <h3 id="enhancements-1-9-69">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-69"></a></h3>
-<ul><li>the documentation of <code>rast</code> now describes the default <code>md=NULL</code> and that <code>md=FALSE</code> restores the layer order of the classic GDAL driver, for example for GRIB files <a href="https://github.com/rspatial/terra/issues/2260" class="external-link">#2260</a> by Pascal Oettli</li>
+<ul><li>
+<code>hull</code> now has default <code>param=NULL</code> and warns if <code>param</code> is not set for the “concave_*” methods. It still uses <code>param=1</code> in that case, but for “concave_ratio” that returns the convex hull <a href="https://github.com/rspatial/terra/issues/2221" class="external-link">#2221</a> by Márcia Barbosa and Krzysztof Dyba</li>
+<li>the documentation of <code>rast</code> now describes the default <code>md=NULL</code> and that <code>md=FALSE</code> restores the layer order of the classic GDAL driver for GRIB files <a href="https://github.com/rspatial/terra/issues/2260" class="external-link">#2260</a> by Pascal Oettli</li>
 <li>
 <code><a href="../reference/svc.html">svc()</a></code> now accepts a list of WKB raw vectors so mixed types can be kept in a collection</li>
 <li>comparison operators now accept logical values, e.g. <code>x == TRUE</code>. As in base R, <code>TRUE</code> is compared as 1</li>

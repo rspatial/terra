@@ -25,14 +25,25 @@
   base R, all numbers except zero are `TRUE`
 - `distance<SpatRaster>` now use an exact algorithm for planar rasters
   with cells that are not square.
+- NetCDF time in “months since” was read as if the origin was January
+  1970, whatever the origin in the file
+  [\#2272](https://github.com/rspatial/terra/issues/2272)
+  [\#2273](https://github.com/rspatial/terra/pull/2273) by Claniel
+- NetCDF time in “seconds since” with a `noleap` (`365_day`) calendar
+  was read as if the unit was minutes, and the minutes and seconds of
+  the time of day were wrong for all time units with that calendar
 
 ### enhancements
 
+- `hull` now has default `param=NULL` and warns if `param` is not set
+  for the “concave\_\*” methods. It still uses `param=1` in that case,
+  but for “concave_ratio” that returns the convex hull
+  [\#2221](https://github.com/rspatial/terra/issues/2221) by Márcia
+  Barbosa and Krzysztof Dyba
 - the documentation of `rast` now describes the default `md=NULL` and
-  that `md=FALSE` restores the layer order of the classic GDAL driver,
-  for example for GRIB files
-  [\#2260](https://github.com/rspatial/terra/issues/2260) by Pascal
-  Oettli
+  that `md=FALSE` restores the layer order of the classic GDAL driver
+  for GRIB files [\#2260](https://github.com/rspatial/terra/issues/2260)
+  by Pascal Oettli
 - [`svc()`](https://rspatial.github.io/terra/reference/svc.md) now
   accepts a list of WKB raw vectors so mixed types can be kept in a
   collection

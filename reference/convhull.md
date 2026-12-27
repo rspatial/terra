@@ -12,7 +12,7 @@ version.
 
 ``` r
 # S4 method for class 'SpatVector'
-hull(x, type="convex", by="", param=1, allowHoles=TRUE, tight=TRUE, percent=100)
+hull(x, type="convex", by="", param=NULL, allowHoles=TRUE, tight=TRUE, percent=100)
 ```
 
 ## Arguments
@@ -34,10 +34,13 @@ hull(x, type="convex", by="", param=1, allowHoles=TRUE, tight=TRUE, percent=100)
 
 - param:
 
-  numeric. For `type="concave_ratio"`, use an edge length ratio between
-  0 and 1. For `type="concave_length"`, the meaning depends on the input
-  geometry: use a ratio between 0 and 1 for polygons, or a maximum edge
-  length in coordinate units (0 or greater) for points and lines
+  numeric. Only used for the "concave\_\*" methods, for which it should
+  always be set because there is no generally reasonable default. If it
+  is `NULL`, 1 is used, with a warning. For `type="concave_ratio"`, use
+  an edge length ratio between 0 and 1. For `type="concave_length"`, the
+  meaning depends on the input geometry: use a ratio between 0 and 1 for
+  polygons, or a maximum edge length in coordinate units (0 or greater)
+  for points and lines
 
 - allowHoles:
 
@@ -96,5 +99,14 @@ lines(hull(pts, type="convex"), col="darkgreen")
 lines(hull(pts, type="rectangle"), col="blue")
 lines(hull(pts, type="circle"), col="red")
 lines(hull(pts, percent=60), col="orange")
+
+
+# concave hulls require GEOS >= 3.11
+if (numeric_version(libVersion("geos")) >= "3.11") {
+  plot(pts, ext=ext(p)+0.1)
+  # with "concave_ratio", param=1 returns the convex hull
+  lines(hull(pts, type="concave_ratio", param=1), col="darkgreen", lwd=2)
+  lines(hull(pts, type="concave_ratio", param=0.3), col="orange", lwd=2)
+}
 
 ```
