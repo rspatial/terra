@@ -3501,7 +3501,7 @@ void SpatRasterSource::set_names_time_grib(std::vector<std::vector<std::string>>
 				break;
 			}
 			try {
-				tim = stol(nms[2][i]);
+				tim = std::stoll(nms[2][i]);
 			} catch(...) {
 				hastime = false;
 				break;
@@ -3589,7 +3589,7 @@ void SpatRasterSource::set_names_time_tif(std::vector<std::vector<std::string>> 
 				break;
 			}
 			try {
-				tim = stol(nms[1][i]);
+				tim = std::stoll(nms[1][i]);
 			} catch(...) {
 				hastime = false;
 				break;
