@@ -99,7 +99,7 @@ terraOptions()
 #> memmax    : 16
 #> todisk    : FALSE
 #> threads   : 16
-#> tempdir   : /tmp/Rtmpprxs5w
+#> tempdir   : /tmp/Rtmp7TxlKQ
 #> datatype  : FLT4S
 #> memmin    : 1
 #> progress  : 3
@@ -115,7 +115,7 @@ terraOptions()
 #> memmax    : 16
 #> todisk    : FALSE
 #> threads   : 4
-#> tempdir   : /tmp/Rtmpprxs5w
+#> tempdir   : /tmp/Rtmp7TxlKQ
 #> datatype  : FLT4S
 #> memmin    : 1
 #> progress  : 10

@@ -13,7 +13,7 @@ Note that there are operating system level limitations to the number of files th
 
     <a class="navbar-brand me-2" href="../index.html">terra</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-68</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-69</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -125,7 +125,7 @@ Note that there are operating system level limitations to the number of files th
 <dd><p>character. Metadata domains to read (see <code><a href="metags.html">metags</a></code> to retrieve their values if there are any). <code>""</code> is the default domain</p></dd>
 
 <dt id="arg-md">md<a class="anchor" aria-label="anchor" href="#arg-md"></a></dt>
-<dd><p>logical. If <code>TRUE</code>, the multi-dimensional GDAL API is used for reading the file. This API can only be used for a few file formats (netCDF/HDF5) and can sometimes provide notably faster reading of data with many (time) steps in the third or higher dimension. If no subdataset is selected with <code>subds</code>, all usable arrays are combined into one <code>SpatRaster</code> (like <code>md=FALSE</code>); a warning reports how many variables and layers were combined when there is more than one variable.</p></dd>
+<dd><p>logical or <code>NULL</code>. If <code>TRUE</code>, the multi-dimensional GDAL API is used for reading the file. This API can only be used for a few file formats (e.g. netCDF, HDF5 and GRIB) and can sometimes provide notably faster reading of data with many (time) steps in the third or higher dimension. If no subdataset is selected with <code>subds</code>, all usable arrays are combined into one <code>SpatRaster</code> (like <code>md=FALSE</code>); a warning reports how many variables and layers were combined when there is more than one variable. With the default, <code>md=NULL</code>, the multi-dimensional API is tried first for formats whose GDAL driver supports it, and the classic GDAL driver is used if that fails. If <code>FALSE</code>, only the classic driver is used. The order of the layers can differ between the two; for example, layers of a GRIB file may be ordered differently than with the classic driver. Use <code>md=FALSE</code> to get the layer order of the classic driver</p></dd>
 
 <dt id="arg-dims">dims<a class="anchor" aria-label="anchor" href="#arg-dims"></a></dt>
 <dd><p>numeric. Specify the order of the dimensions to read atypical multidimensional files. See <code><a href="ar_info.html">ar_info</a></code>. Not implemented yet</p></dd>

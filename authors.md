@@ -36,13 +36,13 @@ Source:
 [`DESCRIPTION`](https://github.com/rspatial/terra/blob/master/DESCRIPTION)
 
 Hijmans R, Brown A, Barbosa AM, Cordano E, Dyba K, Sumner M (2026).
-*terra: Spatial Data Analysis*. R package version 1.9-68,
+*terra: Spatial Data Analysis*. R package version 1.9-69,
 <https://rspatial.org/>.
 
     @Manual{,
       title = {terra: Spatial Data Analysis},
       author = {Robert J. Hijmans and Andrew Brown and A. Márcia Barbosa and Emanuele Cordano and Krzysztof Dyba and Michael D. Sumner},
       year = {2026},
-      note = {R package version 1.9-68},
+      note = {R package version 1.9-69},
       url = {https://rspatial.org/},
     }

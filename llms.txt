@@ -26,10 +26,9 @@ But if you think you have found a bug, or if you want to request a new
 feature, please file an
 [issue](https://github.com/rspatial/terra/issues).
 
-You can try [tappa](https://github.com/rspatial/tappa/) if want the
-terra functionality in Python; or you can use the C++ library to [roll
-your own](https://github.com/rspatial/terra/tree/master/cmdapp)
-application.
+You can try [spat](https://github.com/rspatial/spat/) if want the terra
+functionality in Python; or you can use the C++ library to [roll your
+own](https://github.com/rspatial/terra/tree/master/cmdapp) application.
 
 ## Installation
 

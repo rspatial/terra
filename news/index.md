@@ -1,6 +1,6 @@
 # Changelog
 
-## version 1.9-68
+## version 1.9-69
 
 ### bug fixes
 
@@ -16,12 +16,30 @@
   Sumner
 - `expanse` with `transform=FALSE` returned the wrong area for polygons
   whose CRS units were not metres
+- `libVersion("tbb")` returned all library versions instead of the TBB
+  availability flag
+- `rapp` with `circular=TRUE` and a custom function used the wrong layer
+  range
+- `as.logical<SpatRaster>`, `as.bool`, `isTRUE`, `isFALSE`, `&`, `|` and
+  `ifel` only considered cells with the value 1 as `TRUE`. Now, as in
+  base R, all numbers except zero are `TRUE`
+- `distance<SpatRaster>` now use an exact algorithm for planar rasters
+  with cells that are not square.
 
 ### enhancements
 
+- the documentation of `rast` now describes the default `md=NULL` and
+  that `md=FALSE` restores the layer order of the classic GDAL driver,
+  for example for GRIB files
+  [\#2260](https://github.com/rspatial/terra/issues/2260) by Pascal
+  Oettli
 - [`svc()`](https://rspatial.github.io/terra/reference/svc.md) now
   accepts a list of WKB raw vectors so mixed types can be kept in a
   collection
+- comparison operators now accept logical values, e.g. `x == TRUE`. As
+  in base R, `TRUE` is compared as 1
+- `distance<SpatRaster>` and `distance<SpatRaster,SpatVector>` (points)
+  are now much faster for lon/lat data.
 
 ## version 1.9-67
 

@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">terra</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-68</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-69</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -34,9 +34,9 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="1.9-68" id="version-19-68">version 1.9-68<a class="anchor" aria-label="anchor" href="#version-19-68"></a></h2>
+<h2 class="pkg-version" data-toc-text="1.9-69" id="version-19-69">version 1.9-69<a class="anchor" aria-label="anchor" href="#version-19-69"></a></h2>
 <div class="section level3">
-<h3 id="bug-fixes-1-9-68">bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-1-9-68"></a></h3>
+<h3 id="bug-fixes-1-9-69">bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-1-9-69"></a></h3>
 <ul><li>
 <code>360_day</code> time axes could be out of order around month boundaries <a href="https://github.com/rspatial/terra/issues/2268" class="external-link">#2268</a> by Kush Choudhary</li>
 <li>
@@ -45,11 +45,24 @@
 <code><a href="../reference/vect.html">vect()</a></code> from WKB did not reject a geometry-type mismatch on the second feature <a href="https://github.com/rspatial/terra/issues/2267" class="external-link">#2267</a> by Michael Sumner</li>
 <li>
 <code>expanse</code> with <code>transform=FALSE</code> returned the wrong area for polygons whose CRS units were not metres</li>
+<li>
+<code>libVersion("tbb")</code> returned all library versions instead of the TBB availability flag</li>
+<li>
+<code>rapp</code> with <code>circular=TRUE</code> and a custom function used the wrong layer range</li>
+<li>
+<code>as.logical&lt;SpatRaster&gt;</code>, <code>as.bool</code>, <code>isTRUE</code>, <code>isFALSE</code>, <code>&amp;</code>, <code>|</code> and <code>ifel</code> only considered cells with the value 1 as <code>TRUE</code>. Now, as in base R, all numbers except zero are <code>TRUE</code>
+</li>
+<li>
+<code>distance&lt;SpatRaster&gt;</code> now use an exact algorithm for planar rasters with cells that are not square.</li>
 </ul></div>
 <div class="section level3">
-<h3 id="enhancements-1-9-68">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-68"></a></h3>
-<ul><li>
+<h3 id="enhancements-1-9-69">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-69"></a></h3>
+<ul><li>the documentation of <code>rast</code> now describes the default <code>md=NULL</code> and that <code>md=FALSE</code> restores the layer order of the classic GDAL driver, for example for GRIB files <a href="https://github.com/rspatial/terra/issues/2260" class="external-link">#2260</a> by Pascal Oettli</li>
+<li>
 <code><a href="../reference/svc.html">svc()</a></code> now accepts a list of WKB raw vectors so mixed types can be kept in a collection</li>
+<li>comparison operators now accept logical values, e.g. <code>x == TRUE</code>. As in base R, <code>TRUE</code> is compared as 1</li>
+<li>
+<code>distance&lt;SpatRaster&gt;</code> and <code>distance&lt;SpatRaster,SpatVector&gt;</code> (points) are now much faster for lon/lat data.</li>
 </ul></div>
 </div>
     <div class="section level2">

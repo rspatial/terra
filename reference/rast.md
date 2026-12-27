@@ -135,14 +135,20 @@ rast(x, ...)
 
 - md:
 
-  logical. If `TRUE`, the multi-dimensional GDAL API is used for reading
-  the file. This API can only be used for a few file formats
-  (netCDF/HDF5) and can sometimes provide notably faster reading of data
-  with many (time) steps in the third or higher dimension. If no
-  subdataset is selected with `subds`, all usable arrays are combined
-  into one `SpatRaster` (like `md=FALSE`); a warning reports how many
-  variables and layers were combined when there is more than one
-  variable.
+  logical or `NULL`. If `TRUE`, the multi-dimensional GDAL API is used
+  for reading the file. This API can only be used for a few file formats
+  (e.g. netCDF, HDF5 and GRIB) and can sometimes provide notably faster
+  reading of data with many (time) steps in the third or higher
+  dimension. If no subdataset is selected with `subds`, all usable
+  arrays are combined into one `SpatRaster` (like `md=FALSE`); a warning
+  reports how many variables and layers were combined when there is more
+  than one variable. With the default, `md=NULL`, the multi-dimensional
+  API is tried first for formats whose GDAL driver supports it, and the
+  classic GDAL driver is used if that fails. If `FALSE`, only the
+  classic driver is used. The order of the layers can differ between the
+  two; for example, layers of a GRIB file may be ordered differently
+  than with the classic driver. Use `md=FALSE` to get the layer order of
+  the classic driver
 
 - dims:
 
