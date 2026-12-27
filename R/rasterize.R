@@ -358,18 +358,27 @@ setMethod("rasterize", signature(x="SpatVector", y="SpatRaster"),
 				messages(yy, "rasterize")
 				return(mask(y, yy, updatevalue=background, filename=filename, overwrite=overwrite, wopt=wopt))
 			} else if (fun == "mean") {
-				xopt = spatOptions()
-				y@pntr <- y@pntr$rasterize(x@pntr, field, values, background, touches[1], "sum", FALSE, update[1], TRUE, xopt)
-				messages(y, "rasterize")
-				xopt = spatOptions()
+				# the mean is computed from the sum and the number of geometries; the
+				# background and existing values (update) are only used for cells
+				# that are not covered
 				yy <- rast(y)
-				yy@pntr <- y@pntr$rasterize(x@pntr, "", values, NA, touches[1], "sum", FALSE, update[1], TRUE, xopt)
-				messages(yy, "rasterize")
-				y <- y / yy
-				if (filename != "") {
-					y <- writeRaster(y, filename=filename, overwrite=overwrite, wopt=wopt)
+				xopt = spatOptions()
+				z <- rast(y)
+				z@pntr <- yy@pntr$rasterize(x@pntr, field, values, NA, touches[1], "sum", FALSE, FALSE, TRUE, xopt)
+				messages(z, "rasterize")
+				xopt = spatOptions()
+				n <- rast(y)
+				n@pntr <- yy@pntr$rasterize(x@pntr, "", 1, NA, touches[1], "sum", FALSE, FALSE, TRUE, xopt)
+				messages(n, "rasterize")
+				# n is zero for cells that are not covered
+				z <- z / n
+				if (!(update[1] && hasValues(y))) {
+					y <- background
 				}
-				return(y)
+				if (is.null(wopt$names) && (is.numeric(y) || (nlyr(y) == 1))) {
+					wopt$names <- names(z)
+				}
+				return(ifel(n > 0, z, y, filename=filename, overwrite=overwrite, wopt=wopt))
 			} else {
 				y@pntr <- y@pntr$rasterize(x@pntr, field, values, background, touches[1], fun, FALSE, update[1], TRUE, opt)
 			}

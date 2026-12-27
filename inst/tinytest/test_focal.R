@@ -89,3 +89,10 @@ i <- 0:8
 x <- rast(nrows=3, ncols=3, nlyrs=3, vals=c(2*i+1, rep(1,9), i))
 expect_equivalent(unlist(focalReg(x, 3)[5]), c(1, 0, 2))
 expect_equivalent(unlist(focalReg(x, 3, na.rm=TRUE)[5]), c(1, 0, 2))
+
+
+# focalMat with cells that are not square
+m <- terra::focalMat(terra::rast(res=c(90, 60)), 200)
+expect_equal(dim(m), c(7, 5))
+expect_equal(sum(m > 0), 23)
+expect_equal(m, m[7:1, 5:1])

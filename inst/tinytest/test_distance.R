@@ -148,3 +148,43 @@ nodup <- terra::vect(list(rbind(a, c(147.9, -42.95))), type = "lines", crs = "EP
 for (mth in c("haversine", "cosine", "geo")) {
 	expect_equal(terra::distance(p, dup, method = mth), terra::distance(p, nodup, method = mth))
 }
+
+
+# planar distance to the nearest cell. This must be the same as the shortest distance
+# computed with coordinates; also if the cells are not square, and if the raster
+# is processed in chunks
+brute <- function(r, from=!is.na(terra::values(r)[,1])) {
+	xy <- terra::xyFromCell(r, 1:terra::ncell(r))
+	k <- xy[from, , drop=FALSE]
+	apply(xy, 1, function(p) min(sqrt((k[,1]-p[1])^2 + (k[,2]-p[2])^2)))
+}
+utm <- "+proj=utm +zone=1 +datum=WGS84"
+set.seed(1)
+for (rs in list(c(1,1), c(90,60), c(10,100))) {
+	r <- terra::rast(nrows=30, ncols=40, xmin=0, xmax=40*rs[1], ymin=0, ymax=30*rs[2], crs=utm)
+	r[sample(terra::ncell(r), 12)] <- 1
+	b <- brute(r)
+	expect_equal(terra::values(terra::distance(r))[,1], b)
+	expect_equal(terra::values(terra::distance(r, steps=4))[,1], b)
+	expect_equal(terra::values(terra::distance(r, unit="km"))[,1], b/1000)
+	md <- 5 * max(rs)
+	b[b > md] <- NA
+	expect_equal(terra::values(terra::distance(r, maxdist=md))[,1], b)
+	expect_equal(terra::values(terra::buffer(r, md))[,1], !is.na(b))
+	expect_equal(terra::values(terra::buffer(r, md, background=NA))[,1], ifelse(is.na(b), NA, 1))
+}
+
+# target and exclude
+r <- terra::rast(nrows=30, ncols=40, xmin=0, xmax=80, ymin=0, ymax=30, crs=utm, vals=1)
+r[sample(terra::ncell(r), 20)] <- 2
+r[sample(terra::ncell(r), 20)] <- 3
+v <- terra::values(r)[,1]
+expect_equal(terra::values(terra::distance(r, target=1))[,1], brute(r, v != 1))
+b <- brute(r, v == 2)
+b[v == 3] <- NA
+expect_equal(terra::values(terra::distance(r, target=1, exclude=3))[,1], b)
+
+# no cells to compute the distance to
+expect_true(all(is.na(terra::values(terra::distance(terra::setValues(r, NA))))))
+# all cells
+expect_true(all(terra::values(terra::distance(terra::setValues(r, 1))) == 0))

@@ -1591,6 +1591,276 @@ SpatRaster SpatRaster::distance_vector(SpatVector p, std::string unit, SpatOptio
 
 */
 
+// ----------------------------------------------------------------------------
+// Planar distance from each cell to the nearest target cell.
+//
+// This is an exact Euclidean distance transform, based on the algorithms by
+// Meijster et al. (2000, doi:10.1007/0-306-47025-X_36) and Felzenszwalb and
+// Huttenlocher (2012, doi:10.4086/toc.2012.v008a019). Unlike
+// GDALComputeProximity, it is also correct if the cells are not square.
+//
+// 1. For each cell, get the number of rows to the nearest target in the same
+//    column. For targets below the cell that requires going through the rows from
+//    the bottom to the top. If the raster is processed in chunks, the result of
+//    that is stored in a temporary file. Targets above the cell are found when
+//    going from the top to the bottom, together with step 2.
+// 2. For each row, find the nearest target with the lower envelope of the
+//    parabolas (x - x_j)^2 + dy_j^2, where x_j and dy_j are the location of
+//    column j, and the distance in that column.
+//
+// The number of computations is proportional to the number of cells; it does
+// not depend on the number of targets.
+
+// g is, for each cell in a row, the distance to the nearest target in the same
+// column (Inf if there is none). d gets the distance to the nearest target.
+static void row_envelope(const double *g, double *d, const size_t nc, const double dx, std::vector<size_t> &s, std::vector<double> &z) {
+
+	// s has the columns that form the lower envelope, and z where they start
+	size_t k = 0;
+	for (size_t j=0; j<nc; j++) {
+		if (std::isinf(g[j])) continue;
+		const double xj = j * dx;
+		double start = -std::numeric_limits<double>::infinity();
+		while (k > 0) {
+			const size_t i = s[k-1];
+			const double xi = i * dx;
+			// where the parabolas of columns i and j intersect
+			start = 0.5 * ((xi + xj) + (g[j] - g[i]) * (g[j] + g[i]) / (xj - xi));
+			if (start > z[k-1]) break;
+			// column i is never the nearest
+			k--;
+			start = -std::numeric_limits<double>::infinity();
+		}
+		s[k] = j;
+		z[k] = start;
+		k++;
+	}
+	if (k == 0) {
+		std::fill(d, d+nc, NAN);
+		return;
+	}
+	size_t i = 0;
+	for (size_t j=0; j<nc; j++) {
+		const double x = j * dx;
+		while (((i+1) < k) && (z[i+1] < x)) i++;
+		const size_t p = s[i];
+		// avoid rounding errors in the most common cases
+		if (p == j) {
+			d[j] = g[p];
+		} else {
+			const double h = (p > j ? p - j : j - p) * dx;
+			d[j] = g[p] == 0 ? h : sqrt(h * h + g[p] * g[p]);
+		}
+	}
+}
+
+
+// buffer=false:
+//   target=NA:  distance to the cells that are not NA (and not "exclude")
+//   otherwise:  distance from the cells with value "target" to the other cells
+//   cells with value "exclude" (or NA if keepNA) are not used and set to NA
+// buffer=true:
+//   cells within maxdist (map units) of a cell that is not NA get the value 1
+// Cells that are further away than maxdist (in "unit") become NA.
+SpatRaster SpatRaster::proximity(double target, double exclude, bool keepNA, std::string unit, bool buffer, double maxdist, bool remove_zero, SpatOptions &opt) {
+
+	SpatRaster out = geometry(1);
+	if (!hasValues()) {
+		out.setError("input raster has no values");
+		return out;
+	}
+	if (nlyr() > 1) {
+		SpatOptions topt(opt);
+		SpatRaster r = subset({0}, topt);
+		out = r.proximity(target, exclude, keepNA, unit, buffer, maxdist, remove_zero, opt);
+		out.addWarning("only the first layer is processed");
+		return out;
+	}
+
+	// distances are computed in CRS units.
+	double m = 1;
+	if (!buffer) {
+		if (!source[0].srs.m_dist(m, is_lonlat(), unit)) {
+			out.setError("invalid distance unit. Should be 'm' or 'km'");
+			return out;
+		}
+	}
+	// cells at a distance of exactly maxdist are included
+	const bool use_max = maxdist > 0;
+	const double dmax = maxdist * (1 + 1e-10);
+
+	const bool na_target = std::isnan(target);
+	const bool na_exclude = std::isnan(exclude);
+
+	// distance to this cell?
+	auto is_target = [&](const double &v) {
+		if (buffer) {
+			return !std::isnan(v) && (remove_zero || (v != 0));
+		} else if (na_target) {
+			return !(std::isnan(v) || (v == exclude));
+		} else if (std::isnan(v)) {
+			return !(na_exclude && keepNA);
+		} 
+		return !((v == target) || (v == exclude));
+	};
+	// no distance for this cell?
+	const bool use_mask = (!buffer) && ((!na_exclude) || ((!na_target) && keepNA));
+	auto is_masked = [&](const double &v) {
+		return std::isnan(v) ? (na_exclude && keepNA) : (v == exclude);
+	};
+
+	const size_t nc = ncol();
+	const double dx = xres();
+	const double dy = yres();
+	const double inf = std::numeric_limits<double>::infinity();
+
+	// input, output, distance to the nearest target below, and a copy of the input
+	opt.ncopies = std::max(opt.ncopies, (size_t)6);
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
+		out.setError(getError());
+		return out;
+	}
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
+		return out;
+	}
+
+	std::vector<double> v, g;
+	// number of rows to the nearest target below each cell. NA if there is none
+	SpatRaster below = geometry(1);
+	std::string tmpfile;
+	const bool use_file = out.bs.n > 1;
+	if (use_file) {
+		SpatOptions topt(opt);
+		tmpfile = tempFile(topt.get_tempdir(), topt.tmpfile, "_prox.tif");
+		topt.set_filenames({tmpfile});
+		topt.set_filetype("GTiff");
+		topt.set_datatype("INT4S");
+		topt.gdal_options = {"COMPRESS=NONE"};
+		topt.names.clear();
+		topt.progress = 0;
+		SpatWriteGuard bwg(below);
+		if (!bwg.start(topt, filenames())) {
+			out.setError(below.getError());
+			return out;
+		}
+		std::vector<double> next(nc, NAN);
+		for (size_t b = out.bs.n; b > 0; b--) {
+			const size_t nr = out.bs.nrows[b-1];
+			readValues(v, out.bs.row[b-1], nr, 0, nc);
+			if (hasError()) {
+				out.setError(getError());
+				return out;
+			}
+			for (size_t r = nr; r > 0; r--) {
+				double *vr = &v[(r-1) * nc];
+				for (size_t j=0; j<nc; j++) {
+					// NA + 1 is NA
+					next[j] = is_target(vr[j]) ? 0 : next[j] + 1;
+					vr[j] = next[j];
+				}
+			}
+			if (!below.writeValuesRect(v, out.bs.row[b-1], nr, 0, nc)) {
+				out.setError(below.getError());
+				return out;
+			}
+		}
+		bwg.stop();
+	}
+
+	SpatReadGuard brg(below);
+	if (use_file && (!brg.start())) {
+		out.setError(below.getError());
+		return out;
+	}
+
+	// number of rows to the nearest target above
+	std::vector<double> above(nc, inf);
+	std::vector<double> d;
+	for (size_t b = 0; b < out.bs.n; b++) {
+		const size_t nr = out.bs.nrows[b];
+		readValues(v, out.bs.row[b], nr, 0, nc);
+		if (hasError()) {
+			out.setError(getError());
+			return out;
+		}
+		if (use_file) {
+			below.readValues(g, out.bs.row[b], nr, 0, nc);
+			if (below.hasError()) {
+				out.setError(below.getError());
+				return out;
+			}
+		} else {
+			g.resize(v.size());
+			std::vector<double> next(nc, NAN);
+			for (size_t r = nr; r > 0; r--) {
+				const size_t off = (r-1) * nc;
+				for (size_t j=0; j<nc; j++) {
+					next[j] = is_target(v[off+j]) ? 0 : next[j] + 1;
+					g[off+j] = next[j];
+				}
+			}
+		}
+		// combine with the targets above, and go from rows to distance
+		for (size_t r = 0; r < nr; r++) {
+			double *gr = &g[r * nc];
+			for (size_t j=0; j<nc; j++) {
+				above[j] = gr[j] == 0 ? 0 : above[j] + 1;
+				gr[j] = (std::isnan(gr[j]) ? above[j] : std::min(above[j], gr[j])) * dy;
+			}
+		}
+
+		d.resize(v.size());
+		auto process_rows = [&](size_t start, size_t end) {
+			std::vector<size_t> s(nc);
+			std::vector<double> z(nc);
+			for (size_t r = start; r < end; r++) {
+				const size_t off = r * nc;
+				row_envelope(&g[off], &d[off], nc, dx, s, z);
+				for (size_t i = off; i < (off+nc); i++) {
+					if (use_mask && is_masked(v[i])) {
+						d[i] = NAN;
+						continue;
+					}
+					d[i] *= m;
+					if (use_max && (d[i] > dmax)) {
+						d[i] = NAN;
+					} else if (buffer && (!std::isnan(d[i]))) {
+						d[i] = 1;
+					}
+				}
+			}
+		};
+
+#if defined(USE_TBB)
+		if (opt.parallel) {
+			terra_parallel_for(opt, tbb::blocked_range<size_t>(0, nr),
+				[&](const tbb::blocked_range<size_t>& range) {
+					process_rows(range.begin(), range.end());
+				});
+		} else {
+			process_rows(0, nr);
+		}
+#else
+		process_rows(0, nr);
+#endif
+
+		if (!out.writeBlock(d, b)) {
+			return out;
+		}
+	}
+
+	rg.stop();
+	brg.stop();
+	if (use_file) {
+		remove(tmpfile.c_str());
+	}
+	wg.stop();
+	return out;
+}
+
+
 SpatRaster SpatRaster::distance(double target, double exclude, bool keepNA, std::string unit, bool remove_zero, const std::string method, bool values, double threshold, SpatOptions &opt) {
 
 	SpatRaster out = geometry(1);
