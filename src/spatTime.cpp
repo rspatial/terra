@@ -270,6 +270,16 @@ SpatTime_t time_from_day(int syear, int smonth, int sday, double ndays) {
 
 
 
+// the middle of the month that is nmonths after the origin month
+SpatTime_t time_from_month(int syear, int smonth, double nmonths) {
+	if (smonth < 1) smonth = 1; // the origin only has a year
+	long long m = (long long) std::floor(nmonths) + smonth - 1;
+	long long year = floordiv(m, 12);
+	return get_time(syear + year, m - 12 * year + 1, 15, 0, 0, 0);
+}
+
+
+
 SpatTime_t get_time_noleap(int syear, int smonth, int sday, int shour, int smin, int ssec, double n, std::string step) {
 
 	static const int md[13] =  {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
