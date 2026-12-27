@@ -13,6 +13,7 @@
 
 ## enhancements
 
+- the documentation of `rast` now describes the default `md=NULL` and that `md=FALSE` restores the layer order of the classic GDAL driver, for example for GRIB files [#2260](https://github.com/rspatial/terra/issues/2260) by Pascal Oettli
 - `svc()` now accepts a list of WKB raw vectors so mixed types can be kept in a collection
 - comparison operators now accept logical values, e.g. `x == TRUE`. As in base R, `TRUE` is compared as 1
 - `distance<SpatRaster>` and `distance<SpatRaster,SpatVector>` (points) are now much faster for lon/lat data.
