@@ -1031,7 +1031,7 @@ SpatVector SpatVector::hull(std::string htype, std::string by, double param, boo
 	if (by == "_") {
 		for (size_t i=0; i<size(); i++) {
 			SpatVector x = subset_rows(i);
-			x = x.hull(htype, "");
+			x = x.hull(htype, "", param, allowHoles, tight);
 			if (x.hasError()) {
 				return x;
 			}
@@ -1054,7 +1054,7 @@ SpatVector SpatVector::hull(std::string htype, std::string by, double param, boo
 		}
 		for (size_t i=0; i<tmp.size(); i++) {
 			SpatVector x = tmp.subset_rows(i);
-			x = x.hull(htype, "");
+			x = x.hull(htype, "", param, allowHoles, tight);
 			if (x.hasError()) {
 				return x;
 			}

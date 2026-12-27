@@ -15,6 +15,7 @@
 
 ## enhancements
 
+- `hull` now has default `param=NULL` and warns if `param` is not set for the "concave_*" methods. It still uses `param=1` in that case, but for "concave_ratio" that returns the convex hull [#2221](https://github.com/rspatial/terra/issues/2221) by Márcia Barbosa and Krzysztof Dyba
 - the documentation of `rast` now describes the default `md=NULL` and that `md=FALSE` restores the layer order of the classic GDAL driver for GRIB files [#2260](https://github.com/rspatial/terra/issues/2260) by Pascal Oettli
 - `svc()` now accepts a list of WKB raw vectors so mixed types can be kept in a collection
 - comparison operators now accept logical values, e.g. `x == TRUE`. As in base R, `TRUE` is compared as 1

@@ -327,11 +327,17 @@ setMethod("crop", signature(x="SpatVector", y="ANY"),
 
 
 setMethod("hull", signature(x="SpatVector"),
-	function(x, type="convex", by="", param=1, allowHoles=TRUE, tight=TRUE, percent=100) {
+	function(x, type="convex", by="", param=NULL, allowHoles=TRUE, tight=TRUE, percent=100) {
 		type <- match.arg(tolower(type), c("convex", "rectangle", "circle", "concave_ratio", "concave_length"))
 		percent <- percent[1]
 		if (!is.numeric(percent) || is.na(percent) || (percent <= 0) || (percent > 100)) {
 			error("hull", "percent must be a number > 0 and <= 100")
+		}
+		if (is.null(param)) {
+			if (type %in% c("concave_ratio", "concave_length")) {
+				warn("hull", paste0("'param' should be set for type='", type, "'. Using param=1"))
+			}
+			param <- 1
 		}
 		if (is.na(by)) by <- "_"
 		if ((percent < 100) && (by != "_") && (nrow(x) > 1)) {

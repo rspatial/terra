@@ -81,6 +81,17 @@ expect_true(relate(h60, h60b, "equals"))
 expect_error(hull(pts, percent=0))
 expect_error(hull(pts, percent=101))
 
+## concave hulls need "param", also when using "by"
+if (numeric_version(libVersion("geos")) >= "3.11") {
+	expect_warning(h1 <- hull(pts, "concave_ratio"))
+	expect_equal(expanse(h1), expanse(h100))
+	expect_silent(h03 <- hull(pts, "concave_ratio", param=0.3))
+	expect_true(expanse(h03) < expanse(h100))
+	pts$g <- 1
+	expect_equal(expanse(hull(pts, "concave_ratio", by="g", param=0.3)), expanse(h03))
+	expect_silent(hull(pts, "circle"))
+}
+
 ## planar expanse with a non-metre CRS converts native units to m2
 sq <- vect("POLYGON((6620000 1960000, 6620100 1960000, 6620100 1960100, 6620000 1960100, 6620000 1960000))", crs="EPSG:2226")
 m <- linearUnits(sq)
