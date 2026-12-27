@@ -3070,7 +3070,6 @@ std::vector<int64_t> ncdf_time(const std::vector<std::string> &metadata, std::ve
 			days = true;
 		} else if ((origin.find("months since")) != std::string::npos) {
 			yearmonths = true;
-			foundorigin = true;
 		} else if ((origin.find("months")) != std::string::npos) {
 			months = true;
 			foundorigin = true;
@@ -3205,11 +3204,8 @@ std::vector<int64_t> ncdf_time(const std::vector<std::string> &metadata, std::ve
 		} else if (yearmonths) {
 			step = "yearmonths";
 			int syear = getyear(origin);
-			for (size_t i=0; i<raw.size(); i++) {
-				long year = std::floor(raw[i] / 12.0);
-				int month = raw[i] - (12 * year) + 1;
-				out.push_back(get_time(syear+year, month, 15, 0, 0, 0));
-			}
+			int smonth = getymd(origin)[1];
+			for (size_t i=0; i<raw.size(); i++) out.push_back(time_from_month(syear, smonth, raw[i]));
 		} else if (months) {
 			step = "months";
 			// check for 0..11 range

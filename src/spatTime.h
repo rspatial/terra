@@ -81,6 +81,7 @@ SpatTime_t get_time_string(std::string s);
 SpatTime_t get_time_noleap(int syear, int smonth, int sday, int shour, int smin, int ssec, double n, std::string step);
 //SpatTime_t time_from_day_noleap(int syear, int smonth, int sday, double ndays);
 
+SpatTime_t time_from_month(int syear, int smonth, double nmonths);
 SpatTime_t time_from_day(int syear, int smonth, int sday, double ndays);
 SpatTime_t time_from_day_360(int syear, int smonth, int sday, double ndays);
 SpatTime_t time_from_hour(int syear, int smonth, int sday, int shour, double nhours);

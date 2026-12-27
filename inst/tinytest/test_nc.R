@@ -141,3 +141,27 @@ if (requireNamespace("ncdf4", quietly=TRUE)) {
 
 	file.remove(fcat, fcc, fn, fm)
 }
+
+
+## --- "months since" an origin other than 1970-01-01 --------------------------
+if (requireNamespace("ncdf4", quietly=TRUE)) {
+	r <- rast(nrows=2, ncols=2, nlyr=3, vals=1:12)
+	# July 1997, August 1997, January 1998
+	time(r, tstep="yearmonths") <- as.Date(c("1997-07-15", "1997-08-15", "1998-01-15"))
+	fym <- tempfile(fileext=".nc")
+
+	month_offset <- c("1970-01-01"=330, "1960-01-01"=450, "1901-1-1 00:00:00"=1158, "1997-10-01"=-3)
+	for (origin in names(month_offset)) {
+		writeCDF(r, fym, overwrite=TRUE, varname="v")
+		nc <- ncdf4::nc_open(fym, write=TRUE)
+		ncdf4::ncvar_put(nc, "time", month_offset[[origin]] + c(0, 1, 6) + 0.5)
+		ncdf4::ncatt_put(nc, "time", "units", paste("months since", origin))
+		ncdf4::nc_close(nc)
+		for (md in c(FALSE, TRUE)) {
+			x <- rast(fym, md=md)
+			expect_equal(timeInfo(x)$step, "yearmonths")
+			expect_equal(time(x), time(r), info=paste(origin, md))
+		}
+	}
+	file.remove(fym)
+}
