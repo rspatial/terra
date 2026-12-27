@@ -16,6 +16,15 @@
 // along with spat. If not, see <http://www.gnu.org/licenses/>.
 
 
+#ifndef GEOSPHERE_GUARD
+#define GEOSPHERE_GUARD
+
+#include <vector>
+#include <cmath>
+#include <cstdint>
+
+struct geod_geodesic;
+
 //double distance_cos(const double &lon1, const double &lat1, const double &lon2, const double &lat2, const double &r = 6378137);
 
 inline void deg2rad(std::vector<double> &x) {
@@ -95,3 +104,28 @@ bool pip_geo_in_ring_prepared(double plon_deg, double plat_deg,
                               double cos_plon_rad, double sin_plon_rad,
                               double plat_rad,
                               const PipGeoRing &ring);
+
+// The edges of all rings (parts and holes) of a polygon, sorted by longitude, such that only
+// the edges near the meridian of a point need to be considered. The result is the same as
+// with pip_geo_in_ring_prepared for each ring.
+class PipGeoIndex {
+public:
+	void add_ring(const PipGeoRing &ring);
+	// to be called after adding all rings
+	void build();
+	bool empty() const { return nrings == 0; }
+	bool inside(double lon, double lat) const;
+private:
+	struct Edge {
+		double lon1, lon2, Nx, Ny, Nz;
+	};
+	size_t nrings = 0;
+	bool flip = false;
+	size_t nbins = 1;
+	std::vector<Edge> edges;
+	// the edges for bin i are bin_edge[bin_start[i]] to bin_edge[bin_start[i+1]-1]
+	std::vector<size_t> bin_start;
+	std::vector<uint32_t> bin_edge;
+};
+
+#endif

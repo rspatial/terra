@@ -23,6 +23,7 @@
 //#include <math.h>
 #include <cmath>
 #include "geodesic.h"
+#include "lonlatTree.h"
 #include "geosphere.h"
 #include "recycle.h"
 #include <functional>
@@ -222,87 +223,6 @@ std::vector<double> direction_lonlat(std::vector<double> lon1, std::vector<doubl
 }
 
 
-void directionToNearest_lonlat(std::vector<double> &azi, std::vector<double> &lon1, std::vector<double> &lat1, std::vector<double> &lon2, std::vector<double> &lat2, bool& degrees, bool& from, const std::string &method) {
-
-	if (method == "geo") {
-		double a = 6378137.0;
-		double f = 1/298.257223563;
-
-		double azi1, azi2, s12, dist;
-		size_t n = lon1.size();
-		size_t m = lon2.size();
-
-		azi.resize(n, NAN);
-
-		struct geod_geodesic g;
-		geod_init(&g, a, f);
-
-		for (size_t i=0; i < n; i++) {
-			if (std::isnan(lat1[i])) {
-				azi[i] = NAN;
-				continue;
-			}
-			geod_inverse(&g, lat1[i], lon1[i], lat2[0], lon2[0], &dist, &azi1, &azi2);
-			size_t minj=0;
-			azi[i] = azi1;
-			for (size_t j=1; j<m; j++) {
-				geod_inverse(&g, lat1[i], lon1[i], lat2[j], lon2[j], &s12, &azi1, &azi2);
-				if (s12 < dist) {
-					minj = j;
-					dist = s12;
-					azi[i] = azi1;
-				}
-			}
-			if (from) {
-				geod_inverse(&g, lat2[minj], lon2[minj], lat1[i], lon1[i], &s12, &azi1, &azi2);
-				azi[i] = azi1;
-			}
-			if (!degrees) {
-				azi[i] = toRad(azi[i]);
-			}
-		}
-	} else {
-
-
-//		double azi1, azi2, s12, dist;
-		size_t n = lon1.size();
-		size_t m = lon2.size();
-		deg2rad(lat1);
-		deg2rad(lon1);
-		deg2rad(lat2);
-		deg2rad(lon2);
-
-		azi.resize(n, NAN);
-
-		for (size_t i=0; i < n; i++) {
-			if (std::isnan(lat1[i])) {
-				azi[i] = NAN;
-				continue;
-			}
-			azi[i] = direction_cos(lon1[i], lat1[i], lon2[0], lat2[0]);
-			double dist = distance_cos(lon1[i], lat1[i], lon2[0], lat2[0]);
-			size_t minj=0;
-			for (size_t j=1; j<m; j++) {
-				double d = distance_cos(lon1[i], lat1[i], lon2[j], lat2[j]);
-				if (d < dist) {
-					minj = j;
-					dist = d;
-					azi[i] = direction_cos(lon1[i], lat1[i], lon2[j], lat2[j]);
-				}
-			}
-			if (from) {
-				azi[i] = direction_cos(lon2[minj], lat2[minj], lon1[i], lat1[i]);
-			}
-			if (degrees) {
-				azi[i] = toDeg(azi[i]);
-			}
-		}
-	}	
-}		
-
-
-
-
 double direction_plane(double x1, double y1, double x2, double y2, bool degrees) {
 	double a;
 	double pi2 = M_PI * 2;
@@ -323,36 +243,6 @@ std::vector<double> direction_plane(std::vector<double> x1, std::vector<double> 
 	}
   	return r;
 }
-
-
-
-void directionToNearest_plane(std::vector<double> &r, const std::vector<double> &x1, const std::vector<double> &y1, const std::vector<double> &x2, const std::vector<double> &y2, bool& degrees, bool &from) {
-	size_t n = x1.size();
-	size_t m = x2.size();
-	r.resize(n, NAN);
-	double d, mind;
-	size_t minj;
-	for (size_t i = 0; i < n; i++) {
-		r[i] = NAN;
-		if (std::isnan(x1[i])) continue; // x2 must not be NAN
-		mind = distance_plane(x1[i], y1[i], x2[0], y2[0]);
-		minj = 0;
-		for (size_t j = 1; j < m; j++) {
-			d = distance_plane(x1[i], y1[i], x2[j], y2[j]);
-			if (d < mind) {
-				mind = d;
-				minj = j;
-			}
-		}
-		if (from) {
-			r[i] = direction_plane(x2[minj], y2[minj], x1[i], y1[i], degrees);
-		} else {
-			r[i] = direction_plane(x1[i], y1[i], x2[minj], y2[minj], degrees);
-		}
-	}
-}
-
-
 
 
 
@@ -535,180 +425,33 @@ void distanceToNearest_plane(std::vector<double> &d, const std::vector<double> &
 
 
 
+// for each x the nearest y. id=-1 if there is none
+static void nearest_from_tree(const LonLatTree &tree, bool self, std::vector<long> &id, std::vector<double> &d, std::vector<double> &nlon, std::vector<double> &nlat, const std::vector<double> &lon1, const std::vector<double> &lat1, const std::vector<double> &lon2, const std::vector<double> &lat2) {
+
+	const size_t n = lon1.size();
+	id.assign(n, -1);
+	d.assign(n, NAN);
+	nlon.assign(n, NAN);
+	nlat.assign(n, NAN);
+	std::vector<std::pair<double, size_t>> p;
+	const double inf = std::numeric_limits<double>::infinity();
+	for (size_t i=0; i<n; i++) {
+		tree.knearest(lon1[i], lat1[i], 1, inf, [&](size_t j) { return self && (i == j); }, p);
+		if (p.empty()) continue;
+		d[i] = p[0].first;
+		id[i] = p[0].second;
+		nlon[i] = lon2[id[i]];
+		nlat[i] = lat2[id[i]];
+	}
+}
+
 void nearest_lonlat(std::vector<long> &id, std::vector<double> &d, std::vector<double> &nlon, std::vector<double> &nlat, const std::vector<double> &lon1, const std::vector<double> &lat1, const std::vector<double> &lon2, const std::vector<double> &lat2, const std::string method) {
-
-	size_t n = lon1.size();
-	size_t m = lon2.size();
-
-	nlon.resize(n);
-	nlat.resize(n);
-	id.resize(n);
-	d.resize(n);
-
-	if (method == "geo") {
-
-		double a = 6378137.0;
-		double f = 1/298.257223563;
-		double azi1, azi2, s12;
-		struct geod_geodesic g;
-		geod_init(&g, a, f);
-
-		for (size_t i=0; i < n; i++) {
-			if (std::isnan(lat1[i])) {
-				nlon[i] = NAN;
-				nlat[i] = NAN;
-				id[i] = -1;
-				d[i] = NAN;
-				continue;
-			}
-			geod_inverse(&g, lat1[i], lon1[i], lat2[0], lon2[0], &d[i], &azi1, &azi2);
-			nlon[i] = lon2[0];
-			nlat[i] = lat2[0];
-			id[i] = 0;
-			for (size_t j=1; j<m; j++) {
-				geod_inverse(&g, lat1[i], lon1[i], lat2[j], lon2[j], &s12, &azi1, &azi2);
-				if (s12 < d[i]) {
-					d[i] = s12;
-					id[i] = j;
-					nlon[i] = lon2[j];
-					nlat[i] = lat2[j];
-				}
-			}
-		}
-	} else {
-
-		std::function<double(double, double, double, double)> dfun;
-		if (method == "haversine") {
-			dfun = distHaversine;
-		} else {
-			dfun = distCosine;			
-		}	
-
-		for (size_t i=0; i < n; i++) {
-			if (std::isnan(lat1[i])) {
-				nlon[i] = NAN;
-				nlat[i] = NAN;
-				id[i] = -1;
-				d[i] = NAN;
-				continue;
-			}
-			d[i] = dfun(lon1[i], lat1[i], lon2[0], lat2[0]);
-			nlon[i] = lon2[0];
-			nlat[i] = lat2[0];
-			id[i] = 0;
-			for (size_t j=1; j<m; j++) {
-				double s12 = dfun(lon1[i], lat1[i], lon2[j], lat2[j]);
-				if (s12 < d[i]) {
-					d[i] = s12;
-					id[i] = j;
-					nlon[i] = lon2[j];
-					nlat[i] = lat2[j];
-				}
-			}
-		}	
-	} 
+	const LonLatTree tree(lon2, lat2, method);
+	nearest_from_tree(tree, false, id, d, nlon, nlat, lon1, lat1, lon2, lat2);
 }
 
 void nearest_lonlat_self(std::vector<long> &id, std::vector<double> &d, std::vector<double> &nlon, std::vector<double> &nlat, const std::vector<double> &lon, const std::vector<double> &lat, const std::string method) {
-
-	size_t n = lon.size();
-	if (n <= 1) {
-		nlon = lon;
-		nlat = lat;
-		if (nlon.size() == 1) {
-			id.resize(1);
-			id[0] = 0;
-		}
-		return;
-	}
-
-	nlon.resize(n);
-	nlat.resize(n);
-	id.resize(n);
-	d.resize(n);
-
-	if (method == "geo") {
-
-		double a = 6378137.0;
-		double f = 1/298.257223563;
-		double azi1, azi2, s12;
-		struct geod_geodesic g;
-		geod_init(&g, a, f);
-		for (size_t i=0; i < n; i++) {
-			if (std::isnan(lat[i])) {
-				id[i] = -1;
-				d[i] = NAN;
-				nlon[i] = NAN;
-				nlat[i] = NAN;
-				continue;
-			}
-			if (i>0) {
-				geod_inverse(&g, lat[i], lon[i], lat[0], lon[0], &d[i], &azi1, &azi2);
-				nlon[i] = lon[0];
-				nlat[i] = lat[0];
-				id[i] = 0;
-			} else {
-				geod_inverse(&g, lat[1], lon[1], lat[0], lon[0], &d[i], &azi1, &azi2);
-				nlon[i] = lon[1];
-				nlat[i] = lat[1];
-				id[i] = 1;
-			}
-
-			for (size_t j=1; j < n; j++) {
-				if (j == i) continue;
-				geod_inverse(&g, lat[i], lon[i], lat[j], lon[j], &s12, &azi1, &azi2);
-				if (s12 < d[i]) {
-					d[i] = s12;
-					id[i] = j;
-					nlon[i] = lon[j];
-					nlat[i] = lat[j];
-				}
-			}
-		}
-
-	} else {
-
-		std::function<double(double, double, double, double)> dfun;
-		if (method == "haversine") {
-			dfun = distHaversine;
-		} else if (method == "cosine") {
-			dfun = distCosine;			
-		} else {
-			dfun = distLonlat;
-		}
-
-		for (size_t i=0; i < n; i++) {
-			if (std::isnan(lat[i])) {
-				id[i] = -1;
-				d[i] = NAN;
-				nlon[i] = NAN;
-				nlat[i] = NAN;
-				continue;
-			}
-			if (i>0) {
-				d[i] = dfun(lon[i], lat[i], lon[0], lat[0]);
-				nlon[i] = lon[0];
-				nlat[i] = lat[0];
-				id[i] = 0;
-			} else {
-				d[i] = dfun(lon[1], lat[1], lon[0], lat[0]);
-				nlon[i] = lon[1];
-				nlat[i] = lat[1];
-				id[i] = 1;
-			}
-
-			for (size_t j=1; j < n; j++) {
-				if (j == i) continue;
-				double s12 = dfun(lon[i], lat[i], lon[j], lat[j]);
-
-				if (s12 < d[i]) {
-					d[i] = s12;
-					id[i] = j;
-					nlon[i] = lon[j];
-					nlat[i] = lat[j];
-				}
-			}
-		}
-	} 
+	const LonLatTree tree(lon, lat, method);
+	nearest_from_tree(tree, true, id, d, nlon, nlat, lon, lat, lon, lat);
 }
 

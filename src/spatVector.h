@@ -218,6 +218,7 @@ class SpatVector {
 		std::vector<double> distance(SpatVector x, bool pairwise, std::string unit, const std::string method, bool by_node, SpatOptions &opt);
 		std::vector<std::vector<double>> furthest_distance(SpatVector x, bool pairwise, std::string unit, SpatOptions &opt);
 		SpatVector snap_to(SpatVector x, bool paired, SpatOptions &opt);
+		std::vector<std::vector<double>> nearby(SpatVector v, bool within, double d, size_t k, bool symmetrical, const std::string method);
 		SpatVector thin_geoms(double d, std::string unit, SpatOptions &opt);
 		std::vector<double> pointdistance(const std::vector<double>& px, const std::vector<double>& py, const std::vector<double>& sx, const std::vector<double>& sy, bool pairwise, double m, bool lonlat, std::string method);
 

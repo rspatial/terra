@@ -23,6 +23,8 @@
 #include <cmath>
 #include <cstdint>
 #include <utility>
+#include <memory>
+#include "lonlatTree.h"
 #include "geos_spat.h"
 #include "distance.h"
 #include "recycle.h"
@@ -3108,24 +3110,28 @@ static SpatVector nearest_geoms(SpatVector &x, SpatVector *v, bool parallel, boo
 		if (points) {
 			std::vector<std::vector<double>> py = to;
 			to = std::vector<std::vector<double>>(2, std::vector<double>(nx, NAN));
-			for (size_t i=0; i<nx; i++) {
-				if (std::isnan(from[0][i])) continue;
-				size_t start = parallel ? i : 0;
-				size_t end = parallel ? i+1 : ny;
-				for (size_t j=start; j<end; j++) {
-					if (within && (i == j)) continue;
-					double dx = py[0][j] - from[0][i];
-					double dy = py[1][j] - from[1][i];
-					double d = dx * dx + dy * dy;
-					if ((!std::isnan(d)) && ((id[i] < 0) || (d < dist[i]))) {
-						dist[i] = d;
-						id[i] = j;
-					}
-				}
-				if (id[i] >= 0) {
-					dist[i] = std::sqrt(dist[i]);
+			if (!parallel) {
+				const LonLatTree tree(py[0], py[1], "planar");
+				std::vector<std::pair<double, size_t>> p;
+				for (size_t i=0; i<nx; i++) {
+					tree.knearest(from[0][i], from[1][i], 1, std::numeric_limits<double>::infinity(), [&](size_t j) { return within && (i == j); }, p);
+					if (p.empty()) continue;
+					dist[i] = p[0].first;
+					id[i] = p[0].second;
 					to[0][i] = py[0][id[i]];
 					to[1][i] = py[1][id[i]];
+				}
+			}
+			for (size_t i=0; parallel && (i<nx); i++) {
+				if (std::isnan(from[0][i])) continue;
+				double dx = py[0][i] - from[0][i];
+				double dy = py[1][i] - from[1][i];
+				double d = sqrt(dx * dx + dy * dy);
+				if (!std::isnan(d)) {
+					dist[i] = d;
+					id[i] = i;
+					to[0][i] = py[0][i];
+					to[1][i] = py[1][i];
 				}
 			}
 		} else {
@@ -3141,6 +3147,25 @@ static SpatVector nearest_geoms(SpatVector &x, SpatVector *v, bool parallel, boo
 		gy = geos_geoms(y, hGEOSCtxt);
 	}
 	std::vector<double> xy;
+
+	// search tree for the lon/lat nodes of y, and the geometry they belong to
+	std::unique_ptr<LonLatTree> ytree;
+	std::vector<double> ylon, ylat;
+	std::vector<size_t> yid;
+	auto get_ytree = [&](size_t start, size_t end) {
+		ylon.clear();
+		ylat.clear();
+		yid.clear();
+		for (size_t i=start; i<end; i++) {
+			ylon.insert(ylon.end(), ynodes[i][0].begin(), ynodes[i][0].end());
+			ylat.insert(ylat.end(), ynodes[i][1].begin(), ynodes[i][1].end());
+			yid.resize(ylon.size(), i);
+		}
+		ytree.reset(new LonLatTree(ylon, ylat, method));
+	};
+	if (lonlat && (!parallel)) {
+		get_ytree(0, ny);
+	}
 
 	for (size_t i=0; (!points) && (i<nx); i++) {
 		if (GEOSisEmpty_r(hGEOSCtxt, gx[i].get())) continue;
@@ -3159,8 +3184,11 @@ static SpatVector nearest_geoms(SpatVector &x, SpatVector *v, bool parallel, boo
 				}
 			}
 		} else {
+			const SpatExtent &ex = x.geoms[i].extent;
 			for (size_t j=start; j<end; j++) {
 				if (within && (i == j)) continue;
+				const SpatExtent &ey = y->geoms[j].extent;
+				if ((ex.xmin > ey.xmax) || (ex.xmax < ey.xmin) || (ex.ymin > ey.ymax) || (ex.ymax < ey.ymin)) continue;
 				if (GEOSIntersects_r(hGEOSCtxt, gx[i].get(), gy[j].get()) == 1) {
 					dist[i] = 0;
 					id[i] = j;
@@ -3168,27 +3196,21 @@ static SpatVector nearest_geoms(SpatVector &x, SpatVector *v, bool parallel, boo
 				}
 			}
 			if (id[i] < 0) {
-				std::vector<double> ylon, ylat;
-				std::vector<size_t> yid;
-				for (size_t j=start; j<end; j++) {
-					if (within && (i == j)) continue;
-					ylon.insert(ylon.end(), ynodes[j][0].begin(), ynodes[j][0].end());
-					ylat.insert(ylat.end(), ynodes[j][1].begin(), ynodes[j][1].end());
-					yid.resize(ylon.size(), j);
+				if (parallel) {
+					get_ytree(i, i+1);
 				}
-				if (ylon.empty()) continue;
-				std::vector<double> d, nlon, nlat;
-				std::vector<long> nid;
-				nearest_lonlat(nid, d, nlon, nlat, xnodes[i][0], xnodes[i][1], ylon, ylat, method);
-				for (size_t j=0; j<d.size(); j++) {
-					if ((nid[j] >= 0) && (!std::isnan(d[j])) && ((id[i] < 0) || (d[j] < dist[i]))) {
-						dist[i] = d[j];
-						id[i] = yid[nid[j]];
-						from[0][i] = xnodes[i][0][j];
-						from[1][i] = xnodes[i][1][j];
-						to[0][i] = nlon[j];
-						to[1][i] = nlat[j];
-					}
+				double dmin = std::numeric_limits<double>::infinity();
+				std::vector<std::pair<double, size_t>> p;
+				for (size_t j=0; j<xnodes[i][0].size(); j++) {
+					ytree->knearest(xnodes[i][0][j], xnodes[i][1][j], 1, dmin, [&](size_t k) { return within && (yid[k] == i); }, p);
+					if (p.empty() || (!(p[0].first < dmin))) continue;
+					dmin = p[0].first;
+					dist[i] = dmin;
+					id[i] = yid[p[0].second];
+					from[0][i] = xnodes[i][0][j];
+					from[1][i] = xnodes[i][1][j];
+					to[0][i] = ylon[p[0].second];
+					to[1][i] = ylat[p[0].second];
 				}
 				continue;
 			}

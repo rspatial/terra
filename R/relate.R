@@ -296,37 +296,48 @@ setMethod("nearby", signature(x="SpatVector"),
 				y <- centroids(y)
 			}
 		}
-		if (distance > 0) {
+		ny <- if (hasy) nrow(y) else nrow(x) - 1
+		if (distance <= 0) {
+			k <- max(1, min(k, ny))
+		}
+
+		if ((geomtype(x) == "points") && ((!hasy) || (geomtype(y) == "points"))) {
+			if (!hasy) y <- x
+			d <- x@pntr$nearby(y@pntr, !hasy, max(0, distance), k, symmetrical, method)
+			messages(x, "nearby")
+			if (distance > 0) {
+				d <- cbind(from=d[[1]]+1, to=d[[2]]+1)
+				if (hasy) {
+					d <- d[order(d[,2], d[,1]), , drop=FALSE]
+					colnames(d) <- c("from_id", "to_id")
+				}
+				return(d)
+			}
+			d <- matrix(d[[1]]+1, ncol=k, byrow=TRUE)
+
+		} else if (distance > 0) {
 			if (hasy) {
 				d <- distance(x, y, method=method)
 				d <- cbind(from_id=rep(1:nrow(d), ncol(d)), to_id=rep(1:ncol(d), each=nrow(d)), distance=as.vector(d))
 			} else {
 				d <- distance(x, pairs=TRUE, symmetrical=symmetrical, method=method)
 			}
-			d[d[,3] <= distance, 1:2, drop=FALSE]
+			return(d[d[,3] <= distance, 1:2, drop=FALSE])
+
 		} else {
 			if (hasy) {
-				k <- max(1, min(round(k), (nrow(y)-1)))
+				d <- distance(x, y, method=method)
 			} else {
-				k <- max(1, min(round(k), (nrow(x)-1)))
+				d <- as.matrix(distance(x, pairs=FALSE, method=method))
+				diag(d) <- NA
 			}
-#			if (k > 1) {
-				if (hasy) {
-					d <- distance(x, y)
-				} else {
-					d <- as.matrix(distance(x, pairs=FALSE, method=method))
-					diag(d) <- NA
-				}
-				d <- t(apply(d, 1, function(i) order(i)[1:k]))
-				if (k==1) d <- t(d)
-				d <- cbind(1:length(x), d)
-#			} else {
-#				d <- nearest(x)
-#				d <- values(d)[, c("from_id", "to_id")]
-#			}
-			colnames(d) <- c("id", paste0("k", 1:k))
-			d
+			d <- matrix(apply(d, 1, function(i) order(i)[1:k]), ncol=k, byrow=TRUE)
 		}
+		d <- cbind(1:nrow(x), d)
+		storage.mode(d) <- "integer"
+		colnames(d) <- c("id", paste0("k", 1:k))
+		if (!hasy) rownames(d) <- 1:nrow(x)
+		d
 	}
 )
 

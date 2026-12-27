@@ -825,15 +825,15 @@ class SpatRaster {
 //		SpatRaster distance_spatvector(SpatVector p, std::string unit, const std::string& method, SpatOptions &opt);
 //		SpatRaster distance_rasterize(SpatVector p, double target, double exclude, std::string unit, const std::string& method, SpatOptions &opt);
 		SpatRaster distance_vector(SpatVector p, bool rasterize, std::string unit, const std::string& method, SpatOptions &opt);
-		SpatRaster distance_vector_lonlat_fast(SpatVector p, std::string unit, const std::string& method, SpatOptions &opt);
+		SpatRaster distance_vector_lonlat(SpatVector p, std::string unit, const std::string& method, SpatOptions &opt);
 
 		SpatRaster direction_rasterize(SpatVector p, bool from, bool degrees, double target, double exclude, const std::string& method, SpatOptions &opt);
 
 
 		SpatRaster distance_crds(std::vector<double>& x, std::vector<double>& y, const std::string& method, bool skip, bool setNA, std::string unit,double threshold, SpatOptions &opt);
 		SpatRaster distance_crds_vals(std::vector<double>& x, std::vector<double>& y, std::vector<double>& v, const std::string& method, bool skip, bool setNA, std::string unit, double threshold, SpatOptions &opt);
+		SpatRaster buffer_lonlat(double d, double background, bool include, SpatOptions &opt);
 		SpatRaster distance_crds_lonlat(std::vector<double>& px, std::vector<double>& py, std::vector<double>& pv, bool values, const std::string& method, bool skip, bool setNA, std::string unit, double max_dist, SpatOptions &opt);
-		SpatRaster distance_vector_lonlat_fast_geo(SpatVector p, std::string unit, SpatOptions &opt);
 
 		SpatRaster dn_crds(std::vector<double>& x, std::vector<double>& y, const std::string& method, bool skip, bool setNA, std::string unit, SpatOptions &opt);
 

@@ -15,6 +15,8 @@
 // You should have received a copy of the GNU General Public License
 // along with spat. If not, see <http://www.gnu.org/licenses/>.
 
+#include <functional>
+#include <algorithm>
 #include "spatVector.h"
 #include "geodesic.h"
 #include "recycle.h"
@@ -667,3 +669,85 @@ bool pip_geo_in_ring_prepared(double plon_deg, double plat_deg,
 	return odd ^ ring.flip_north;
 }
 
+
+void PipGeoIndex::add_ring(const PipGeoRing &ring) {
+	if (ring.Nx.empty()) return;
+	nrings++;
+	if (ring.flip_north) flip = !flip;
+	for (size_t i=0; i<ring.Nx.size(); i++) {
+		// same as in pip_geo_in_ring_prepared; the edge is on a meridian
+		if (std::fabs(ring.Nz[i]) < 1e-15) continue;
+		edges.push_back({ring.lon[i], ring.lon[i+1], ring.Nx[i], ring.Ny[i], ring.Nz[i]});
+	}
+}
+
+
+static double lon_0_360(double x) {
+	x = fmod(x, 360.0);
+	return x < 0 ? x + 360.0 : x;
+}
+
+void PipGeoIndex::build() {
+	nbins = std::max((size_t)1, std::min((size_t)100000, edges.size() / 2));
+	bin_start.assign(nbins + 1, 0);
+	const double f = nbins / 360.0;
+
+	// call fun(bin) for the bins with an edge
+	auto edge_bins = [&](const Edge &e, std::function<void(size_t)> fun) {
+		double d = lon_0_360(e.lon2 - e.lon1);
+		double start = e.lon1;
+		if (d > 180) {
+			start = e.lon2;
+			d = 360 - d;
+		}
+		// a bit more to allow for rounding errors
+		start = lon_0_360(start - 1e-9);
+		size_t b = std::min(nbins-1, (size_t)(start * f));
+		size_t n = (size_t)((start + d + 2e-9) * f) - (size_t)(start * f) + 1;
+		// opposite nodes could go either way
+		if (d > 179.999999) n = nbins;
+		n = std::min(n, nbins);
+		for (size_t i=0; i<n; i++) {
+			fun(b);
+			b++;
+			if (b == nbins) b = 0;
+		}
+	};
+
+	for (const Edge &e : edges) {
+		edge_bins(e, [&](size_t b) { bin_start[b+1]++; });
+	}
+	for (size_t i=0; i<nbins; i++) bin_start[i+1] += bin_start[i];
+	bin_edge.resize(bin_start[nbins]);
+	std::vector<size_t> pos(bin_start.begin(), bin_start.end()-1);
+	for (size_t i=0; i<edges.size(); i++) {
+		edge_bins(edges[i], [&](size_t b) { bin_edge[pos[b]++] = (uint32_t) i; });
+	}
+}
+
+
+bool PipGeoIndex::inside(double lon, double lat) const {
+	if (edges.empty() || std::isnan(lon) || std::isnan(lat)) return false;
+	static const double D2R = M_PI / 180.0;
+	const double cos_lon = cos(lon * D2R);
+	const double sin_lon = sin(lon * D2R);
+	const double rlat = lat * D2R;
+	const size_t b = std::min(nbins-1, (size_t)(lon_0_360(lon) * nbins / 360.0));
+	bool odd = false;
+	for (size_t j=bin_start[b]; j<bin_start[b+1]; j++) {
+		const Edge &e = edges[bin_edge[j]];
+		// does the shorter arc cross the meridian of the point?
+		double d1 = e.lon1 - lon;
+		while (d1 >  180.0) d1 -= 360.0;
+		while (d1 <= -180.0) d1 += 360.0;
+		double d2 = e.lon2 - lon;
+		while (d2 >  180.0) d2 -= 360.0;
+		while (d2 <= -180.0) d2 += 360.0;
+		double delta = d2 - d1;
+		while (delta >  180.0) delta -= 360.0;
+		while (delta <= -180.0) delta += 360.0;
+		if ((d1 < 0.0) == ((d1 + delta) < 0.0)) continue;
+		if (atan(-(e.Nx * cos_lon + e.Ny * sin_lon) / e.Nz) > rlat) odd = !odd;
+	}
+	return odd != flip;
+}

@@ -51,15 +51,6 @@ inline void shortDistPoints(std::vector<double> &d, const std::vector<double> &x
 }
 */
 
-inline void shortDirectPoints(std::vector<double> &d, std::vector<double> &x, std::vector<double> &y, std::vector<double> &px, std::vector<double> &py, const bool& lonlat, bool &from, bool &degrees, const std::string &method) {
-	if (lonlat) {
-		directionToNearest_lonlat(d, x, y, px, py, degrees, from, method);
-	} else {
-		directionToNearest_plane(d, x, y, px, py, degrees, from);
-	}
-}
-
-
 /*
 bool get_m(double &m, SpatSRS srs, bool lonlat, std::string unit) {
 	m = 1;
@@ -365,6 +356,21 @@ SpatRaster SpatRaster::distance_crds(std::vector<double>& x, std::vector<double>
 }
 
 
+// call fun(first, last+1) for the rows of a block; in parallel if possible
+static void process_block_rows(size_t nr, std::function<void(size_t, size_t)> fun, SpatOptions &opt) {
+#if defined(USE_TBB)
+	if (opt.parallel) {
+		terra_parallel_for(opt, tbb::blocked_range<size_t>(0, nr),
+			[&](const tbb::blocked_range<size_t>& range) {
+				fun(range.begin(), range.end());
+			});
+		return;
+	}
+#endif
+	fun(0, nr);
+}
+
+
 // ----------------------------------------------------------------------------
 // Distance to, or (values=true) the value "pv" of, the nearest of the points
 // (px, py), for a raster with a lon/lat CRS. It gives the same results as
@@ -461,7 +467,7 @@ SpatRaster SpatRaster::distance_crds_lonlat(std::vector<double>& px, std::vector
 		}
 		std::vector<double> d(nr * nc);
 
-		auto process_rows = [&](size_t start, size_t end) {
+		process_block_rows(nr, [&](size_t start, size_t end) {
 			// the nearest points for the cells to the left and above are good guesses
 			std::vector<size_t> above(nc, LonLatTree::npos);
 			for (size_t r = start; r < end; r++) {
@@ -488,20 +494,7 @@ SpatRaster SpatRaster::distance_crds_lonlat(std::vector<double>& px, std::vector
 					}
 				}
 			}
-		};
-
-#if defined(USE_TBB)
-		if (opt.parallel) {
-			terra_parallel_for(opt, tbb::blocked_range<size_t>(0, nr),
-				[&](const tbb::blocked_range<size_t>& range) {
-					process_rows(range.begin(), range.end());
-				});
-		} else {
-			process_rows(0, nr);
-		}
-#else
-		process_rows(0, nr);
-#endif
+		}, opt);
 
 		if (!out.writeBlock(d, b)) {
 			return out;
@@ -514,278 +507,75 @@ SpatRaster SpatRaster::distance_crds_lonlat(std::vector<double>& px, std::vector
 }
 
 
+// The cells with values, except those that are surrounded by other cells with values, are the
+// candidates to be the nearest cell. edges() does not consider that, with lon/lat data, the
+// nearest cell can be on the other side of the date line. In that case it must be in the
+// first or last column. This function adds these cells to "p"
+static void add_side_cells(SpatRaster &x, std::vector<std::vector<double>> &p) {
+	if ((p.size() < 2) || p[0].empty()) return;
+	SpatExtent e = x.getExtent();
+	if ((e.xmax - e.xmin) <= 180) return;
+	const size_t nr = x.nrow();
+	const size_t nc = x.ncol();
+	SpatReadGuard rg;
+	if (!rg.start(x)) return;
+	for (size_t i=0; i<2; i++) {
+		const size_t col = i == 0 ? 0 : nc - 1;
+		std::vector<double> v;
+		x.readValues(v, 0, nr, col, 1);
+		const double lon = x.xFromCol((int64_t)col);
+		for (size_t j=0; j<v.size(); j++) {
+			if (!std::isnan(v[j])) {
+				p[0].push_back(lon);
+				p[1].push_back(x.yFromRow((int64_t)j));
+			}
+		}
+		if (nc == 1) break;
+	}
+	rg.stop();
+}
+
+
 // ----------------------------------------------------------------------------
-// Fast path for distance(SpatRaster, SpatVector) for lon/lat polygons or lines
-// using the haversine/cosine method.
-//
-// Speedups over the brute-force path come from:
-//   1. Pre-extracting all segments once into a flat array (avoids per-block
-//      SpatVector reconstruction and repeated dispatch).
-//   2. Computing per-segment lat/lon bounding boxes that include the
-//      great-circle bulge (sampled along the geodesic). This makes a cheap
-//      lower-bound test correct even for very long edges (e.g. a polygon
-//      edge spanning >100 deg of longitude).
-//   3. Two-stage pruning per cell: first a near-free latitude-only lower
-//      bound (cells in a row share latitude, so this is computed once per
-//      row/segment), then a full bbox lower bound. The expensive
-//      dist2segment_cos call is only made when both lower bounds are
-//      smaller than the current best distance for the cell.
-//   4. A single pointInPolygon call per block instead of per-cell relate dispatch.
-//   5. TBB parallelism over rows within a block.
+// distance(SpatRaster, SpatVector) for lon/lat lines or polygons, using a tree of the
+// line segments, see lonlatTree.h
 // ----------------------------------------------------------------------------
 
-namespace {
-
-struct LLSeg {
-	double x1, y1, x2, y2;            // endpoint coords, radians
-	double minx, maxx, miny, maxy;    // tight bbox (incl. bulge), radians
-	bool wraps;                       // bbox crosses the antimeridian
-};
-
-// Compute a tight bbox of the great-circle arc between two lon/lat points
-// (in degrees). The bbox is returned in radians. We sample a handful of
-// points along the geodesic so the bbox contains the latitudinal
-// bulge that long arcs make toward the nearer pole.
-static void compute_seg_bbox(double lon1d, double lat1d,
-                             double lon2d, double lat2d, LLSeg &s) {
-	static const double D2R = 0.017453292519943295;
-	s.x1 = lon1d * D2R;  s.y1 = lat1d * D2R;
-	s.x2 = lon2d * D2R;  s.y2 = lat2d * D2R;
-
-	// Make lon2 continuous with lon1 (resolves antimeridian crossing).
-	double dlon = lon2d - lon1d;
-	while (dlon >  180.0) dlon -= 360.0;
-	while (dlon < -180.0) dlon += 360.0;
-	double lon2_cont = lon1d + dlon;
-
-	// Sample on a unit sphere; geod_inverse returns d in radians for a=1, f=0.
-	geod_geodesic g;
-	geod_init(&g, 1.0, 0.0);
-	double d, azi1, azi2;
-	geod_inverse(&g, lat1d, lon1d, lat2d, lon2d, &d, &azi1, &azi2);
-
-	const int N = 12;
-	double minx_d = std::min(lon1d, lon2_cont);
-	double maxx_d = std::max(lon1d, lon2_cont);
-	double miny_d = std::min(lat1d, lat2d);
-	double maxy_d = std::max(lat1d, lat2d);
-
-	if (d > 0.0) {
-		for (int i = 1; i < N; i++) {
-			double frac = static_cast<double>(i) / N;
-			double lat_o, lon_o, azi_o;
-			geod_direct(&g, lat1d, lon1d, azi1, d * frac, &lat_o, &lon_o, &azi_o);
-			while (lon_o - lon1d >  180.0) lon_o -= 360.0;
-			while (lon_o - lon1d < -180.0) lon_o += 360.0;
-			if (lon_o < minx_d) minx_d = lon_o;
-			if (lon_o > maxx_d) maxx_d = lon_o;
-			if (lat_o < miny_d) miny_d = lat_o;
-			if (lat_o > maxy_d) maxy_d = lat_o;
-		}
-	}
-
-	s.miny = miny_d * D2R;
-	s.maxy = maxy_d * D2R;
-
-	// Map bbox back to [-180, 180]. If after mapping minx > maxx, the
-	// bbox spans the antimeridian and we mark it as wrapping.
-	double mn = minx_d, mx = maxx_d;
-	while (mn < -180.0) mn += 360.0;
-	while (mn >  180.0) mn -= 360.0;
-	while (mx < -180.0) mx += 360.0;
-	while (mx >  180.0) mx -= 360.0;
-	if (maxx_d - minx_d >= 360.0) {
-		s.wraps = false;
-		s.minx = -M_PI;
-		s.maxx =  M_PI;
-	} else {
-		s.wraps = (mn > mx);
-		s.minx = mn * D2R;
-		s.maxx = mx * D2R;
-	}
-}
-
-// Haversine angular distance (radians) used inside lower-bound helpers.
-inline double hav_rad(double px, double py, double qx, double qy,
-                     double cos_py) {
-	double dLat = qy - py;
-	double dLon = qx - px;
-	if (dLon >  M_PI) dLon -= M_2PI;
-	if (dLon < -M_PI) dLon += M_2PI;
-	double sLat = sin(dLat * 0.5);
-	double sLon = sin(dLon * 0.5);
-	double a = sLat * sLat + cos_py * cos(qy) * sLon * sLon;
-	if (a < 0.0) a = 0.0;
-	if (a > 1.0) a = 1.0;
-	return 2.0 * asin(sqrt(a));
-}
-
-// True lower bound on the geodesic distance from point (px, py) (in radians)
-// to a segment's bounding box, in meters. Computes the *closest point on the
-// bbox* in geodesic distance properly: for the top/bottom edges (constant
-// latitude), the longitude that minimises distance is the cell's longitude
-// clamped to the bbox lon range. For the left/right edges (constant
-// longitude), the optimal latitude is found analytically from
-// d/dqy [sin(py)*sin(qy) + cos(py)*cos(dlon)*cos(qy)] = 0
-// which gives qy* = atan2(sin(py), cos(py)*cos(dlon)) when that lies in
-// (-pi/2, pi/2); otherwise the optimum on [miny, maxy] is at one of the
-// endpoints. We evaluate both endpoints unconditionally and the analytic
-// optimum when it falls inside the bbox.
-//
-inline double bbox_lower_bound_m(double px, double py, double cos_py, const LLSeg &s) {
-	static const double EARTH_R = 6378137.0;
-
-	bool inside_lat = (py >= s.miny && py <= s.maxy);
-	bool inside_lon;
-	if (s.wraps) {
-		inside_lon = (px >= s.minx) || (px <= s.maxx);
-	} else {
-		inside_lon = (px >= s.minx && px <= s.maxx);
-	}
-	if (inside_lat && inside_lon) return 0.0;
-
-	// Closest qx in bbox lon range to px.
-	double qx_clamp;
-	if (inside_lon) {
-		qx_clamp = px;
-	} else if (s.wraps) {
-		double d1 = s.minx - px;
-		double d2 = px - s.maxx;
-		qx_clamp = (d1 <= d2) ? s.minx : s.maxx;
-	} else {
-		double d_min = std::fabs(px - s.minx);
-		if (d_min > M_PI) d_min = M_2PI - d_min;
-		double d_max = std::fabs(px - s.maxx);
-		if (d_max > M_PI) d_max = M_2PI - d_max;
-		qx_clamp = (d_min <= d_max) ? s.minx : s.maxx;
-	}
-
-	// Top and bottom edges (constant lat).
-	double D = hav_rad(px, py, qx_clamp, s.maxy, cos_py);
-	double D_bot = hav_rad(px, py, qx_clamp, s.miny, cos_py);
-	if (D_bot < D) D = D_bot;
-
-	// Left and right edges (constant lon): also test analytic optimum qy.
-	const double half_pi = M_PI * 0.5;
-	double qx_edge[2] = { s.minx, s.maxx };
-	for (int e = 0; e < 2; e++) {
-		double qx = qx_edge[e];
-		double D_min_y = hav_rad(px, py, qx, s.miny, cos_py);
-		double D_max_y = hav_rad(px, py, qx, s.maxy, cos_py);
-		double D_edge = std::min(D_min_y, D_max_y);
-		double dlon = px - qx;
-		if (dlon >  M_PI) dlon -= M_2PI;
-		if (dlon < -M_PI) dlon += M_2PI;
-		double A = sin(py);
-		double B = cos_py * cos(dlon);
-		if (B > 0.0) {
-			double qy_opt = atan2(A, B);
-			if (qy_opt > -half_pi && qy_opt < half_pi && qy_opt > s.miny && qy_opt < s.maxy) {
-				double D_opt = hav_rad(px, py, qx, qy_opt, cos_py);
-				if (D_opt < D_edge) D_edge = D_opt;
-			}
-		}
-		if (D_edge < D) D = D_edge;
-	}
-
-	return D * EARTH_R;
-}
-
-// Push every line segment of every part (and every hole) of `p` into `out`
-// with its bbox precomputed. `p` is taken non-const because several SpatVector
-// accessors (size(), nHoles(), parts indexing) are not declared const.
-static void collect_segments(SpatVector &p, std::vector<LLSeg> &out) {
-	size_t total = 0;
-	for (size_t g = 0; g < p.size(); g++) {
-		for (size_t h = 0; h < p.geoms[g].size(); h++) {
-			SpatPart &part = p.geoms[g].parts[h];
-			if (part.x.size() > 1) total += part.x.size() - 1;
-			for (size_t k = 0; k < part.nHoles(); k++) {
-				if (part.holes[k].x.size() > 1) total += part.holes[k].x.size() - 1;
-			}
-		}
-	}
-	out.clear();
-	out.reserve(total);
-
-	for (size_t g = 0; g < p.size(); g++) {
-		for (size_t h = 0; h < p.geoms[g].size(); h++) {
-			SpatPart &part = p.geoms[g].parts[h];
-			for (size_t i = 0; i + 1 < part.x.size(); i++) {
-				LLSeg s;
-				compute_seg_bbox(part.x[i], part.y[i],
-				                 part.x[i+1], part.y[i+1], s);
-				out.push_back(s);
-			}
-			for (size_t k = 0; k < part.nHoles(); k++) {
-				SpatHole &hole = part.holes[k];
-				for (size_t i = 0; i + 1 < hole.x.size(); i++) {
-					LLSeg s;
-					compute_seg_bbox(hole.x[i], hole.y[i], hole.x[i+1], hole.y[i+1], s);
-					out.push_back(s);
-				}
-			}
-		}
-	}
-}
-
-} // anonymous namespace
-
-
-SpatRaster SpatRaster::distance_vector_lonlat_fast(SpatVector p, std::string unit, const std::string& method, SpatOptions &opt) {
+SpatRaster SpatRaster::distance_vector_lonlat(SpatVector p, std::string unit, const std::string& method, SpatOptions &opt) {
 
 	SpatRaster out = geometry();
-
-	if (source[0].srs.is_empty() && p.srs.is_empty()) {
-		out.addWarning("unknown CRSs. Results can be wrong");
-	} else if (!source[0].srs.is_same(p.srs, false)) {
-		out.setError("CRSs do not match");
-		return out;
-	}
-	if (p.empty()) {
-		out.setError("no locations to compute distance from");
-		return out;
-	}
-	if ((unit != "m") && (unit != "km")) {
-		out.setError("invalid unit. Must be 'm' or 'km'");
-		return out;
-	}
-	if ((method != "haversine") && (method != "cosine")) {
-		// callers should only route us here for these methods
-		out.setError("internal: distance_vector_lonlat_fast called with unsupported method");
-		return out;
-	}
-
-	std::string gtype = p.type();
-	if ((gtype != "polygons") && (gtype != "lines")) {
-		out.setError("internal: distance_vector_lonlat_fast called with non-line/polygon input");
-		return out;
-	}
-	bool is_poly = (gtype == "polygons");
-
+	const bool is_poly = p.type() == "polygons";
 	if (p.nrow() > 1) {
 		p = p.aggregate(true);
 	}
 
-	std::vector<LLSeg> segs;
-	collect_segments(p, segs);
-	const size_t nseg = segs.size();
-	if (nseg == 0) {
+	// The ellipsoid is only used for "geo"
+	double a = 6378137.0;
+	double f = 1/298.257223563;
+	geo_ellipsoid_from_wkt(source[0].srs.is_empty() ? p.srs.wkt : source[0].srs.wkt, a, f);
+
+	LonLatSegments segs(method, a, f);
+	for (size_t g=0; g<p.size(); g++) {
+		for (size_t h=0; h<p.geoms[g].size(); h++) {
+			SpatPart &part = p.geoms[g].parts[h];
+			segs.add(part.x, part.y);
+			for (size_t k=0; k<part.nHoles(); k++) {
+				segs.add(part.holes[k].x, part.holes[k].y);
+			}
+		}
+	}
+	segs.build();
+	if (segs.empty()) {
 		out.setError("no segments to compute distance from");
 		return out;
 	}
 
-	const double EARTH_R = 6378137.0;
-	const double D2R = 0.017453292519943295;
-	const double m_unit = (unit == "km") ? 0.001 : 1.0;
-
+	const double m = unit == "km" ? 0.001 : 1.0;
+	const double inf = std::numeric_limits<double>::infinity();
 	const size_t nc = ncol();
-
 	std::vector<int64_t> cols(nc);
 	std::iota(cols.begin(), cols.end(), 0);
-	std::vector<double> xs_deg = xFromCol(cols);   // longitudes (deg) once
-	std::vector<double> xs_rad(nc);
-	for (size_t c = 0; c < nc; c++) xs_rad[c] = xs_deg[c] * D2R;
+	const std::vector<double> lon = xFromCol(cols);
 
 	SpatWriteGuard wg(out);
 	if (!wg.start(opt, filenames())) {
@@ -793,89 +583,35 @@ SpatRaster SpatRaster::distance_vector_lonlat_fast(SpatVector p, std::string uni
 	}
 
 	for (size_t b = 0; b < out.bs.n; b++) {
-		const size_t nrow_blk = out.bs.nrows[b];
-		const size_t nblk = nrow_blk * nc;
-
-		std::vector<double> ys_deg(nrow_blk), ys_rad(nrow_blk);
-		for (size_t r = 0; r < nrow_blk; r++) {
-			ys_deg[r] = yFromRow(out.bs.row[b] + r);
-			ys_rad[r] = ys_deg[r] * D2R;
+		const size_t nr = out.bs.nrows[b];
+		std::vector<double> lat(nr);
+		for (size_t r=0; r<nr; r++) {
+			lat[r] = yFromRow((int64_t)(out.bs.row[b] + r));
 		}
 
-		// One spherical point-in-polygon call per block (for polygons only).
-		// Uses great-circle arcs as edges 
 		std::vector<int> inside;
 		if (is_poly) {
-			std::vector<double> all_x(nblk), all_y(nblk);
-			for (size_t r = 0; r < nrow_blk; r++) {
-				for (size_t c = 0; c < nc; c++) {
-					all_x[r*nc + c] = xs_deg[c];
-					all_y[r*nc + c] = ys_deg[r];
-				}
+			std::vector<double> x, y;
+			x.reserve(nr * nc);
+			y.reserve(nr * nc);
+			for (size_t r=0; r<nr; r++) {
+				x.insert(x.end(), lon.begin(), lon.end());
+				y.insert(y.end(), nc, lat[r]);
 			}
-			inside = p.pointInPolygonGeo(all_x, all_y);
+			// Uses great-circle arcs as edges
+			inside = p.pointInPolygonGeo(x, y);
 		}
 
-		std::vector<double> d(nblk, std::numeric_limits<double>::infinity());
-
-		auto process_row = [&](size_t r) {
-			const double py = ys_rad[r];
-			const double cos_py = cos(py);
-
-			// Per-segment latitude-only lower bound, cached for the row.
-			// (geodesic distance is at least the meridional latitude difference)
-			// used as a quick reject before the more expensive bbox bound.
-			std::vector<double> seg_lat_lb(nseg);
-			for (size_t s = 0; s < nseg; s++) {
-				double dlat = 0.0;
-				if (py < segs[s].miny) {
-					dlat = segs[s].miny - py;
-				} else if (py > segs[s].maxy) {
-					dlat = py - segs[s].maxy;
+		std::vector<double> d(nr * nc);
+		process_block_rows(nr, [&](size_t start, size_t end) {
+			size_t guess = LonLatSegments::npos;
+			for (size_t r=start; r<end; r++) {
+				for (size_t c=0; c<nc; c++) {
+					const size_t i = r * nc + c;
+					d[i] = (is_poly && inside[i]) ? 0 : segs.distance(lon[c], lat[r], inf, guess) * m;
 				}
-				seg_lat_lb[s] = EARTH_R * dlat;
 			}
-
-			const size_t row_off = r * nc;
-
-			for (size_t c = 0; c < nc; c++) {
-				const size_t idx = row_off + c;
-				if (is_poly && inside[idx]) {
-					d[idx] = 0.0;
-					continue;
-				}
-				const double px = xs_rad[c];
-				double cur = std::numeric_limits<double>::infinity();
-
-				for (size_t s = 0; s < nseg; s++) {
-					if (seg_lat_lb[s] >= cur) continue;
-					double lb = bbox_lower_bound_m(px, py, cos_py, segs[s]);
-					if (lb >= cur) continue;
-					double ds = dist2segment_cos(px, py, segs[s].x1, segs[s].y1, segs[s].x2, segs[s].y2, EARTH_R);
-					if (ds < cur) cur = ds;
-				}
-				d[idx] = cur;
-			}
-		};
-
-#if defined(USE_TBB)
-		if (opt.parallel) {
-			terra_parallel_for(opt, tbb::blocked_range<size_t>(0, nrow_blk),
-				[&](const tbb::blocked_range<size_t>& range) {
-					for (size_t r = range.begin(); r != range.end(); r++) {
-						process_row(r);
-					}
-				});
-		} else {
-			for (size_t r = 0; r < nrow_blk; r++) process_row(r);
-		}
-#else
-		for (size_t r = 0; r < nrow_blk; r++) process_row(r);
-#endif
-
-		if (m_unit != 1.0) {
-			for (double &v : d) v *= m_unit;
-		}
+		}, opt);
 		if (!out.writeBlock(d, b)) return out;
 	}
 
@@ -884,176 +620,76 @@ SpatRaster SpatRaster::distance_vector_lonlat_fast(SpatVector p, std::string uni
 }
 
 
-// ----------------------------------------------------------------------------
-// Fast path for distance(SpatRaster, SpatVector) for lon/lat polygons or lines
-// using the ellipsoidal "geo" method.
-//
-// Same structure as the haversine/cosine fast path, with these twists:
-//   * ellipsoid (a, f) is extracted from the CRS (WGS84 fallback)
-//   * the per-segment latitude-only lower bound uses R_min = a*(1-e^2), the
-//     minimum meridional radius of curvature, which is a true LB on geodesic
-//     distance given |dlat|.
-//   * the per-segment bbox lower bound (spherical, computed on R=a) is
-//     multiplied by (1-e^2) to guarantee a true LB on geodesic distance.
-//     (1-e^2) is ~0.9933 for WGS84, so the prune loses <0.7% of its sharpness
-//     relative to the spherical paths.
-// ----------------------------------------------------------------------------
+// cells are 1 if they are within distance d (m) of a cell with a value, otherwise they get the background value
+SpatRaster SpatRaster::buffer_lonlat(double d, double background, bool include, SpatOptions &opt) {
 
+	SpatRaster out = geometry(1);
+	SpatOptions ops(opt);
 
-SpatRaster SpatRaster::distance_vector_lonlat_fast_geo(SpatVector p, std::string unit, SpatOptions &opt) {
-
-	SpatRaster out = geometry();
-
-	if (source[0].srs.is_empty() && p.srs.is_empty()) {
-		out.addWarning("unknown CRSs. Results can be wrong");
-	} else if (!source[0].srs.is_same(p.srs, false)) {
-		out.setError("CRSs do not match");
+	SpatRaster e = edges(false, false, "inner", 8, 0, ops);
+	if (e.hasError()) {
+		out.setError(e.getError());
 		return out;
 	}
-	if (p.empty()) {
-		out.setError("no locations to compute distance from");
-		return out;
-	}
-	if ((unit != "m") && (unit != "km")) {
-		out.setError("invalid unit. Must be 'm' or 'km'");
-		return out;
-	}
+	std::vector<std::vector<double>> p = e.as_points_value(1, ops);
+	add_side_cells(*this, p);
+	if (p.size() < 2) p.resize(2);
 
-	std::string gtype = p.type();
-	if ((gtype != "polygons") && (gtype != "lines")) {
-		out.setError("internal: distance_vector_lonlat_fast_geo called with non-line/polygon input");
-		return out;
-	}
-	bool is_poly = (gtype == "polygons");
-
-	if (p.nrow() > 1) {
-		p = p.aggregate(true);
-	}
-
-	std::vector<LLSeg> segs;
-	collect_segments(p, segs);
-	const size_t nseg = segs.size();
-	if (nseg == 0) {
-		out.setError("no segments to compute distance from");
-		return out;
-	}
-
-	const double D2R = 0.017453292519943295;
-	const double m_unit = (unit == "km") ? 0.001 : 1.0;
-
-	// Ellipsoid params from source CRS (WGS84 fallback). Falls back to WGS84
-	// when source has empty SRS; if source empty but vector has a valid SRS,
-	// try that too.
-	double geo_a, geo_f;
-	if (!source[0].srs.is_empty()) {
-		geo_ellipsoid_from_wkt(source[0].srs.wkt, geo_a, geo_f);
-	} else {
-		geo_ellipsoid_from_wkt(p.srs.wkt, geo_a, geo_f);
-	}
-	const double e2 = geo_f * (2.0 - geo_f);
-	const double R_min = geo_a * (1.0 - e2);    // meridional radius of curvature (min)
-	const double bbox_scale = (1.0 - e2);       // safety factor on spherical-on-a LB
-
-	struct geod_geodesic g_ell;
-	geod_init(&g_ell, geo_a, geo_f);
+	double a = 6378137.0;
+	double f = 1/298.257223563;
+	geo_ellipsoid_from_wkt(source[0].srs.wkt, a, f);
+	const LonLatTree tree(p[0], p[1], "geo", a, f);
 
 	const size_t nc = ncol();
 	std::vector<int64_t> cols(nc);
 	std::iota(cols.begin(), cols.end(), 0);
-	std::vector<double> xs_deg = xFromCol(cols);
-	std::vector<double> xs_rad(nc);
-	for (size_t c = 0; c < nc; c++) xs_rad[c] = xs_deg[c] * D2R;
+	const std::vector<double> lon = xFromCol(cols);
 
+	SpatReadGuard rg;
+	if (!rg.start(*this)) {
+		out.setError(getError());
+		return out;
+	}
+	if (background == 0) {
+		out.setValueType(3);
+	}
 	SpatWriteGuard wg(out);
 	if (!wg.start(opt, filenames())) {
 		return out;
 	}
 
+	std::vector<double> v;
 	for (size_t b = 0; b < out.bs.n; b++) {
-		const size_t nrow_blk = out.bs.nrows[b];
-		const size_t nblk = nrow_blk * nc;
-
-		std::vector<double> ys_deg(nrow_blk), ys_rad(nrow_blk);
-		for (size_t r = 0; r < nrow_blk; r++) {
-			ys_deg[r] = yFromRow(out.bs.row[b] + r);
-			ys_rad[r] = ys_deg[r] * D2R;
+		readBlock(v, out.bs, b);
+		if (hasError()) {
+			out.setError(getError());
+			return out;
 		}
-
-		std::vector<int> inside;
-		if (is_poly) {
-			std::vector<double> all_x(nblk), all_y(nblk);
-			for (size_t r = 0; r < nrow_blk; r++) {
-				for (size_t c = 0; c < nc; c++) {
-					all_x[r*nc + c] = xs_deg[c];
-					all_y[r*nc + c] = ys_deg[r];
-				}
-			}
-			inside = p.pointInPolygonGeo(all_x, all_y);
-		}
-
-		std::vector<double> d(nblk, std::numeric_limits<double>::infinity());
-
-		auto process_row = [&](size_t r) {
-			const double py = ys_rad[r];
-			const double py_d = ys_deg[r];
-			const double cos_py = cos(py);
-
-			// Per-segment latitude-only geodesic lower bound, cached for the row.
-			std::vector<double> seg_lat_lb(nseg);
-			for (size_t s = 0; s < nseg; s++) {
-				double dlat = 0.0;
-				if (py < segs[s].miny) dlat = segs[s].miny - py;
-				else if (py > segs[s].maxy) dlat = py - segs[s].maxy;
-				seg_lat_lb[s] = R_min * dlat;
-			}
-
-			const size_t row_off = r * nc;
-
-			for (size_t c = 0; c < nc; c++) {
-				const size_t idx = row_off + c;
-				if (is_poly && inside[idx]) {
-					d[idx] = 0.0;
-					continue;
-				}
-				const double px = xs_rad[c];
-				const double px_d = xs_deg[c];
-				double cur = std::numeric_limits<double>::infinity();
-
-				for (size_t s = 0; s < nseg; s++) {
-					if (seg_lat_lb[s] >= cur) continue;
-					double lb = bbox_scale * bbox_lower_bound_m(px, py, cos_py, segs[s]);
-					if (lb >= cur) continue;
-					double ds = dist2segment_geo_ell(px_d, py_d,
-					                                  segs[s].x1 / D2R, segs[s].y1 / D2R,
-					                                  segs[s].x2 / D2R, segs[s].y2 / D2R,
-					                                  geo_a, g_ell);
-					if (ds < cur) cur = ds;
-				}
-				d[idx] = cur;
-			}
-		};
-
-#if defined(USE_TBB)
-		if (opt.parallel) {
-			terra_parallel_for(opt, tbb::blocked_range<size_t>(0, nrow_blk),
-				[&](const tbb::blocked_range<size_t>& range) {
-					for (size_t r = range.begin(); r != range.end(); r++) {
-						process_row(r);
+		process_block_rows(out.bs.nrows[b], [&](size_t start, size_t end) {
+			std::vector<size_t> above(nc, LonLatTree::npos);
+			for (size_t r=start; r<end; r++) {
+				const double lat = yFromRow((int64_t)(out.bs.row[b] + r));
+				size_t left = LonLatTree::npos;
+				for (size_t c=0; c<nc; c++) {
+					const size_t i = r * nc + c;
+					if (!std::isnan(v[i])) {
+						v[i] = include ? 1 : NAN;
+						continue;
 					}
-				});
-		} else {
-			for (size_t r = 0; r < nrow_blk; r++) process_row(r);
-		}
-#else
-		for (size_t r = 0; r < nrow_blk; r++) process_row(r);
-#endif
-
-		if (m_unit != 1.0) {
-			for (double &v : d) v *= m_unit;
-		}
-		if (!out.writeBlock(d, b)) return out;
+					const size_t pos = tree.nearest(lon[c], lat, d, left, above[c]).pos;
+					if (pos == LonLatTree::npos) {
+						v[i] = background;
+					} else {
+						v[i] = 1;
+						left = pos;
+						above[c] = pos;
+					}
+				}
+			}
+		}, opt);
+		if (!out.writeBlock(v, b)) return out;
 	}
-
+	rg.stop();
 	wg.stop();
 	return out;
 }
@@ -1101,6 +737,7 @@ SpatRaster SpatRaster::distance_vector(SpatVector p, bool rasterize, std::string
 			return x.distance(NAN, 0, false, unit, false, method, false, -1, opt);
 		}
 
+		SpatRaster cells = x;
 		if (poly) {
 			x  = x.edges(false, false, "inner", 8, 0, ops);
 			SpatRaster xp = x.replaceValues({0}, {exclude}, 1, false, NAN, false, ops);
@@ -1117,6 +754,9 @@ SpatRaster SpatRaster::distance_vector(SpatVector p, bool rasterize, std::string
 			return(out);
 		}
 
+		if (poly) {
+			add_side_cells(cells, pxy);
+		}
 
 		bool setNA = false;
 		if (lonlat && use_lonlat_tree()) {
@@ -1130,17 +770,11 @@ SpatRaster SpatRaster::distance_vector(SpatVector p, bool rasterize, std::string
 
 		if ((p.type() == "polygons") || (p.type() == "lines")) {
 
-			// Fast path: lon/lat with haversine/cosine/geo method.
-			// Set TERRA_DIST_VECTOR_SLOW=1 to bypass for benchmarking.
+			// Set TERRA_DIST_VECTOR_SLOW=1 to use the method for SpatVectors
 			if (lonlat) {
 				const char *slow = std::getenv("TERRA_DIST_VECTOR_SLOW");
-				bool fast_on = (slow == nullptr || slow[0] == '\0' || slow[0] == '0');
-				if (fast_on) {
-					if ((method == "haversine") || (method == "cosine")) {
-						return distance_vector_lonlat_fast(p, unit, method, opt);
-					} else if (method == "geo") {
-						return distance_vector_lonlat_fast_geo(p, unit, opt);
-					}
+				if ((slow == nullptr) || (slow[0] == '\0') || (slow[0] == '0')) {
+					return distance_vector_lonlat(p, unit, method, opt);
 				}
 			}
 
@@ -1245,33 +879,57 @@ SpatRaster SpatRaster::direction_rasterize(SpatVector p, bool from, bool degrees
 		return out;
 	}
 
-	for (size_t i = 0; i < out.bs.n; i++) {
-		std::vector<double> v;
-		std::vector<double> cells(out.bs.nrows[i] * nc) ;
-		std::vector<double> vals;
-		vals.resize(out.bs.nrows[i] * nc, NAN);
+	std::vector<int64_t> cols(nc);
+	std::iota(cols.begin(), cols.end(), 0);
+	const std::vector<double> lon = xFromCol(cols);
 
-		std::iota(cells.begin(), cells.end(), out.bs.row[i] * nc);
+	const bool geo = lonlat && (method == "geo");
+	const LonLatTree tree(pxy[0], pxy[1], lonlat ? (geo ? "geo" : "cosine") : "planar");
+	struct geod_geodesic gd;
+	geod_init(&gd, 6378137.0, 1/298.257223563);
 
-		x.readBlock(v, out.bs, i);
-		if (std::isnan(target)) {
-			for (size_t j=0; j<v.size(); j++) {
-				if (!std::isnan(v[j])) {
-					cells[j] = NAN;
-				}
-			}
-		} else {
-			for (size_t j=0; j<v.size(); j++) {
-				if (v[j] != target) {
-					cells[j] = NAN;
-					if (std::isnan(v[j])) {
-						vals[j] = NAN;
-					}
-				}
-			}
+	auto get_direction = [&](double x1, double y1, double x2, double y2) {
+		if (from) {
+			std::swap(x1, x2);
+			std::swap(y1, y2);
 		}
-		std::vector<std::vector<double>> xy = xyFromCell(cells);
-		shortDirectPoints(vals, xy[0], xy[1], pxy[0], pxy[1], lonlat, from, degrees, method);
+		if (!lonlat) {
+			return direction_plane(x1, y1, x2, y2, degrees);
+		}
+		if (geo) {
+			double s12, azi1, azi2;
+			geod_inverse(&gd, y1, x1, y2, x2, &s12, &azi1, &azi2);
+			return degrees ? azi1 : azi1 * M_PI / 180;
+		}
+		deg2rad(x1);
+		deg2rad(y1);
+		deg2rad(x2);
+		deg2rad(y2);
+		const double azi = direction_cos(x1, y1, x2, y2);
+		return degrees ? azi * 180 / M_PI : azi;
+	};
+
+	std::vector<double> v;
+	for (size_t i = 0; i < out.bs.n; i++) {
+		x.readBlock(v, out.bs, i);
+		std::vector<double> vals(v.size(), NAN);
+		process_block_rows(out.bs.nrows[i], [&](size_t start, size_t end) {
+			std::vector<size_t> above(nc, LonLatTree::npos);
+			for (size_t r=start; r<end; r++) {
+				const double lat = yFromRow((int64_t)(out.bs.row[i] + r));
+				size_t left = LonLatTree::npos;
+				for (size_t c=0; c<nc; c++) {
+					const size_t j = r * nc + c;
+					if (std::isnan(target) ? !std::isnan(v[j]) : (v[j] != target)) continue;
+					const LonLatTree::Nearest near = tree.nearest(lon[c], lat, std::numeric_limits<double>::infinity(), left, above[c]);
+					if (near.pos == LonLatTree::npos) continue;
+					left = near.pos;
+					above[c] = near.pos;
+					const size_t k = tree.id(tree.first_nearest(lon[c], lat, near));
+					vals[j] = get_direction(lon[c], lat, pxy[0][k], pxy[1][k]);
+				}
+			}
+		}, opt);
 		if (!out.writeBlock(vals, i)) return out;
 	}
 
@@ -1668,8 +1326,9 @@ SpatRaster SpatRaster::distance(double target, double exclude, bool keepNA, std:
 		SpatRaster x;
 		if (std::isnan(target)) {
 			x = replaceValues({exclude}, {target}, 1, false, NAN, false, ops);
-			x = x.edges(false, false, "inner", 8, 1, ops);
-			p = x.as_points_value(1, ops);
+			SpatRaster e = x.edges(false, false, "inner", 8, 1, ops);
+			p = e.as_points_value(1, ops);
+			if (is_lonlat()) add_side_cells(x, p);
 			if (p.empty()) {
 				return out.init({0}, opt);
 			}
@@ -1685,19 +1344,22 @@ SpatRaster SpatRaster::distance(double target, double exclude, bool keepNA, std:
 			}
 		} else {
 			x = replaceValues({exclude, target}, {NAN, NAN}, 1, false, NAN, false, ops);
-			x = x.edges(false, false, "inner", 8, 1, ops);
-			p = x.as_points_value(1, ops);
+			SpatRaster e = x.edges(false, false, "inner", 8, 1, ops);
+			p = e.as_points_value(1, ops);
+			if (is_lonlat()) add_side_cells(x, p);
 			out = replaceValues({NAN, exclude, target}, {target, NAN, NAN}, 1, false, NAN, false, ops);
 		}
 	} else if (!std::isnan(target)) {
 		SpatRaster x = replaceValues({target}, {NAN}, 1, false, NAN, false, ops);
-		x = x.edges(false, false, "inner", 8, 0, ops);
-		p = x.as_points_value(1, ops);
+		SpatRaster e = x.edges(false, false, "inner", 8, 0, ops);
+		p = e.as_points_value(1, ops);
+		if (is_lonlat()) add_side_cells(x, p);
 		out = replaceValues({NAN, target}, {std::numeric_limits<double>::max(), NAN}, 1, false, NAN, false, ops);
 		setNA = true;
 	} else {
 		out = edges(false, false, "inner", 8, 0, ops);
 		p = out.as_points_value(1, ops);
+		if (is_lonlat()) add_side_cells(*this, p);
 	}
 
 	if (values && (!p.empty())) {
@@ -1748,17 +1410,26 @@ SpatRaster SpatRaster::direction(bool from, bool degrees, double target, double 
 		return out;
 	}
 
+	SpatRaster x = *this;
 	if (!std::isnan(exclude)) {
 		SpatOptions xopt(opt);
-		SpatRaster x = replaceValues({exclude}, {NAN}, 1, false, NAN, false, xopt);
-		out = x.edges(false, false, "inner", 8, target, ops);
-	} else {
-		out = edges(false, false, "inner", 8, target, ops);
+		x = replaceValues({exclude}, {NAN}, 1, false, NAN, false, xopt);
 	}
+	out = x.edges(false, false, "inner", 8, target, ops);
 	SpatVector p = out.as_points(false, true, false, opt);
 	if (p.empty()) {
 		out.setError("no cells to compute direction from or to");
 		return(out);
+	}
+	if (is_lonlat() && std::isnan(target)) {
+		std::vector<std::vector<double>> pxy = p.coordinates();
+		add_side_cells(x, pxy);
+		if (pxy[0].size() > p.size()) {
+			SpatVector pp;
+			pp.setPointsGeometry(pxy[0], pxy[1]);
+			pp.srs = p.srs;
+			p = pp;
+		}
 	}
 	return direction_rasterize(p, from, degrees, target, exclude, method, opt);
 }
@@ -2533,21 +2204,7 @@ SpatRaster SpatRaster::buffer(double d, double background, bool include, SpatOpt
 			out = out.mask(*this, true, NAN, NAN, opt);						
 		}
 	} else {
-		SpatRaster e = edges(false, false, "inner", 8, NAN, ops);
-		SpatVector p = e.as_points(false, true, false, ops);
-		p = p.buffer({d}, 10, "", "", NAN, false);
-		p = p.aggregate(true);
-		out = out.rasterize(p, "", {1}, background, false, "", false, false, true, ops);
-		if (background == 0) {
-			out.setValueType(3);
-		}
-		if (include) {
-			out = out.mask(*this, true, NAN, 1, opt);
-		} else {
-			out = out.mask(*this, true, NAN, NAN, opt);			
-		}
-		//out = out.disdir_vector_rasterize(p, false, true, false, false, NAN, NAN, "m", ops);
-		//out = out.arith(d, "<=", false, opt);
+		out = buffer_lonlat(d, background, include, opt);
 	}
 	if (source[0].srs.is_empty()) {
 		out.addWarning("unknown CRS. Results may be wrong");

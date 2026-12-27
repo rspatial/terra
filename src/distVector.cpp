@@ -20,6 +20,7 @@
 #include "distance.h"
 #include "geosphere.h"
 #include "geodesic.h"
+#include "lonlatTree.h"
 #include "vecmath.h"
 #include "crs.h"
 //#include "sort.h"
@@ -28,374 +29,99 @@
 #include "tbb_helper.h"
 
 
-double polDistLonLat(SpatVector &p1, SpatVector &p2, std::string unit, std::string method) {
-
-	std::vector<int> inside = p1.relate(p2, "intersects", true, true);
-	if (inside[0]) return 0;
-
-	std::vector<std::vector<double>> xy = p2.coordinates();
-	std::vector<double> x = xy[0];
-	std::vector<double> y = xy[1];
-
-	size_t ng = p1.size();
-	size_t np = x.size();
-	double d = std::numeric_limits<double>::infinity();
-
-	double r = 6378137;
-	double m = 1;
-	if (unit == "km") {
-		r = 6378.137;
-		m = 0.001;
-	}
-	std::function<double(double,double,double,double,double,double,double)> d2seg;
-	if (method != "geo") {
-		deg2rad(x);
-		deg2rad(y);
-		d2seg = dist2segment_cos;
-	} else {
-		d2seg = dist2segment_geo;		
-	}
-
-	std::vector<double> dout;
-	std::vector<double> vx, vy;
-
-
-	if (p1.type() == "polygons") {
-		for (size_t g=0; g<ng; g++) {
-			size_t nparts = p1.geoms[g].size();
-			for (size_t h=0; h<nparts; h++) {
-				vx = p1.geoms[g].parts[h].x;
-				vy = p1.geoms[g].parts[h].y;
-				if (method != "geo") {
-					deg2rad(vx);
-					deg2rad(vy);
-				}
-				size_t nseg = vx.size() - 1;
-				for (size_t i=0; i<np; i++) {
-					if (d != 0) {
-						for (size_t j=0; j<nseg; j++) {
-							d = std::min(d, d2seg(x[i], y[i], vx[j], vy[j], vx[j+1], vy[j+1], r));
-						}
-					}
-				}
-				size_t nh = p1.geoms[g].parts[h].nHoles();
-				for (size_t k=0; k < nh; k++) {
-					vx = p1.geoms[g].parts[h].holes[k].x;
-					vy = p1.geoms[g].parts[h].holes[k].y;
-					if (method != "geo") {
-						deg2rad(vx);
-						deg2rad(vy);
-					}
-					size_t nseg = vx.size() - 1;
-					for (size_t i=0; i<np; i++) {
-						if (d != 0) {
-							for (size_t j=0; j<nseg; j++) {
-								d = std::min(d, d2seg(x[i], y[i], vx[j], vy[j], vx[j+1], vy[j+1], r));
-							}
-						}
-					}
-				}
-			}
+static LonLatSegments get_segments(SpatGeom &g, const std::string &method) {
+	LonLatSegments out(method);
+	for (size_t i=0; i<g.size(); i++) {
+		SpatPart &p = g.parts[i];
+		out.add(p.x, p.y);
+		for (size_t j=0; j<p.nHoles(); j++) {
+			out.add(p.holes[j].x, p.holes[j].y);
 		}
-	} else if (p1.type() == "lines") {
-		for (size_t g=0; g<ng; g++) {
-			size_t nparts = p1.geoms[g].size();
-			for (size_t h=0; h<nparts; h++) {
-				vx = p1.geoms[g].parts[h].x;
-				vy = p1.geoms[g].parts[h].y;
-				if (method != "geo") {
-					deg2rad(vx);
-					deg2rad(vy);
-				}
-				size_t nseg = vx.size() - 1;
-				for (size_t i=0; i<np; i++) {
-					for (size_t j=0; j<nseg; j++) {
-						d = std::min(d, d2seg(x[i], y[i], vx[j], vy[j], vx[j+1], vy[j+1], r));
-					}
-				}
-			}
-		}
-
-
-	} else { // if (type() == "points") {
-		return -1;
 	}
-
-
-
-	if ((method == "geo") && (m != 1)) {
-		d *= m;
-	}
-
-	return d;
+	out.build();
+	return out;
 }
 
 
+// lines or polygons (one geometry for each element), with what is needed to compute the
+// lon/lat distance between two of them
+class LonLatGeoms {
+public:
+	std::vector<SpatVector> v;
+	std::vector<std::vector<std::vector<double>>> xy;
+	std::vector<LonLatSegments> segs;
+
+	LonLatGeoms(SpatVector &x, const std::string &method) {
+		size_t n = x.size();
+		v.reserve(n);
+		xy.reserve(n);
+		segs.reserve(n);
+		for (size_t i=0; i<n; i++) {
+			v.push_back(x.subset_rows((long)i));
+			xy.push_back(v[i].coordinates());
+			segs.push_back(get_segments(x.geoms[i], method));
+		}
+	}
+
+	// the distance (m) between geometry i and geometry j of y.
+	// It is infinite if the distance is larger than maxdist
+	double distance(size_t i, const LonLatGeoms &y, size_t j, double maxdist=std::numeric_limits<double>::infinity()) const {
+		const double inf = std::numeric_limits<double>::infinity();
+		const SpatExtent &e = v[i].extent;
+		const SpatExtent &f = y.v[j].extent;
+		if (!((e.xmin > f.xmax) || (e.xmax < f.xmin) || (e.ymin > f.ymax) || (e.ymax < f.ymin))) {
+			SpatVector a = v[i];
+			SpatVector b = y.v[j];
+			std::vector<int> touch = a.relate(b, "intersects", true, true);
+			if ((!touch.empty()) && touch[0]) return 0;
+		}
+		if (segs[i].min_distance(y.segs[j]) > maxdist) return inf;
+		double d = nodes_to_segments(xy[i], y.segs[j], maxdist);
+		return std::min(d, nodes_to_segments(y.xy[j], segs[i], std::min(d, maxdist)));
+	}
+
+private:
+	static double nodes_to_segments(const std::vector<std::vector<double>> &p, const LonLatSegments &sg, double maxdist) {
+		double d = std::numeric_limits<double>::infinity();
+		size_t guess = LonLatSegments::npos;
+		for (size_t i=0; i<p[0].size(); i++) {
+			if (std::isnan(p[0][i]) || std::isnan(p[1][i])) continue;
+			d = std::min(d, sg.distance(p[0][i], p[1][i], std::min(d, maxdist), guess));
+		}
+		return d;
+	}
+};
 
 
-
+// distance from the points (p) to each of the lines or polygons
 std::vector<double> SpatVector::distLonLat(SpatVector p, std::string unit, std::string method, bool transp) {
 
 	std::vector<std::vector<double>> xy = p.coordinates();
-	std::vector<double> x = xy[0];
-	std::vector<double> y = xy[1];
-
-	size_t np = x.size();
-	size_t ng = size();
-	double inf = std::numeric_limits<double>::infinity();
-	std::vector<std::vector<double>> d(np, std::vector<double>(ng, inf));
-
-/*
-	std::vector<int> inside = relate(p, "intersects", true, true);
-	Rcpp::Rcout << inside.size() << " " << ng << " " << np << std::endl;
-
-	for (size_t i=0; i<ng; i++) {
-		for (size_t j=0; j<np; j++) {
-			if (inside[i*np+j]) {
-				d[j][i] = 0;
-			}
-		}
-	}
-*/
-	if (type() == "polygons") {
-		std::vector<int> inside = pointInPolygonGeo(x, y);
-		for (size_t i=0; i<ng; i++) {
-			for (size_t j=0; j<np; j++) {
-				if (inside[i*np+j]) {
-					d[j][i] = 0;
-				}
-			}
-		}
-	}
-
-
-	double r = 6378137;
-	double m = 1;
-	if (unit == "km") {
-		r = 6378.137;
-		m = 0.001;
-	}
-	std::function<double(double,double,double,double,double,double,double)> d2seg;
-	if (method != "geo") {
-		deg2rad(x);
-		deg2rad(y);
-		d2seg = dist2segment_cos;
-	} else {
-		d2seg = dist2segment_geo;		
-	}
-
-	std::vector<double> dout;
-	std::vector<double> vx, vy;
-
-	if (type() == "polygons") {
-		for (size_t g=0; g<ng; g++) {
-			size_t nparts = geoms[g].size();
-			for (size_t h=0; h<nparts; h++) {
-				vx = geoms[g].parts[h].x;
-				vy = geoms[g].parts[h].y;
-				if (method != "geo") {
-					deg2rad(vx);
-					deg2rad(vy);
-				}
-				size_t nseg = vx.size() - 1;
-				for (size_t i=0; i<np; i++) {
-					if (d[i][g] != 0) {
-						for (size_t j=0; j<nseg; j++) {
-							d[i][g] = std::min(d[i][g],
-								d2seg(x[i], y[i], vx[j], vy[j], vx[j+1], vy[j+1], r));
-						}
-					}
-				}
-				size_t nh = geoms[g].parts[h].nHoles();
-				for (size_t k=0; k < nh; k++) {
-					vx = geoms[g].parts[h].holes[k].x;
-					vy = geoms[g].parts[h].holes[k].y;
-					if (method != "geo") {
-						deg2rad(vx);
-						deg2rad(vy);
-					}
-					size_t nseg = vx.size() - 1;
-					for (size_t i=0; i<np; i++) {
-						if (d[i][g] != 0) {
-							for (size_t j=0; j<nseg; j++) {
-								d[i][g] = std::min(d[i][g],
-									d2seg(x[i], y[i], vx[j], vy[j], vx[j+1], vy[j+1], r));
-							}
-						}
-					}
-				}
-			}
-		}
-	} else if (type() == "lines") {
-		for (size_t g=0; g<ng; g++) {
-			size_t nparts = geoms[g].size();
-			for (size_t h=0; h<nparts; h++) {
-				vx = geoms[g].parts[h].x;
-				vy = geoms[g].parts[h].y;
-				if (method != "geo") {
-					deg2rad(vx);
-					deg2rad(vy);
-				}
-				size_t nseg = vx.size() - 1;
-				for (size_t i=0; i<np; i++) {
-					for (size_t j=0; j<nseg; j++) {
-						d[i][g] = std::min(d[i][g],
-							d2seg(x[i], y[i], vx[j], vy[j], vx[j+1], vy[j+1], r));
-					}
-				}
-			}
-		}
-
-
-	} else { // if (type() == "points") {
-		std::vector<std::vector<double>> pts = coordinates();
-		if (method != "geo") {
-			deg2rad(pts[0]);
-			deg2rad(pts[1]);
-		}
-		return pointdistance(x, y, pts[0], pts[1], false, m, true, method);
-	}
-
-
-		dout.reserve(np*ng);
-		if (transp) {
-			for (size_t i=0; i<d[0].size(); i++) {
-				for (size_t j=0; j<d.size(); j++) {
-					dout.push_back(d[j][i]);				
-				}
-			}				
-		} else {
-			size_t j = 0;
-			for (size_t i=0; i<d.size(); i++) {
-				dout.insert(dout.begin()+j, d[i].begin(), d[i].end());				
-				j += d[i].size();
-			}	
-		}
-
-	if ((method == "geo") && (m != 1)) {
-		for (double& v : dout) v *= m;
-	}
-
-	return dout;
-}
-
-
-/*
-std::vector<double> SpatVector::nearestDistLonLat(std::vector<double> x, std::vector<double> y, std::string unit, std::string method) {
-
-// for use with rasterize 
-	std::vector<double> d;
-	double r = 6378137;
-	double m = 1;
-	if (unit == "km") {
-		r = 6378.137;
-		m = 0.001;
-	}
+	const size_t np = xy[0].size();
+	const size_t ng = size();
+	const double m = unit == "km" ? 0.001 : 1;
 
 	std::vector<int> inside;
 	if (type() == "polygons") {
-//		std::vector<int> insect = relate(x, "intersects", true, true);
-		inside = pointInPolygon(x, y);
+		inside = pointInPolygonGeo(xy[0], xy[1]);
 	}
-
-	std::function<double(double,double,double,double,double,double,double)> d2seg;
-	if (method != "geo") {
-		deg2rad(x);
-		deg2rad(y);
-		d2seg = dist2segment_cos;
-	} else {
-		d2seg = dist2segment_geo;		
-	}
-	size_t np = x.size();
-	size_t ng = size();
-
-	double inf = std::numeric_limits<double>::infinity();
-	d.resize(np, inf);
-
-	std::vector<double> vx, vy;
-
-	if (type() == "polygons") {
-		for (size_t g=0; g<ng; g++) {
-			size_t nparts = geoms[g].size();
-			for (size_t h=0; h<nparts; h++) {
-				vx = geoms[g].parts[h].x;
-				vy = geoms[g].parts[h].y;
-				if (method != "geo") {
-					deg2rad(vx);
-					deg2rad(vy);
-				}
-				size_t nseg = vx.size() - 1;
-				for (size_t i=0; i<np; i++) {
-					if (d[i] != 0) {
-						if (inside[i] == 1) {
-							d[i] = 0;
-						} else {
-							for (size_t j=0; j<nseg; j++) {
-								d[i] = std::min(d[i],
-									d2seg(x[i], y[i], vx[j], vy[j], vx[j+1], vy[j+1], r));
-							}
-						}
-					}
-				}
-				size_t nh = geoms[g].parts[h].nHoles();
-				for (size_t k=0; k < nh; k++) {
-					vx = geoms[g].parts[h].holes[k].x;
-					vy = geoms[g].parts[h].holes[k].y;
-					if (method != "geo") {
-						deg2rad(vx);
-						deg2rad(vy);
-					}
-					size_t nseg = vx.size() - 1;
-					for (size_t i=0; i<np; i++) {
-						if (d[i] != 0) { // && (inside[i] == 0)) {
-							for (size_t j=0; j<nseg; j++) {
-								d[i] = std::min(d[i],
-									d2seg(x[i], y[i], vx[j], vy[j], vx[j+1], vy[j+1], r));
-							}
-						}
-					}
-				}
-			}
-			if ((method == "geo") && (m != 1)) {
-				for (double& v : d) v *= m;
+	std::vector<double> d(np * ng, NAN);
+	for (size_t g=0; g<ng; g++) {
+		const LonLatSegments sg = get_segments(geoms[g], method);
+		size_t guess = LonLatSegments::npos;
+		for (size_t i=0; i<np; i++) {
+			if (std::isnan(xy[0][i]) || std::isnan(xy[1][i])) continue;
+			const size_t k = transp ? g * np + i : i * ng + g;
+			if ((!inside.empty()) && inside[g * np + i]) {
+				d[k] = 0;
+			} else {
+				d[k] = sg.distance(xy[0][i], xy[1][i], std::numeric_limits<double>::infinity(), guess) * m;
 			}
 		}
-	} else if (type() == "lines") {
-		for (size_t g=0; g<ng; g++) {
-			size_t nparts = geoms[g].size();
-			for (size_t h=0; h<nparts; h++) {
-				vx = geoms[g].parts[h].x;
-				vy = geoms[g].parts[h].y;
-				if (method != "geo") {
-					deg2rad(vx);
-					deg2rad(vy);
-				}
-				size_t nseg = vx.size() - 1;
-				for (size_t i=0; i<np; i++) {
-					for (size_t j=0; j<nseg; j++) {
-						d[i] = std::min(d[i],
-							d2seg(x[i], y[i], vx[j], vy[j], vx[j+1], vy[j+1], r));
-					}
-				}
-			}
-		}
-		if ((method == "geo") && (m != 1)) {
-			for (double& v : d) v *= m;
-		}
-
-	} else { // if (type() == "points") {
-		std::vector<std::vector<double>> pts = coordinates();
-		if (method != "geo") {
-			deg2rad(pts[0]);
-			deg2rad(pts[1]);
-		}
-		d = pointdistance(x, y, pts[0], pts[1], false, m, true, method);
 	}
-
 	return d;
 }
-}
-*/
+
 
 std::vector<double> SpatVector::distance(SpatVector x, bool pairwise, std::string unit, const std::string method, bool use_nodes, SpatOptions &opt) {
 
@@ -475,38 +201,22 @@ std::vector<double> SpatVector::distance(SpatVector x, bool pairwise, std::strin
 	} else if ((gtype == "points") || (xtype == "points")) {
 		if (lonlat) {
 			// not yet ok for multi-points
+			if (pairwise) {
+				// one of these may have a single geometry
+				size_t n = std::max(s, sx);
+				d.reserve(n);
+				for (size_t i=0; i<n; i++) {
+					SpatVector a = subset_rows((long)(s == 1 ? 0 : i));
+					SpatVector b = x.subset_rows((long)(sx == 1 ? 0 : i));
+					std::vector<double> dd = gtype == "points" ? b.distLonLat(a, unit, method, false) : a.distLonLat(b, unit, method, false);
+					d.push_back(*std::min_element(dd.begin(), dd.end()));
+				}
+				return d;
+			}
 			if (gtype == "points") {
-//				std::vector<std::vector<double>> xy = coordinates();
-				if (pairwise) {
-					std::vector<double> out;
-					out.reserve(size());
-					for (size_t i=0; i<size(); i++) {
-						SpatVector p = subset_rows(i);	
-						SpatVector xp = x.subset_rows(i);	
-						std::vector<double> d = xp.distLonLat(p, unit, method, false);	
-						auto min_it = std::min_element(d.begin(), d.end());
-						out.push_back(*min_it);
-					} 
-					return out;					
-				} else {
-					return x.distLonLat(*this, unit, method, false);	
-				}
+				return x.distLonLat(*this, unit, method, false);
 			} else {
-//				std::vector<std::vector<double>> xy = x.coordinates();
-				if (pairwise) {
-					std::vector<double> out;
-					out.reserve(size());
-					for (size_t i=0; i<size(); i++) {
-						SpatVector p = subset_rows(i);	
-						SpatVector xp = x.subset_rows(i);	
-						std::vector<double> d = p.distLonLat(xp, unit, method, false);	
-						auto min_it = std::min_element(d.begin(), d.end());
-						out.push_back(*min_it);
-					} 
-					return out;					
-				} else {
-					return distLonLat(x, unit, method, true);					
-				}
+				return distLonLat(x, unit, method, true);
 			}
 		} else {
 			return geos_distance(x, pairwise, "", m);
@@ -514,50 +224,20 @@ std::vector<double> SpatVector::distance(SpatVector x, bool pairwise, std::strin
 	} else {
 		if (lonlat) {
 
+			LonLatGeoms g1(*this, method);
+			LonLatGeoms g2(x, method);
 			if (pairwise) {
-				d.reserve(size());
-				for (size_t i=0; i<size(); i++) {
-					SpatVector p = subset_rows(i);	
-					SpatVector xp = x.subset_rows(i);	
-					double d1 = polDistLonLat(p, xp, unit, method);	
-					double d2 = polDistLonLat(xp, p, unit, method);
-					d.push_back(std::min(d1, d2));
-				} 
-				return d;
-			}
-
-			size_t n = size() * x.size();
-			d.reserve(n);
-
-/*
-			std::vector<std::vector<double>> e1, e2;
-			e1.reserve(n);
-			for (size_t g=0; g<n; g++) {
-				e1.push_back(geoms[g].extent.asVector());
-			}
-			e2.reserve(x.size());
-			for (size_t g=0; g<x.size(); g++) {
-				e2.push_back(x.geoms[g].extent.asVector());
-			}
-			std::vector<std::vector<size_t>> idx = get_index(e1, e2);
-*/
-
-			for (size_t i=0; i<size(); i++) {
-				SpatVector tmp1 = subset_rows( (long)i);
-//				std::vector<std::vector<double>> xy1 = tmp1.coordinates();
-				for (size_t j=0; j<x.size(); j++) {
-					SpatVector tmp2 = x.subset_rows(long(j));
-//					std::vector<double> d1 = tmp2.distLonLat(xy1[0], xy1[1], unit, method, false);
-//					std::vector<std::vector<double>> xy2 = tmp2.coordinates();
-//					std::vector<double> d2 = tmp1.distLonLat(xy2[0], xy2[1], unit, method, false);
-//					std::vector<double> d1 = tmp2.distLonLat(tmp1, unit, method, false);
-//					std::vector<double> d2 = tmp1.distLonLat(tmp2, unit, method, false);
-//					d.push_back(std::min(vmin(d1, false), vmin(d2, false)));
-
-					double d1 = polDistLonLat(tmp2, tmp1, unit, method);	
-					double d2 = polDistLonLat(tmp1, tmp2, unit, method);
-
-					d.push_back(std::min(d1, d2));
+				size_t n = std::max(s, sx);
+				d.reserve(n);
+				for (size_t i=0; i<n; i++) {
+					d.push_back(m * g1.distance(s == 1 ? 0 : i, g2, sx == 1 ? 0 : i));
+				}
+			} else {
+				d.reserve(s * sx);
+				for (size_t i=0; i<s; i++) {
+					for (size_t j=0; j<sx; j++) {
+						d.push_back(m * g1.distance(i, g2, j));
+					}
 				}
 			}
 		} else {
@@ -727,87 +407,44 @@ std::vector<double> SpatVector::distance(bool sequential, std::string unit, cons
 				return(d);	
 			}
 			size_t n = size();
-			d.reserve(n);
+			if (n < 2) return d;
+			LonLatGeoms g(*this, method);
 
-
+			// first and second geometry
+			std::vector<size_t> first, second;
 			if (sequential) {
-
-				n -= 1;
-//				std::vector<std::vector<size_t>> idx;
-#if defined(USE_TBB)
-				if (opt.parallel) {
-					d.resize(n);
-					terra_parallel_for(opt, tbb::blocked_range<size_t>(0, n),
-					[&](const tbb::blocked_range<size_t>& range) {
-						for (size_t i = range.begin(); i != range.end(); i++) {
-							SpatVector tmp1 = subset_rows((long)i);
-							SpatVector tmp2 = subset_rows((long)i+1);
-							double d1 = polDistLonLat(tmp2, tmp1, unit, method);
-							double d2 = polDistLonLat(tmp1, tmp2, unit, method);
-							d[i] = std::min(d1, d2);
-						}
-					});
-				} else {
-					SpatVector tmp1 = subset_rows(0);
-					for (size_t i=0; i<n; i++) {
-						SpatVector tmp2 = subset_rows( (long)i+1 );
-						double d1 = polDistLonLat(tmp2, tmp1, unit, method);
-						double d2 = polDistLonLat(tmp1, tmp2, unit, method);
-						d.push_back(std::min(d1, d2));
-						tmp1 = tmp2;
-					}
+				for (size_t i=1; i<n; i++) {
+					first.push_back(i-1);
+					second.push_back(i);
 				}
-#else
-				SpatVector tmp1 = subset_rows(0);
-				for (size_t i=0; i<n; i++) {
-					SpatVector tmp2 = subset_rows( (long)i+1 );
-					double d1 = polDistLonLat(tmp2, tmp1, unit, method);
-					double d2 = polDistLonLat(tmp1, tmp2, unit, method);
-					d.push_back(std::min(d1, d2));
-					tmp1 = tmp2;
-				}
-#endif				
-			} else {  // not sequential
-				size_t s = size();
-				size_t n = ((s-1) * s)/2;
-				d.reserve(n);
-
-				std::vector<double> dst;
-				for (size_t i=0; i<(s-1); i++) {
-					SpatVector tmp1 = subset_rows(long(i));
-					dst.resize(s-i-1);
-
-#if defined(USE_TBB)
-					if (opt.parallel) {
-						terra_parallel_for(opt, tbb::blocked_range<size_t>((i+1), s),
-						[&](const tbb::blocked_range<size_t>& range) {
-							for (size_t j = range.begin(); j != range.end(); j++) {
-								SpatVector tmp2 = subset_rows( long(j) );
-								double d1 = polDistLonLat(tmp2, tmp1, unit, method);
-								double d2 = polDistLonLat(tmp1, tmp2, unit, method);
-								dst[j-i-1] = std::min(d1, d2);
-							}
-						});
-					} else {
-						for (size_t j=(i+1); j<s; j++) {
-							SpatVector tmp2 = subset_rows( long(j) );
-							double d1 = polDistLonLat(tmp2, tmp1, unit, method);
-							double d2 = polDistLonLat(tmp1, tmp2, unit, method);
-							dst[j-i-1] = std::min(d1, d2);
-						}						
+			} else {
+				first.reserve(((n-1) * n)/2);
+				second.reserve(((n-1) * n)/2);
+				for (size_t i=0; i<(n-1); i++) {
+					for (size_t j=(i+1); j<n; j++) {
+						first.push_back(i);
+						second.push_back(j);
 					}
-#else
-					for (size_t j=(i+1); j<s; j++) {
-						SpatVector tmp2 = subset_rows( long(j) );
-						double d1 = polDistLonLat(tmp2, tmp1, unit, method);
-						double d2 = polDistLonLat(tmp1, tmp2, unit, method);
-						dst[j-i-1] = std::min(d1, d2);
-					}
-#endif
-					d.insert(d.end(), dst.begin(), dst.end());
-
 				}
 			}
+			d.resize(first.size());
+			auto fun = [&](size_t start, size_t end) {
+				for (size_t i=start; i<end; i++) {
+					d[i] = m * g.distance(first[i], g, second[i]);
+				}
+			};
+#if defined(USE_TBB)
+			if (opt.parallel) {
+				terra_parallel_for(opt, tbb::blocked_range<size_t>(0, d.size()),
+				[&](const tbb::blocked_range<size_t>& range) {
+					fun(range.begin(), range.end());
+				});
+			} else {
+				fun(0, d.size());
+			}
+#else
+			fun(0, d.size());
+#endif
 		} else {
 			return geos_distance(sequential, "", m);
 		}
@@ -1815,47 +1452,41 @@ SpatVector SpatVector::thin_geoms(double d, std::string unit, SpatOptions &opt) 
 
 	std::string gtype = type();
 
+	// A geometry is kept if it is not near one that was kept before
+	std::vector<size_t> keep;
 	if (gtype == "points") {
 		std::vector<std::vector<double>> pts = coordinates();
-		std::vector<double> &px = pts[0];
-		std::vector<double> &py = pts[1];
-
-		std::vector<size_t> keep;
-		keep.push_back(0);
-
-		if (lonlat) {
-			for (size_t i = 1; i < n; i++) {
-				bool far_enough = true;
-				for (size_t j = 0; j < keep.size(); j++) {
-					size_t k = keep[j];
-					if (distLonlat(px[i], py[i], px[k], py[k]) < d_internal) {
-						far_enough = false;
-						break;
-					}
-				}
-				if (far_enough) {
-					keep.push_back(i);
-				}
+		std::vector<size_t> gid;
+		gid.reserve(pts[0].size());
+		for (size_t i=0; i<n; i++) {
+			for (size_t j=0; j<geoms[i].size(); j++) {
+				gid.insert(gid.end(), geoms[i].parts[j].x.size(), i);
 			}
-		} else {
-			for (size_t i = 1; i < n; i++) {
-				bool far_enough = true;
-				for (size_t j = 0; j < keep.size(); j++) {
-					size_t k = keep[j];
-					if (distance_plane(px[i], py[i], px[k], py[k]) < d_internal) {
-						far_enough = false;
-						break;
-					}
-				}
-				if (far_enough) {
-					keep.push_back(i);
+		}
+		const LonLatTree tree(pts[0], pts[1], lonlat ? "geo" : "planar");
+		std::vector<bool> removed(n, false);
+		std::vector<std::pair<size_t, double>> near;
+		size_t j = 0;
+		for (size_t i=0; i<n; i++) {
+			if (!removed[i]) keep.push_back(i);
+			for (; (j < gid.size()) && (gid[j] == i); j++) {
+				if (removed[i]) continue;
+				tree.within(pts[0][j], pts[1][j], d_internal, [&](size_t k) { return (gid[k] <= i) || removed[gid[k]]; }, near);
+				for (size_t k=0; k<near.size(); k++) {
+					if (near[k].second < d_internal) removed[gid[near[k].first]] = true;
 				}
 			}
 		}
-		out = subset_rows(keep);
+	} else if (lonlat) {
+		LonLatGeoms g(*this, "geo");
+		for (size_t i=0; i<n; i++) {
+			bool far_enough = true;
+			for (size_t j=0; far_enough && (j<keep.size()); j++) {
+				far_enough = !(g.distance(i, g, keep[j], d_internal) < d_internal);
+			}
+			if (far_enough) keep.push_back(i);
+		}
 	} else {
-		// lines and polygons: distance() returns in the user's unit
-		std::vector<size_t> keep;
 		keep.push_back(0);
 		for (size_t i = 1; i < n; i++) {
 			SpatVector vi = subset_rows((long)i);
@@ -1872,11 +1503,68 @@ SpatVector SpatVector::thin_geoms(double d, std::string unit, SpatOptions &opt) 
 				keep.push_back(i);
 			}
 		}
-		out = subset_rows(keep);
+	}
+	return subset_rows(keep);
+}
+
+
+// The points that are within distance d (m), or the k nearest points if d <= 0
+// Returns {from, to} if d > 0, otherwise {to} with k values for each point; NA if there is none
+std::vector<std::vector<double>> SpatVector::nearby(SpatVector v, bool within, double d, size_t k, bool symmetrical, const std::string method) {
+
+	std::vector<std::vector<double>> out;
+	if (within) {
+		v = *this;
+	} else if (!srs.is_same(v.srs, false)) {
+		setError("CRSs do not match");
+		return out;
+	}
+	if ((type() != "points") || (v.type() != "points")) {
+		setError("nearby can only be used with points");
+		return out;
+	}
+	if ((method != "geo") && (method != "haversine") && (method != "cosine")) {
+		setError("invalid method. Must be 'geo', 'haversine' or 'cosine'");
+		return out;
+	}
+	std::vector<std::vector<double>> p = coordinates();
+	std::vector<std::vector<double>> q = v.coordinates();
+	const size_t n = p[0].size();
+	if ((n != size()) || (q[0].size() != v.size())) {
+		setError("nearby cannot be used with multi-points");
+		return out;
+	}
+	const bool lonlat = is_lonlat();
+	double m = 1;
+	if (!srs.m_dist(m, lonlat, "m")) {
+		setError("invalid unit");
+		return out;
+	}
+	const LonLatTree tree(q[0], q[1], lonlat ? method : "planar");
+
+	if (d > 0) {
+		out.resize(2);
+		std::vector<std::pair<size_t, double>> near;
+		for (size_t i=0; i<n; i++) {
+			tree.within(p[0][i], p[1][i], d / m, [&](size_t j) { return within && (symmetrical ? (j <= i) : (j == i)); }, near);
+			for (size_t j=0; j<near.size(); j++) {
+				out[0].push_back(i);
+				out[1].push_back(near[j].first);
+			}
+		}
+	} else {
+		out.resize(1);
+		out[0].reserve(n * k);
+		std::vector<std::pair<double, size_t>> near;
+		for (size_t i=0; i<n; i++) {
+			tree.knearest(p[0][i], p[1][i], k, std::numeric_limits<double>::infinity(), [&](size_t j) { return within && (j == i); }, near);
+			for (size_t j=0; j<k; j++) {
+				out[0].push_back(j < near.size() ? (double)near[j].second : NAN);
+			}
+		}
 	}
 	return out;
 }
-
 
 
 std::vector<int> SpatVector::pointInPolygonGeo(std::vector<double> &x, std::vector<double> &y) {
@@ -1887,47 +1575,28 @@ std::vector<int> SpatVector::pointInPolygonGeo(std::vector<double> &x, std::vect
 	out.assign(ng * np, 0);
 	if (type() != "polygons") return out;
 
-	static const double D2R = M_PI / 180.0;
-
 	for (size_t g = 0; g < ng; g++) {
-		// Prepare every ring (outer + holes of every part) once for this
-		// geometry. The per-edge cross-products and lat bounds are
-		// expensive to compute but independent of the test points
-		size_t nparts = geoms[g].size();
-		std::vector<PipGeoRing> rings;
-		rings.reserve(nparts * 2);
-		for (size_t h = 0; h < nparts; h++) {
+		// Prepare the edges of all rings (outer + holes of every part) once for this geometry
+		PipGeoIndex index;
+		auto add_ring = [&](const std::vector<double> &rx, const std::vector<double> &ry) {
 			PipGeoRing r;
-			prepare_pip_geo_ring(geoms[g].parts[h].x, geoms[g].parts[h].y, r);
-			if (!r.Nx.empty()) rings.push_back(std::move(r));
-			size_t nh = geoms[g].parts[h].nHoles();
-			for (size_t k = 0; k < nh; k++) {
-				PipGeoRing rh;
-				prepare_pip_geo_ring(geoms[g].parts[h].holes[k].x, geoms[g].parts[h].holes[k].y, rh);
-				if (!rh.Nx.empty()) rings.push_back(std::move(rh));
+			prepare_pip_geo_ring(rx, ry, r);
+			index.add_ring(r);
+		};
+		for (size_t h = 0; h < geoms[g].size(); h++) {
+			add_ring(geoms[g].parts[h].x, geoms[g].parts[h].y);
+			for (size_t k = 0; k < geoms[g].parts[h].nHoles(); k++) {
+				add_ring(geoms[g].parts[h].holes[k].x, geoms[g].parts[h].holes[k].y);
 			}
 		}
-		if (rings.empty()) continue;
-
+		if (index.empty()) continue;
+		index.build();
 		for (size_t j = 0; j < np; j++) {
-			double px = x[j];
-			double py = y[j];
-			double rpl = px * D2R;
-			double cp = cos(rpl);
-			double sp = sin(rpl);
-			double rpt = py * D2R;
-			bool inside = false;
-			for (const PipGeoRing &r : rings) {
-				if (pip_geo_in_ring_prepared(px, py, cp, sp, rpt, r)) {
-					inside = !inside;
-				}
-			}
-			out[g * np + j] = inside ? 1 : 0;
+			out[g * np + j] = index.inside(x[j], y[j]) ? 1 : 0;
 		}
 	}
 	return out;
 }
-
 
 
 std::vector<int> SpatVector::pointInPolygon(std::vector<double> &x, std::vector<double> &y) {

@@ -518,6 +518,7 @@ RCPP_MODULE(spat){
 		.method("line_merge", &SpatVector::line_merge)
 		.method("simplify", &SpatVector::simplify)
 		.method("thin_geoms", &SpatVector::thin_geoms)
+		.method("nearby", &SpatVector::nearby)
 		.method("thin_nodes", &SpatVector::thin_nodes)
 		//.method("shared_paths", &SpatVector::shared_paths)
 		.method("shared_paths", (SpatVector (SpatVector::*)(bool))( &SpatVector::shared_paths))

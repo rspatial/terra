@@ -221,3 +221,70 @@ for (m in c("haversine", "geo")) {
 	expect_equal(x1, x2)
 	expect_equal(which(!is.na(x1)), i[dmin[i] <= 2e6])
 }
+
+
+# nearest cell on the other side of the date line
+r <- rast(nrows=18, ncols=36)
+r[4:9, 1:15] <- 1
+xy <- crds(r, na.rm=FALSE)
+i <- which(!is.na(values(r)))
+for (m in c("haversine", "geo")) {
+	d <- apply(distance(xy, xy[i,], lonlat=TRUE, method=m), 1, min)
+	expect_equal(values(distance(r, method=m))[,1], d, tolerance=1e-8)
+}
+# buffer (geo)
+expect_equal(values(buffer(r, 2e6))[,1], d <= 2e6)
+x <- values(buffer(r, 2e6, background=5, include=FALSE))[,1]
+expect_true(all(is.na(x[i])))
+expect_equal(x[-i], ifelse(d[-i] <= 2e6, 1, 5))
+# direction does not depend on the number of blocks
+for (m in c("cosine", "geo")) {
+	expect_equal(values(direction(r, method=m)), values(direction(r, method=m, steps=6)))
+}
+
+# lines and polygons; the distance is the shortest distance to one of the segments
+v <- vect(system.file("ex/lux.shp", package="terra"))
+set.seed(1)
+p <- spatSample(ext(v) + 0.2, 20, lonlat=TRUE, as.points=TRUE)
+crs(p) <- crs(v)
+s <- disagg(as.lines(v[1:2]), segments=TRUE)
+for (m in c("haversine", "geo")) {
+	d <- distance(p, as.lines(v[1:2]), method=m)
+	ds <- distance(p, s, method=m)
+	expect_equal(apply(d, 1, min), apply(ds, 1, min), tolerance=1e-8)
+	expect_equal(distance(p[1:12], v, pairwise=TRUE, method=m), diag(distance(p[1:12], v, method=m)))
+	# one of the two has a single geometry
+	expect_equal(distance(p, v[3], pairwise=TRUE, method=m), distance(p, v[3], method=m)[,1])
+	expect_equal(distance(v[3], p, pairwise=TRUE, method=m), distance(p, v[3], method=m)[,1])
+}
+
+# nearest, nearby, and thin
+set.seed(2)
+xy1 <- cbind(runif(50, -180, 180), runif(50, -90, 90))
+xy2 <- cbind(runif(40, -180, 180), runif(40, -90, 90))
+for (crs in c("EPSG:4326", "EPSG:3857")) {
+	p1 <- vect(xy1, crs=crs)
+	p2 <- vect(xy2, crs=crs)
+	for (m in c("haversine", "geo")) {
+		d <- distance(p1, p2, method=m)
+		n <- nearest(p1, p2, method=m)
+		expect_equal(n$to_id, apply(d, 1, which.min))
+		expect_equal(n$distance, apply(d, 1, min), tolerance=1e-8)
+		expect_equal(unname(nearby(p1, p2, k=3, method=m)[,-1]), t(apply(d, 1, order))[,1:3])
+		mx <- quantile(d, 0.1)
+		expect_equivalent(nearby(p1, p2, distance=mx, method=m), which(d <= mx, arr.ind=TRUE))
+
+		d <- as.matrix(distance(p1, method=m))
+		diag(d) <- NA
+		n <- nearest(p1, method=m)
+		expect_equal(n$to_id, unname(apply(d, 1, which.min)))
+		expect_equal(unname(nearby(p1, k=2, method=m)[,-1]), unname(t(apply(d, 1, order))[,1:2]))
+	}
+	# geo
+	mx <- quantile(d, 0.1, na.rm=TRUE)
+	x <- as.matrix(distance(thin(p1, mx), method="geo"))
+	expect_true(all(x[lower.tri(x)] >= mx))
+	expect_true(nrow(x) < 50)
+}
+# as many neighbors as there are points
+expect_equal(dim(nearby(p1, p2[1:3], k=5)), c(50L, 4L))

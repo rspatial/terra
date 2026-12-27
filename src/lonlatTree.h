@@ -25,15 +25,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <utility>
 #include "geodesic.h"
+#include "geosphere.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
 
-// A kd-tree to find the point that is nearest to a location, for longitude/latitude
-// coordinates (degrees). The number of points that needs to be considered is
-// approximately log(n).
+// Search trees for (mostly) longitude/latitude coordinates (degrees)
+//
+// LonLatTree      to find the nearest point(s)
+// LonLatSegments  to find the distance to the nearest line segment
+//
+// ----------------------------------------------------------------------------
+// LonLatTree is a kd-tree. The number of points that needs to be considered to find the
+// nearest point is approximately log(n).
 //
 // The points are stored as x, y, z coordinates on a sphere ("haversine" and "cosine")
 // or on an ellipsoid ("geo"), so that the poles and the date line need no special
@@ -49,6 +56,8 @@
 //
 // The nodes are in one vector: the root of the tree for the points [start, end) is at
 // the middle, with the two branches on either side. The search is thread-safe.
+//
+// With method "planar" the coordinates are used as they are.
 
 class LonLatTree {
 public:
@@ -63,6 +72,7 @@ public:
 	LonLatTree(const std::vector<double> &lon, const std::vector<double> &lat, const std::string &method, double a=6378137.0, double f=1/298.257223563) {
 		geo = method == "geo";
 		cosine = method == "cosine";
+		planar = method == "planar";
 		if (geo) {
 			geod_init(&g, a, f);
 			const double b = a * (1 - f);
@@ -95,6 +105,12 @@ public:
 	size_t id(size_t pos) const { return nodes[pos].id; }
 
 	void to_xyz(const double &lon, const double &lat, double *c) const {
+		if (planar) {
+			c[0] = lon;
+			c[1] = lat;
+			c[2] = 0;
+			return;
+		}
 		const double sy = sin(lat * D2R);
 		const double cy = cos(lat * D2R);
 		// radius of curvature in the prime vertical
@@ -109,6 +125,11 @@ public:
 			double d, azi1, azi2;
 			geod_inverse(&g, lat, lon, y[pos], x[pos], &d, &azi1, &azi2);
 			return d;
+		}
+		if (planar) {
+			const double dx = lon - x[pos];
+			const double dy = lat - y[pos];
+			return sqrt(dx * dx + dy * dy);
 		}
 		const double y1 = lat * D2R;
 		const double y2 = y[pos] * D2R;
@@ -135,7 +156,7 @@ public:
 		s.bound = max_chord2(maxdist);
 		if (guess1 != npos) test(guess1, s);
 		if ((guess2 != npos) && (guess2 != guess1)) test(guess2, s);
-		search(0, nodes.size(), s);
+		search(s);
 		if ((!geo) && (s.best.pos != npos)) {
 			s.best.dist = distance(lon, lat, s.best.pos);
 		}
@@ -159,8 +180,58 @@ public:
 		} else {
 			s.bound = chord2(p.pos, s.c) * (1 + 1e-12) + 1e-24;
 		}
-		search(0, nodes.size(), s);
+		search(s);
 		return s.best.pos;
+	}
+
+	// The k nearest points, sorted by distance (and by id if there are ties). The pairs have the
+	// distance and the index in the coordinates used to create the tree.
+	// Points for which skip(id) is true, or that are further than maxdist, are ignored.
+	template <class Skip>
+	void knearest(const double &lon, const double &lat, const size_t &k, const double &maxdist, Skip skip, std::vector<std::pair<double, size_t>> &out) const {
+		out.clear();
+		if (std::isnan(lon) || std::isnan(lat) || (k == 0)) return;
+		double c[3];
+		to_xyz(lon, lat, c);
+		double bound = max_chord2(maxdist);
+		auto f = [&](const size_t &i) {
+			if (chord2(i, c) > bound) return;
+			const size_t id = nodes[i].id;
+			if (skip(id)) return;
+			const std::pair<double, size_t> p(distance(lon, lat, i), id);
+			if (p.first > maxdist) return;
+			// the first element is the one that is furthest away
+			if (out.size() == k) {
+				if (!(p < out.front())) return;
+				std::pop_heap(out.begin(), out.end());
+				out.back() = p;
+			} else {
+				out.push_back(p);
+			}
+			std::push_heap(out.begin(), out.end());
+			if (out.size() == k) bound = std::min(bound, max_chord2(out.front().first));
+		};
+		visit(0, nodes.size(), c, bound, f);
+		std::sort_heap(out.begin(), out.end());
+	}
+
+	// All points within a distance, sorted by id
+	template <class Skip>
+	void within(const double &lon, const double &lat, const double &maxdist, Skip skip, std::vector<std::pair<size_t, double>> &out) const {
+		out.clear();
+		if (std::isnan(lon) || std::isnan(lat)) return;
+		double c[3];
+		to_xyz(lon, lat, c);
+		const double bound = max_chord2(maxdist);
+		auto f = [&](const size_t &i) {
+			if (chord2(i, c) > bound) return;
+			const size_t id = nodes[i].id;
+			if (skip(id)) return;
+			const double d = distance(lon, lat, i);
+			if (d <= maxdist) out.push_back(std::make_pair(id, d));
+		};
+		visit(0, nodes.size(), c, bound, f);
+		std::sort(out.begin(), out.end());
 	}
 
 
@@ -184,6 +255,7 @@ private:
 
 	bool geo = false;
 	bool cosine = false;
+	bool planar = false;
 	double axis = 1;
 	double e2 = 0;
 	double Rmax = 1;
@@ -216,7 +288,10 @@ private:
 
 	// The square of the longest possible chord for a distance (m), and a bit
 	// more to allow for rounding errors
-	double max_chord2(const double &d) const {
+	double max_chord2(double d) const {
+		if (planar) return d * d * (1 + 1e-9);
+		// "cosine" distances are not precise if they are small
+		if (cosine) d += 0.2;
 		const double radius = geo ? Rmax : R;
 		const double h = d / (2 * radius);
 		double chord = h < (0.5 * M_PI) ? sin(h) : 1;
@@ -257,28 +332,287 @@ private:
 		}
 	}
 
-	void search(const size_t start, const size_t end, Search &s) const {
+	void search(Search &s) const {
+		auto f = [&](const size_t &i) { test(i, s); };
+		visit(0, nodes.size(), s.c, s.bound, f);
+	}
+
+	// call f for all nodes that may be within the (squared) distance "bound" of c. f can lower the bound
+	template <class F>
+	void visit(const size_t start, const size_t end, const double *c, const double &bound, F &f) const {
 		if ((end - start) <= leaf) {
-			for (size_t i=start; i<end; i++) test(i, s);
+			for (size_t i=start; i<end; i++) f(i);
 			return;
 		}
 		const size_t mid = start + (end - start) / 2;
 		const uint8_t k = nodes[mid].split;
-		const double d = s.c[k] - nodes[mid].c[k];
+		const double d = c[k] - nodes[mid].c[k];
 		// first the side that the location is in, the other side only if it is near enough
 		if (d < 0) {
-			search(start, mid, s);
+			visit(start, mid, c, bound, f);
 		} else {
-			search(mid+1, end, s);
+			visit(mid+1, end, c, bound, f);
 		}
-		if ((d * d) <= s.bound) {
-			test(mid, s);
+		if ((d * d) <= bound) {
+			f(mid);
 			if (d < 0) {
-				search(mid+1, end, s);
+				visit(mid+1, end, c, bound, f);
 			} else {
-				search(start, mid, s);
+				visit(start, mid, c, bound, f);
 			}
 		}
+	}
+};
+
+
+// ----------------------------------------------------------------------------
+// A tree of the segments of lines or polygons, to find the distance to the nearest one.
+//
+// The segments are great circle arcs on a sphere with radius 1. Each node of the tree has a
+// box (x, y, z) around its segments, and the straight-line distance to that box is used to
+// ignore segments that are further away than the nearest one so far.
+//
+// "geo" distances are computed with dist2segment_geo_ell. These can be smaller than
+// the distance on a sphere with the ellipsoid's semi-major axis "a" as radius,
+// but not smaller than (1 - e2) times that distance.
+
+class LonLatSegments {
+public:
+	static constexpr size_t npos = std::numeric_limits<size_t>::max();
+
+	LonLatSegments(const std::string &method="haversine", double a=6378137.0, double f=1/298.257223563) {
+		geo = method == "geo";
+		if (geo) {
+			radius = a;
+			scale = 1 - f * (2 - f);
+			geod_init(&g, a, f);
+		}
+	}
+
+	// add the segments between consecutive nodes
+	void add(const std::vector<double> &lon, const std::vector<double> &lat) {
+		for (size_t i=1; i<lon.size(); i++) {
+			if (std::isnan(lon[i-1]) || std::isnan(lat[i-1]) || std::isnan(lon[i]) || std::isnan(lat[i])) continue;
+			Segment s;
+			s.x1 = lon[i-1];
+			s.y1 = lat[i-1];
+			s.x2 = lon[i];
+			s.y2 = lat[i];
+			to_xyz(s.x1, s.y1, s.a);
+			to_xyz(s.x2, s.y2, s.b);
+			cross(s.a, s.b, s.n);
+			const double len = sqrt(dot(s.n, s.n));
+			// no direction if the nodes are the same (or opposite)
+			s.arc = len > 1e-15;
+			for (size_t k=0; k<3; k++) s.n[k] = s.arc ? s.n[k] / len : 0;
+			segs.push_back(s);
+		}
+	}
+
+	// to be called after adding all segments
+	void build() {
+		nodes.clear();
+		if (!segs.empty()) {
+			nodes.reserve(segs.size());
+			build(0, segs.size());
+		}
+	}
+
+	bool empty() const { return segs.empty(); }
+
+	// The distance (m) to the nearest segment, or infinite if there is none within maxdist.
+	// "guess" is the position of a segment that may be near (or npos). It is set to the nearest segment.
+	double distance(const double &lon, const double &lat, const double &maxdist, size_t &guess) const {
+		Search s;
+		s.lon = lon;
+		s.lat = lat;
+		to_xyz(lon, lat, s.p);
+		s.dist = maxdist;
+		s.bound = max_chord2(maxdist);
+		if (guess < segs.size()) test(guess, s);
+		if (!nodes.empty()) search(0, s);
+		if (s.best == npos) return std::numeric_limits<double>::infinity();
+		guess = s.best;
+		if (!geo) {
+			s.dist = 2 * asin(std::min(1.0, sqrt(s.bound) / 2)) * radius;
+			if (s.dist > maxdist) return std::numeric_limits<double>::infinity();
+		}
+		return s.dist;
+	}
+
+	// a distance (m) that is not larger than the distance between any two segments of x and this
+	double min_distance(const LonLatSegments &x) const {
+		if (nodes.empty() || x.nodes.empty()) return std::numeric_limits<double>::infinity();
+		double d2 = 0;
+		for (size_t k=0; k<3; k++) {
+			const double d = std::max(nodes[0].mn[k] - x.nodes[0].mx[k], x.nodes[0].mn[k] - nodes[0].mx[k]);
+			if (d > 0) d2 += d * d;
+		}
+		return std::max(0.0, 2 * asin(std::min(1.0, sqrt(d2) / 2)) * radius * scale - 0.01);
+	}
+
+private:
+	struct Segment {
+		double x1, y1, x2, y2; // degrees
+		double a[3], b[3], n[3];  // end nodes, and normal
+		bool arc;
+	};
+	struct Node {
+		double mn[3], mx[3];
+		size_t start, end;
+		size_t right;  // the left branch is the next node; zero for a leaf
+	};
+	struct Search {
+		double lon, lat;
+		double p[3];
+		double dist;
+		double bound;
+		size_t best = npos;
+	};
+
+	static constexpr double D2R = 0.017453292519943295;
+	static constexpr size_t leaf = 4;
+	bool geo = false;
+	double radius = 6378137.0;
+	double scale = 1;
+	struct geod_geodesic g;
+	std::vector<Segment> segs;
+	std::vector<Node> nodes;
+
+	static double dot(const double *a, const double *b) {
+		return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+	}
+	static void cross(const double *a, const double *b, double *n) {
+		n[0] = a[1]*b[2] - a[2]*b[1];
+		n[1] = a[2]*b[0] - a[0]*b[2];
+		n[2] = a[0]*b[1] - a[1]*b[0];
+	}
+	static double chord2(const double *a, const double *b) {
+		const double d0 = a[0] - b[0];
+		const double d1 = a[1] - b[1];
+		const double d2 = a[2] - b[2];
+		return d0*d0 + d1*d1 + d2*d2;
+	}
+	static void to_xyz(const double &lon, const double &lat, double *c) {
+		const double cy = cos(lat * D2R);
+		c[0] = cy * cos(lon * D2R);
+		c[1] = cy * sin(lon * D2R);
+		c[2] = sin(lat * D2R);
+	}
+
+	// squared longest possible straight-line distance, on a sphere with radius 1, for a distance (m)
+	double max_chord2(const double &d) const {
+		const double h = d / (2 * radius * scale);
+		const double chord = (h < (0.5 * M_PI) ? 2 * sin(h) : 2) + 1e-10;
+		return chord * chord;
+	}
+
+	// squared straight-line distance to the nearest point on a segment
+	static double chord2(const double *p, const Segment &s) {
+		if (s.arc) {
+			double t[3];
+			cross(s.n, s.a, t);
+			if (dot(t, p) >= 0) {
+				cross(s.b, s.n, t);
+				if (dot(t, p) >= 0) {
+					const double d = dot(s.n, p);
+					const double d2 = std::min(1.0, d * d);
+					return 2 * d2 / (1 + sqrt(1 - d2));
+				}
+			}
+		}
+		return std::min(chord2(p, s.a), chord2(p, s.b));
+	}
+
+	size_t build(const size_t start, const size_t end) {
+		const size_t id = nodes.size();
+		nodes.push_back(Node());
+		Node nd;
+		for (size_t k=0; k<3; k++) {
+			nd.mn[k] = 2;
+			nd.mx[k] = -2;
+		}
+		double cmn[3] = {2, 2, 2};
+		double cmx[3] = {-2, -2, -2};
+		for (size_t i=start; i<end; i++) {
+			const Segment &s = segs[i];
+			// the arc is at most this far from the straight line between the nodes
+			const double bulge = 1 - sqrt(std::max(0.0, 1 - chord2(s.a, s.b) / 4)) + 1e-15;
+			for (size_t k=0; k<3; k++) {
+				nd.mn[k] = std::min(nd.mn[k], std::min(s.a[k], s.b[k]) - bulge);
+				nd.mx[k] = std::max(nd.mx[k], std::max(s.a[k], s.b[k]) + bulge);
+				cmn[k] = std::min(cmn[k], s.a[k] + s.b[k]);
+				cmx[k] = std::max(cmx[k], s.a[k] + s.b[k]);
+			}
+		}
+		nd.start = start;
+		nd.end = end;
+		nd.right = 0;
+		if ((end - start) > leaf) {
+			size_t k = 0;
+			for (size_t i=1; i<3; i++) {
+				if ((cmx[i] - cmn[i]) > (cmx[k] - cmn[k])) k = i;
+			}
+			const size_t mid = start + (end - start) / 2;
+			std::nth_element(segs.begin()+start, segs.begin()+mid, segs.begin()+end,
+				[k](const Segment &a, const Segment &b) { return (a.a[k] + a.b[k]) < (b.a[k] + b.b[k]); });
+			build(start, mid);
+			nd.right = build(mid, end);
+		}
+		nodes[id] = nd;
+		return id;
+	}
+
+	static double box_chord2(const Node &nd, const double *p) {
+		double d2 = 0;
+		for (size_t k=0; k<3; k++) {
+			const double d = std::max(nd.mn[k] - p[k], p[k] - nd.mx[k]);
+			if (d > 0) d2 += d * d;
+		}
+		return d2;
+	}
+
+	void test(const size_t &i, Search &s) const {
+		const Segment &sg = segs[i];
+		const double c = chord2(s.p, sg);
+		if (c > s.bound) return;
+		if (geo) {
+			if (i == s.best) return;
+			double d = dist2segment_geo_ell(s.lon, s.lat, sg.x1, sg.y1, sg.x2, sg.y2, radius, g);
+			if (std::isnan(d)) {
+				double d2, azi1, azi2;
+				geod_inverse(&g, s.lat, s.lon, sg.y1, sg.x1, &d, &azi1, &azi2);
+				geod_inverse(&g, s.lat, s.lon, sg.y2, sg.x2, &d2, &azi1, &azi2);
+				d = std::min(d, d2);
+			}
+			if ((d < s.dist) || ((s.best == npos) && (d <= s.dist))) {
+				s.best = i;
+				s.dist = d;
+				s.bound = std::min(s.bound, max_chord2(d));
+			}
+		} else if ((c < s.bound) || (s.best == npos)) {
+			s.best = i;
+			s.bound = c;
+		}
+	}
+
+	void search(const size_t &node, Search &s) const {
+		const Node &nd = nodes[node];
+		if (nd.right == 0) {
+			for (size_t i=nd.start; i<nd.end; i++) test(i, s);
+			return;
+		}
+		// first the nearest branch
+		size_t n1 = node + 1;
+		size_t n2 = nd.right;
+		double d1 = box_chord2(nodes[n1], s.p);
+		double d2 = box_chord2(nodes[n2], s.p);
+		if (d2 < d1) {
+			std::swap(n1, n2);
+			std::swap(d1, d2);
+		}
+		if (d1 <= s.bound) search(n1, s);
+		if (d2 <= s.bound) search(n2, s);
 	}
 };
 
