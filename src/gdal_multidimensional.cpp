@@ -398,7 +398,7 @@ bool parse_ncdf_time(SpatRasterSource &s, const std::string unit, const std::str
 			if (cal == "365") {
 				std::vector<int> ymd = getymd(origin);
 				for (size_t i=0; i<raw.size(); i++) out.push_back(
-						get_time_noleap(ymd[0], ymd[1], ymd[2], ymd[3], ymd[4], 0, raw[i], "minutes")
+						get_time_noleap(ymd[0], ymd[1], ymd[2], ymd[3], ymd[4], ymd[5], raw[i], "seconds")
 					);
 			} else {
 				offset = get_time_string(origin);

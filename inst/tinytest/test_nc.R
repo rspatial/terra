@@ -165,3 +165,29 @@ if (requireNamespace("ncdf4", quietly=TRUE)) {
 	}
 	file.remove(fym)
 }
+
+
+## --- noleap calendar with sub-daily time units -------------------------------
+if (requireNamespace("ncdf4", quietly=TRUE)) {
+	r <- rast(nrows=2, ncols=2, nlyr=3, vals=1:12)
+	time(r) <- as.POSIXct("2001-01-01", tz="UTC") + 0:2
+	fnl <- tempfile(fileext=".nc")
+
+	# 2004-02-28 plus 0 days, 12:34:00, and 1 day (there is no February 29)
+	secs <- c(0, 45240, 86400)
+	expected <- as.POSIXct(c("2004-02-28 00:00:00", "2004-02-28 12:34:00", "2004-03-01 00:00:00"), tz="UTC")
+	unit_secs <- c(seconds=1, minutes=60, hours=3600, days=86400)
+	for (unit in names(unit_secs)) {
+		writeCDF(r, fnl, overwrite=TRUE, varname="v")
+		nc <- ncdf4::nc_open(fnl, write=TRUE)
+		ncdf4::ncvar_put(nc, "time", secs / unit_secs[[unit]])
+		ncdf4::ncatt_put(nc, "time", "units", paste(unit, "since 2004-02-28 00:00:00"))
+		ncdf4::ncatt_put(nc, "time", "calendar", "noleap")
+		ncdf4::nc_close(nc)
+		for (md in c(FALSE, TRUE)) {
+			x <- rast(fnl, md=md)
+			expect_equal(as.numeric(time(x)), as.numeric(expected), info=paste(unit, md))
+		}
+	}
+	file.remove(fnl)
+}

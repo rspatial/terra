@@ -288,45 +288,33 @@ SpatTime_t get_time_noleap(int syear, int smonth, int sday, int shour, int smin,
 	double s = ssec + smin * 60 + shour * 3600 + (sday-1) * 86400;
 	s += md[smonth-1] * 86400;
 
-	double ndays;
 	if (step == "hours") {
-		ndays = (n + s/3600) / 24;
+		s += n * 3600;
 	} else if (step == "minutes") {
-		n += s/60;
-		ndays = n / 1440;
+		s += n * 60;
 	} else if (step == "seconds") {
-		ndays = (n+s) / 86400;
+		s += n;
 	} else if (step == "days") {
-		ndays = n + s/86400;
+		s += n * 86400;
 	} else {
 		return 0;
 	}
 
-	int year = ndays / 365;
-	double rem = ndays - year * 365;
-	if (rem < 0) {
-		year--;
-		rem = 365 + rem;
-	}
+	// whole seconds, to avoid losing the time of day to truncation
+	long long secs = std::llround(s);
+	long long ndays = floordiv(secs, 86400);
+	secs -= ndays * 86400;
+	long long year = floordiv(ndays, 365);
+	int day = ndays - year * 365;
 	int month;
-	for (month=1; month<13; month++) {
-		if (rem < md[month]) {
+	for (month=1; month<12; month++) {
+		if (day < md[month]) {
 			break;
 		}
 	}
+	day -= md[month-1];
 
-	rem -= md[month-1];
-	int day = rem;
-	rem -= day;
-	day++;
-	rem *= 24;
-	int hr = rem;
-	rem -= hr;
-	int mn = rem * 60;
-	rem -= mn;
-	int sc = rem * 60;
-
-	return get_time(year+syear, month, day, hr, mn, sc);
+	return get_time(year+syear, month, day+1, 0, 0, 0) + secs;
 }
 
 
