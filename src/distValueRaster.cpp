@@ -208,7 +208,7 @@ void dist_only_vals(std::vector<double> &d, std::vector<double> &dv, const std::
 		for (size_t i=rxs; i< v.size(); i++) {
 			if (!std::isnan(v[i])) {
 				d[i] = 0;
-				dv[i] = v[i];
+				dv[i] = NAN;
 			}
 		}
 		if (setNA) {
@@ -298,7 +298,7 @@ SpatRaster SpatRaster::distance_crds_vals(std::vector<double>& x, std::vector<do
 			if (maxdist > 0) {
 				if (m != 1) {
 					for (size_t j=0; j<dv.size(); j++) {
-						if ((d[j] / m) > maxdist) dv[j] = NAN;
+						if ((d[j] * m) > maxdist) dv[j] = NAN;
 					}
 				} else {
 					for (size_t j=0; j<dv.size(); j++) {
@@ -327,7 +327,7 @@ SpatRaster SpatRaster::distance_crds_vals(std::vector<double>& x, std::vector<do
 			if (maxdist > 0) {
 				if (m != 1) {
 					for (size_t j=0; j<dv.size(); j++) {
-						if ((d[j] / m) > maxdist) dv[j] = NAN;
+						if ((d[j] * m) > maxdist) dv[j] = NAN;
 					}
 				} else {
 					for (size_t j=0; j<dv.size(); j++) {

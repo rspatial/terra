@@ -188,3 +188,36 @@ expect_equal(terra::values(terra::distance(r, target=1, exclude=3))[,1], b)
 expect_true(all(is.na(terra::values(terra::distance(terra::setValues(r, NA))))))
 # all cells
 expect_true(all(terra::values(terra::distance(terra::setValues(r, 1))) == 0))
+
+
+# lon/lat raster distance: compare with all distances
+set.seed(3)
+r <- rast(nrows=18, ncols=36)
+pts <- cbind(c(runif(48, -180, 180), 179.9, -179.9), c(runif(48, -90, 90), 89.5, -89.5))
+v <- vect(pts, crs="EPSG:4326")
+for (m in c("haversine", "cosine", "geo")) {
+	d <- apply(distance(crds(r), pts, lonlat=TRUE, method=m), 1, min)
+	expect_equal(values(distance(r, v, method=m))[,1], d, tolerance=1e-8)
+	expect_equal(values(distance(r, v, method=m, unit="km"))[,1], d/1000, tolerance=1e-8)
+}
+
+# value of the nearest cell; also across the date line
+z <- rast(nrows=18, ncols=36)
+cells <- c(1, 40, 217, 300, 333, 401, 555, 648)
+z[cells] <- 1:8
+for (m in c("haversine", "geo")) {
+	d <- distance(crds(z, na.rm=FALSE), xyFromCell(z, cells), lonlat=TRUE, method=m)
+	dmin <- apply(d, 1, min)
+	x <- values(distance(z, values=TRUE, method=m))[,1]
+	# the cells with values are NA, irrespective of the number of blocks
+	expect_equal(which(is.na(x)), cells)
+	expect_equal(x, values(distance(z, values=TRUE, method=m, steps=5))[,1])
+	i <- (1:ncell(z))[-cells]
+	expect_equal(d[cbind(i, x[i])], dmin[i], tolerance=1e-8)
+
+	# maxdist is in the output unit
+	x1 <- values(distance(z, values=TRUE, method=m, maxdist=2e6))[,1]
+	x2 <- values(distance(z, values=TRUE, method=m, maxdist=2000, unit="km"))[,1]
+	expect_equal(x1, x2)
+	expect_equal(which(!is.na(x1)), i[dmin[i] <= 2e6])
+}

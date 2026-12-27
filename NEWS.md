@@ -9,12 +9,13 @@
 - `libVersion("tbb")` returned all library versions instead of the TBB availability flag
 - `rapp` with `circular=TRUE` and a custom function used the wrong layer range
 - `as.logical<SpatRaster>`, `as.bool`, `isTRUE`, `isFALSE`, `&`, `|` and `ifel` only considered cells with the value 1 as `TRUE`. Now, as in base R, all numbers except zero are `TRUE`
-
+- `distance<SpatRaster>` now use an exact algorithm for planar rasters with cells that are not square.
 
 ## enhancements
 
 - `svc()` now accepts a list of WKB raw vectors so mixed types can be kept in a collection
 - comparison operators now accept logical values, e.g. `x == TRUE`. As in base R, `TRUE` is compared as 1
+- `distance<SpatRaster>` and `distance<SpatRaster,SpatVector>` (points) are now much faster for lon/lat data.
 
 # version 1.9-67
 
