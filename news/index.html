@@ -44,9 +44,6 @@
 <code>tapp</code> with <code>index="yeardekads"</code> failed, and with <code>index="dekads"</code> the first dekad only had nine days</li>
 <li>
 <code>unwrap</code> changed the time step of a SpatRaster that also had units, depth or categories, and failed if the time step was “yearmonths”</li>
-<li>subsetting the layers of a SpatRaster with values in memory removed the time zone</li>
-<li>
-<code>fillTime</code> and <code>mergeTime</code> failed when <code>filename</code> was used</li>
 <li>the minutes and seconds of the origin of NetCDF time were ignored for “hours since” and “minutes since” with a <code>360_day</code> or <code>noleap</code> calendar</li>
 <li>
 <code>wrap</code>/<code>unwrap</code> of SpatRaster could lose precision in the extent <a href="https://github.com/rspatial/terra/pull/2269" class="external-link">#2269</a> by Eliot McIntire</li>
@@ -65,6 +62,8 @@
 <code>distance&lt;SpatRaster&gt;</code> now use an exact algorithm for planar rasters with cells that are not square.</li>
 <li>NetCDF time in “months since” was read as if the origin was January 1970, whatever the origin in the file <a href="https://github.com/rspatial/terra/issues/2272" class="external-link">#2272</a> <a href="https://github.com/rspatial/terra/pull/2273" class="external-link">#2273</a> by Claniel</li>
 <li>NetCDF time in “seconds since” with a <code>noleap</code> (<code>365_day</code>) calendar was read as if the unit was minutes, and the minutes and seconds of the time of day were wrong for all time units with that calendar</li>
+<li>
+<code>costDist</code> and <code>gridDist</code> returned wrong distances for lon/lat rasters that touch a pole (this could also crash R)</li>
 </ul></div>
 <div class="section level3">
 <h3 id="enhancements-1-9-69">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-69"></a></h3>

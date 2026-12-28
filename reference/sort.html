@@ -60,7 +60,7 @@ Or sort the records of SpatVector (or data.frame) by specifying the column numbe
 <dd><p>logical. If <code>TRUE</code>, sorting is in decreasing order</p></dd>
 
   <dt id="arg-order">order<a class="anchor" aria-label="anchor" href="#arg-order"></a></dt>
-<dd><p>logical. If <code>TRUE</code> the sorting order is returned instead of the sorted values</p></dd>
+<dd><p>logical. If <code>TRUE</code> the sorting order (layer numbers) is returned instead of the sorted values. Cells that are <code>NA</code> come last</p></dd>
 
   <dt id="arg-filename">filename<a class="anchor" aria-label="anchor" href="#arg-filename"></a></dt>
 <dd><p>character. Output filename</p></dd>
@@ -105,8 +105,8 @@ Or sort the records of SpatVector (or data.frame) by specifying the column numbe
 <span class="r-out co"><span class="r-pr">#&gt;</span> source(s)   : memory</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> varname     : elev</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> name        : elevation</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> min value   :         0</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> max value   :         1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> min value   :         1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> max value   :         2</span>
 <span class="r-in"><span><span class="fu"><a href="summarize-generics.html">which.min</a></span><span class="op">(</span><span class="va">r</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> class       : SpatRaster</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> size        : 90, 95, 1  (nrow, ncol, nlyr)</span>

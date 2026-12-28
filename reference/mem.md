@@ -40,8 +40,8 @@ mem_info(rast())
 #> Memory (GB) 
 #> ------------------------
 #> check threshold : 1 (memmin)
-#> available       : 14.11 (memmax)
-#> allowed (50%)   : 7.05
+#> available       : 13.78 (memmax)
+#> allowed (50%)   : 6.89
 #> needed (n=1)    : 0
 #> ------------------------
 #> proc in memory  : TRUE
@@ -49,5 +49,5 @@ mem_info(rast())
 #> ------------------------
 
 free_RAM()
-#> [1] 14793504
+#> [1] 14447192
 ```

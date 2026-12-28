@@ -26,7 +26,8 @@ tessellate(x, size, n, type="hexagon", flat_top=FALSE, align="fit", geo=NULL)
   positive number. The "across-flats" distance of a hexagon, or the
   center-to-center distance to the nearest neighbour in the dominant
   direction. The unit is the unit of the input crs, or meters for
-  longitude/latitude data. Size is approximate for polyhedrons
+  longitude/latitude data. For rectangles it is the length of the sides.
+  Size is approximate for polyhedrons
 
 - n:
 

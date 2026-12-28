@@ -202,9 +202,9 @@ r
 #> extent      : -180, 180, -90, 90  (xmin, xmax, ymin, ymax)
 #> coord. ref. : lon/lat WGS 84 (CRS84) (OGC:CRS84)
 #> source(s)   : memory
-#> name        : cover
-#> min value   :     1
-#> max value   :     3
+#> name        : letters
+#> min value   :       1
+#> max value   :       3
 
 p <- as.polygons(x)
 plot(p, "letters", col=c("green", "blue", "light gray"))

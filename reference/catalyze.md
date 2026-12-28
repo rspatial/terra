@@ -75,7 +75,7 @@ as.numeric(r)
 #> extent      : -180, 180, -90, 90  (xmin, xmax, ymin, ymax)
 #> coord. ref. : lon/lat WGS 84 (CRS84) (OGC:CRS84)
 #> source(s)   : memory
-#> name        : letters
-#> min value   :       1
-#> max value   :       3
+#> name        : value
+#> min value   :    10
+#> max value   :    12
 ```

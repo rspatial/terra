@@ -60,8 +60,6 @@ r
 #> coord. ref. : lon/lat WGS 84 (EPSG:4326)
 #> source      : elev.tif
 #> name        : elevation
-#> min value   :       141
-#> max value   :       547
 
 x <- rast(f)
 xe <- crop(x, e)
@@ -83,8 +81,8 @@ b
 #> varnames    : elev
 #>               elev
 #> names       : elevation, elevation
-#> min values  :       323,       141
-#> max values  :       492,       547
+#> min values  :       323,        ? 
+#> max values  :       492,        ? 
 
 window(r) <- NULL
 r

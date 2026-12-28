@@ -28,8 +28,8 @@ sort(x, v, decreasing=FALSE)
 
 - order:
 
-  logical. If `TRUE` the sorting order is returned instead of the sorted
-  values
+  logical. If `TRUE` the sorting order (layer numbers) is returned
+  instead of the sorted values. Cells that are `NA` come last
 
 - filename:
 
@@ -77,8 +77,8 @@ ord[[1]]
 #> source(s)   : memory
 #> varname     : elev
 #> name        : elevation
-#> min value   :         0
-#> max value   :         1
+#> min value   :         1
+#> max value   :         2
 which.min(r)
 #> class       : SpatRaster
 #> size        : 90, 95, 1  (nrow, ncol, nlyr)

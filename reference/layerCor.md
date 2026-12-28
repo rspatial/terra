@@ -39,7 +39,8 @@ layerCor(x, fun, w, asSample=TRUE, use="everything", maxcell=Inf, ...)
 
   character. To decide how to handle missing values. This must be (an
   abbreviation of) one of "everything", "complete.obs",
-  "pairwise.complete.obs", "masked.complete". With
+  "pairwise.complete.obs", "masked.complete". With "everything" the
+  result is `NA` for layers that have missing values. With
   "pairwise.complete.obs", the value for a pair of layers is computed
   for all cells that are not `NA` in that pair. Therefore, it may be
   that the (number of) cells used varies between pairs. The benefit of

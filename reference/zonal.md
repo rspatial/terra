@@ -21,7 +21,7 @@ zonal(x, z, fun="mean", ..., w=NULL, wide=TRUE,
 # S4 method for class 'SpatRaster,SpatVector'
 zonal(x, z, fun="mean", na.rm=FALSE, w=NULL, weights=FALSE,
     exact=FALSE, touches=FALSE, small=TRUE, as.raster=FALSE,
-    as.polygons=FALSE, wide=TRUE, filename="", wopt=list())
+    as.polygons=FALSE, wide=TRUE, filename="", overwrite=FALSE, wopt=list())
 
 # S4 method for class 'SpatVector,SpatVector'
 zonal(x, z, fun=mean, ..., weighted=FALSE, as.polygons=FALSE)

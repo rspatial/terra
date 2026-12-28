@@ -13,9 +13,6 @@
   first dekad only had nine days
 - `unwrap` changed the time step of a SpatRaster that also had units,
   depth or categories, and failed if the time step was “yearmonths”
-- subsetting the layers of a SpatRaster with values in memory removed
-  the time zone
-- `fillTime` and `mergeTime` failed when `filename` was used
 - the minutes and seconds of the origin of NetCDF time were ignored for
   “hours since” and “minutes since” with a `360_day` or `noleap`
   calendar
@@ -44,6 +41,8 @@
 - NetCDF time in “seconds since” with a `noleap` (`365_day`) calendar
   was read as if the unit was minutes, and the minutes and seconds of
   the time of day were wrong for all time units with that calendar
+- `costDist` and `gridDist` returned wrong distances for lon/lat rasters
+  that touch a pole (this could also crash R)
 
 ### enhancements
 
