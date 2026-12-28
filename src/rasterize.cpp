@@ -950,6 +950,64 @@ void SpatRaster::rasterizeCellsWeights(std::vector<double> &cells, std::vector<d
 	return;
 }
 
+// Is the cell on the outline of a polygon? 
+// Cells that are only touched by the outline are included.
+static std::vector<bool> outline_cells(SpatRaster &r, SpatVector &v) {
+	const int64_t nr = r.nrow();
+	const int64_t nc = r.ncol();
+	std::vector<bool> out(nr * nc, false);
+	const SpatExtent e = r.getExtent();
+	const double xr = r.xres();
+	const double yr = r.yres();
+	const double eps = 1e-6; // of a cell
+	auto clamp = [](double x, int64_t n) {
+		return (int64_t) std::min(std::max(std::floor(x), 0.0), (double)(n-1));
+	};
+	auto trace = [&](const std::vector<double> &x, const std::vector<double> &y) {
+		for (size_t i=1; i<x.size(); i++) {
+			// column and row coordinates, from left to right
+			double x0 = (x[i-1] - e.xmin) / xr;
+			double x1 = (x[i] - e.xmin) / xr;
+			double y0 = (e.ymax - y[i-1]) / yr;
+			double y1 = (e.ymax - y[i]) / yr;
+			if (std::isnan(x0) || std::isnan(x1) || std::isnan(y0) || std::isnan(y1)) continue;
+			if (x0 > x1) {
+				std::swap(x0, x1);
+				std::swap(y0, y1);
+			}
+			const double dy = y1 - y0;
+			const int64_t r0 = clamp(std::min(y0, y1) - eps, nr);
+			const int64_t r1 = clamp(std::max(y0, y1) + eps, nr);
+			for (int64_t row=r0; row<=r1; row++) {
+				double a = x0;
+				double b = x1;
+				if ((r0 != r1) && (std::abs(dy) > eps)) {
+					// the part of the segment that is in this row
+					double p = (row - eps - y0) / dy;
+					double q = (row + 1 + eps - y0) / dy;
+					if (p > q) std::swap(p, q);
+					a = x0 + (x1 - x0) * std::max(p, 0.0);
+					b = x0 + (x1 - x0) * std::min(q, 1.0);
+				}
+				const int64_t c1 = clamp(b + eps, nc);
+				for (int64_t col=clamp(a - eps, nc); col<=c1; col++) {
+					out[row * nc + col] = true;
+				}
+			}
+		}
+	};
+	for (size_t i=0; i<v.geoms.size(); i++) {
+		for (const SpatPart &p : v.geoms[i].parts) {
+			trace(p.x, p.y);
+			for (const SpatHole &h : p.holes) {
+				trace(h.x, h.y);
+			}
+		}
+	}
+	return out;
+}
+
+
 void SpatRaster::rasterizeCellsExact(std::vector<double> &cells, std::vector<double> &weights, SpatVector &v, SpatOptions &opt) {
 #ifdef GEOS3140
 	// GEOS fractions are planar. On lon/lat the weight is the share of the cell's ellipsoidal area.
@@ -968,28 +1026,65 @@ void SpatRaster::rasterizeCellsExact(std::vector<double> &cells, std::vector<dou
 		std::vector<double> feats(1, 1) ;
 		r = r.rasterize(v, "", feats, NAN, true, "", false, false, false, ropt);
 
-		SpatVector pts = r.as_points(true, true, false, ropt);
-		if (pts.empty()) {
+		std::vector<double> rcells = r.cells_notna(ropt)[0];
+		if (rcells.empty()) {
 			weights.resize(1);
 			weights[0] = NAN;
 			cells.resize(1);
 			cells[0] = NAN;
 		} else {
-			SpatDataFrame vd = pts.getGeometryDF();
-			std::vector<double> x = vd.getD(0);
-			std::vector<double> y = vd.getD(1);
-			cells = cellFromXY(x, y);
+			std::vector<std::vector<double>> xy = r.xyFromCell(rcells);
+			const std::vector<double> &x = xy[0];
+			const std::vector<double> &y = xy[1];
+			std::vector<double> allcells = cellFromXY(x, y);
 
-			SpatVector rv = r.as_polygons(false, false, false, true, false, 0, ropt);
-			std::vector<double> csize = rv.area("m", true, {});
-			rv.df.add_column(csize, "area");
-			rv.df.add_column(cells, "cells");
-			rv = rv.crop(v);
-			weights = rv.area("m", true, {});
-			for (size_t i=0; i<weights.size(); i++) {
-				weights[i] /= rv.df.dv[0][i];
+			// Cells that are not on the outline are entirely covered. 
+			// Only make (and intersect) polygons for the other cells
+			std::vector<bool> outline = outline_cells(r, v);
+			std::vector<double> w(allcells.size(), 1);
+			std::vector<long> id;
+			SpatVector rv;
+			rv.srs = source[0].srs;
+			double xr = xres() / 2;
+			double yr = yres() / 2;
+			for (size_t i=0; i<allcells.size(); i++) {
+				if (!outline[rcells[i]]) continue;
+				SpatPart p(std::vector<double>{x[i]-xr, x[i]-xr, x[i]+xr, x[i]+xr, x[i]-xr}, 
+						std::vector<double>{y[i]-yr, y[i]+yr, y[i]+yr, y[i]-yr, y[i]-yr});
+				rv.addGeom(SpatGeom(p, polygons));
+				id.push_back(i);
+				w[i] = NAN;
 			}
-			cells = rv.df.dv[1];
+			if (!id.empty()) {
+				std::vector<double> csize = rv.area("m", true, {});
+				rv.df.add_column(csize, "area");
+				rv.df.add_column(id, "id");
+				rv = rv.crop(v);
+				if (rv.hasError()) {
+					setError(rv.getError());
+					return;
+				}
+				if ((rv.nrow() > 0) && (rv.df.ncol() == 2)) {
+					std::vector<double> area = rv.area("m", true, {});
+					for (size_t i=0; i<area.size(); i++) {
+						w[rv.df.iv[0][i]] = area[i] / rv.df.dv[0][i];
+					}
+				}
+			}
+			cells.clear();
+			weights.clear();
+			cells.reserve(w.size());
+			weights.reserve(w.size());
+			for (size_t i=0; i<w.size(); i++) {
+				if (!std::isnan(w[i])) {
+					cells.push_back(allcells[i]);
+					weights.push_back(w[i]);
+				}
+			}
+			if (cells.empty()) {
+				cells.push_back(NAN);
+				weights.push_back(NAN);
+			}
 		}
 //	}
 

@@ -21,8 +21,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <functional>
+#include <limits>
+#include <utility>
 #include <vector>
 
 #include "tbb_helper.h"
@@ -479,7 +482,7 @@ void focal_win_mean(const std::vector<double> &d, std::vector<double> &out, int 
 								value += d[nc * row + col] * window[wi];
 							}
 						} else if (dofill) {
-							value += fill;
+							value += fill * window[wi];
 							if (narm) {
 								winsum += poswin[wi];
 							}
@@ -646,13 +649,19 @@ SpatRaster SpatRaster::focal(std::vector<unsigned> w, std::vector<double> m, dou
 
 // ===  focal2 ========================================
 
-//  faster than focal for two common cases:
+//  faster than focal for these common cases:
 //
 //   1. PLAIN UNIFORM WINDOW with constant weights 
 //      per-pixel sliding accumulator (separable column / row pass).
 //
 //   2. RANK-1 WEIGHTED WINDOW (m == col_kernel ⊗ row_kernel, no NA in m)
 //      two-pass convolution.
+//
+//   3. WINDOW ROWS WITH RUNS OF EQUAL WEIGHTS, such as a circle (sum & mean)
+//      cumulative sums by row.
+//
+//   4. MEDIAN with a single weight
+//      sliding window of ranks.
 
 
 // ── window-shape detection ---------------------------------------------------
@@ -1219,6 +1228,350 @@ static void focal_win_minmax(const std::vector<double> &d, std::vector<double> &
 }
 
 
+// ── WINDOWS WITH RUNS OF EQUAL WEIGHTS  (sum & mean) -------------------------
+//
+// For example a circle. Each window row is split into runs of cells with the
+// same weight. The sum for a run is the difference between two values of the 
+// cumulative sum of the row, so the work is proportional to the number of runs, 
+// not to the number of cells of the window.
+
+struct WinRun {
+	int row, col, n;
+	double w;
+};
+
+// cells with a weight of NA are not in a run. If by_weight is false, the weights 
+// are ignored (to count the cells that are used)
+static std::vector<WinRun> window_runs(const std::vector<double> &m, int wnr, int wnc, bool by_weight) {
+	std::vector<WinRun> out;
+	for (int r = 0; r < wnr; r++) {
+		bool open = false;
+		for (int c = 0; c < wnc; c++) {
+			double w = m[(size_t) r * wnc + c];
+			if (std::isnan(w)) {
+				open = false;
+			} else if (open && ((!by_weight) || (w == out.back().w))) {
+				out.back().n++;
+			} else {
+				out.push_back({r, c, 1, w});
+				open = true;
+			}
+		}
+	}
+	return out;
+}
+
+// returns false if the method cannot be used (because of infinite values) 
+static bool focal_win_runs(const std::vector<double> &d, std::vector<double> &out,
+                    int nc, int srow, int nr, int wnr, int wnc, 
+                    const std::vector<WinRun> &wruns, const std::vector<WinRun> &cruns,
+                    double fill, bool narm, bool naonly, bool naomit,
+                    bool expand, bool global, bool is_mean, const SpatOptions &opt) {
+
+	const int hwr = wnr / 2;
+	const int hwc = wnc / 2;
+	const int rows_in = nr + 2 * hwr;
+	const bool checkNA = naonly || naomit;
+	const size_t offset = (size_t) (srow - hwr) * nc;
+
+	bool has_nan = false;
+	for (size_t i = offset; i < offset + (size_t) rows_in * nc; i++) {
+		if (std::isinf(d[i])) return false;
+		has_nan = has_nan || std::isnan(d[i]);
+	}
+	const bool use_fill = !(expand || global);
+	if (use_fill) {
+		if (std::isinf(fill)) return false;
+		has_nan = has_nan || std::isnan(fill);
+	}
+
+	// cumulative sum and number of values for each row, including hwc extra columns on each side
+	const int n1 = nc + 2 * hwc + 1;
+	std::vector<double> csum((size_t) rows_in * n1);
+	std::vector<int> ccnt(has_nan ? (size_t) rows_in * n1 : 0);
+
+	auto pass1 = [&](int r_begin, int r_end) {
+		for (int r = r_begin; r < r_end; r++) {
+			const double *src = d.data() + offset + (size_t) r * nc;
+			double *cs = csum.data() + (size_t) r * n1;
+			int *cn = has_nan ? ccnt.data() + (size_t) r * n1 : nullptr;
+			double s = 0;
+			int n = 0;
+			cs[0] = 0;
+			if (has_nan) cn[0] = 0;
+			for (int i = 1; i < n1; i++) {
+				int eff = boundary_col(i - 1 - hwc, nc, expand, global);
+				double v = (eff < 0) ? fill : src[eff];
+				if (!std::isnan(v)) {
+					s += v;
+					n++;
+				}
+				cs[i] = s;
+				if (has_nan) cn[i] = n;
+			}
+		}
+	};
+
+	int ncells = 0;
+	for (const WinRun &k : cruns) ncells += k.n;
+	double wsum_all = 0;
+	for (const WinRun &k : wruns) wsum_all += k.n * std::abs(k.w);
+
+	auto pass2 = [&](int r_begin, int r_end) {
+		std::vector<double> val(nc), wsum(nc);
+		std::vector<int> cnt(nc), incnt(nc);
+		// with na.rm=TRUE, there must be a value in the raster, not only a fillvalue 
+		const bool count_inside = narm && has_nan && use_fill && (!std::isnan(fill)) && (!is_mean);
+		for (int r = r_begin; r < r_end; r++) {
+			std::fill(val.begin(), val.end(), 0.0);
+			for (const WinRun &k : wruns) {
+				if (k.w == 0) continue;
+				const double *a = csum.data() + (size_t) (r + k.row) * n1 + k.col;
+				const double *b = a + k.n;
+				const double w = k.w;
+				for (int c = 0; c < nc; c++) val[c] += w * (b[c] - a[c]);
+			}
+			if (has_nan) {
+				std::fill(cnt.begin(), cnt.end(), 0);
+				for (const WinRun &k : cruns) {
+					const int *a = ccnt.data() + (size_t) (r + k.row) * n1 + k.col;
+					const int *b = a + k.n;
+					for (int c = 0; c < nc; c++) cnt[c] += b[c] - a[c];
+				}
+				if (count_inside) {
+					std::fill(incnt.begin(), incnt.end(), 0);
+					for (const WinRun &k : cruns) {
+						const int *a = ccnt.data() + (size_t) (r + k.row) * n1;
+						for (int c = 0; c < nc; c++) {
+							int i = std::min(std::max(c + k.col, hwc), hwc + nc);
+							int j = std::min(std::max(c + k.col + k.n, hwc), hwc + nc);
+							incnt[c] += a[j] - a[i];
+						}
+					}
+				}
+				if (is_mean && narm) {
+					std::fill(wsum.begin(), wsum.end(), 0.0);
+					for (const WinRun &k : wruns) {
+						if (k.w == 0) continue;
+						const int *a = ccnt.data() + (size_t) (r + k.row) * n1 + k.col;
+						const int *b = a + k.n;
+						const double w = std::abs(k.w);
+						for (int c = 0; c < nc; c++) wsum[c] += w * (b[c] - a[c]);
+					}
+				}
+			}
+			double *outrow = out.data() + (size_t) r * nc;
+			const double *iv = d.data() + (size_t) (srow + r) * nc;
+			for (int c = 0; c < nc; c++) {
+				if (checkNA && (naonly ? !std::isnan(iv[c]) : std::isnan(iv[c]))) {
+					outrow[c] = iv[c];
+					continue;
+				}
+				double v = val[c];
+				double ws = wsum_all;
+				if (has_nan) {
+					if (narm) {
+						if ((count_inside ? incnt[c] : cnt[c]) == 0) v = NAN;
+						if (is_mean) ws = wsum[c];
+					} else if (cnt[c] < ncells) {
+						v = NAN;
+					}
+				}
+				if (is_mean) {
+					v = ws > 0 ? v / ws : NAN;
+				}
+				outrow[c] = v;
+			}
+		}
+	};
+
+#if defined(USE_TBB)
+	if (opt.parallel && (long long) rows_in * nc > 20000) {
+		terra_parallel_for(opt, tbb::blocked_range<int>(0, rows_in, 8),
+			[&](const tbb::blocked_range<int> &r) { pass1(r.begin(), r.end()); });
+		terra_parallel_for(opt, tbb::blocked_range<int>(0, nr, 8),
+			[&](const tbb::blocked_range<int> &r) { pass2(r.begin(), r.end()); });
+		return true;
+	}
+#else
+	(void) opt;
+#endif
+	pass1(0, rows_in);
+	pass2(0, nr);
+	return true;
+}
+
+
+// ── SLIDING MEDIAN ------------------------------------------------------------
+//
+// For windows with a single weight; cells with a weight of NA are not used.
+//
+// The values in a strip of rows are ranked. The ranks of the cells in the window 
+// are stored as bits. When the window moves one column, only the cells that enter or
+// leave the window are updated, and the median is found by moving from the position
+// of the previous median. The ranks are unique (ties have an arbitrary order), such
+// that there is one bit for each cell.
+
+static inline int count_bits(uint64_t x) {
+#if defined(__GNUC__) || defined(__clang__)
+	return __builtin_popcountll(x);
+#else
+	x = x - ((x >> 1) & 0x5555555555555555ULL);
+	x = (x & 0x3333333333333333ULL) + ((x >> 2) & 0x3333333333333333ULL);
+	x = (x + (x >> 4)) & 0x0F0F0F0F0F0F0F0FULL;
+	return (int) ((x * 0x0101010101010101ULL) >> 56);
+#endif
+}
+
+class RankWindow {
+	public:
+		RankWindow(size_t n) : bits(n / 64 + 1, 0) {}
+		void clear() {
+			std::fill(bits.begin(), bits.end(), 0);
+			size = 0;
+			word = 0;
+			before = 0;
+		}
+		void add(int32_t r) {
+			size_t i = (size_t) r >> 6;
+			bits[i] |= (uint64_t) 1 << (r & 63);
+			size++;
+			before += i < word;
+		}
+		void remove(int32_t r) {
+			size_t i = (size_t) r >> 6;
+			bits[i] &= ~((uint64_t) 1 << (r & 63));
+			size--;
+			before -= i < word;
+		}
+		// the k-th (from zero) smallest rank. k must be smaller than size
+		size_t get(int k) {
+			while (before > k) {
+				word--;
+				before -= count_bits(bits[word]);
+			}
+			int n = count_bits(bits[word]);
+			while ((before + n) <= k) {
+				before += n;
+				word++;
+				n = count_bits(bits[word]);
+			}
+			uint64_t b = bits[word];
+			for (int i = before; i < k; i++) b &= b - 1; // remove the lowest bit
+			// the position of the lowest bit
+			return word * 64 + count_bits((b & (~b + 1)) - 1);
+		}
+		int size = 0;
+	private:
+		std::vector<uint64_t> bits;
+		size_t word = 0;  // current position
+		int before = 0;   // number of bits set in the words before the current position
+};
+
+
+static void focal_win_median(const std::vector<double> &d, std::vector<double> &out,
+                    int nc, int srow, int nr, const std::vector<double> &m, int wnr, int wnc,
+                    double w_const, double fill, bool narm, bool naonly, bool naomit,
+                    bool expand, bool global, const SpatOptions &opt) {
+
+	const int hwr = wnr / 2;
+	const int hwc = wnc / 2;
+	const int next = nc + 2 * hwc;
+	const bool checkNA = naonly || naomit;
+
+	// The cells of the window, and the cells that enter and leave the window if it 
+	// moves one column. The latter are relative to the new and the old position
+	auto used = [&](int r, int c) {
+		return (c >= 0) && (c < wnc) && (!std::isnan(m[(size_t) r * wnc + c]));
+	};
+	std::vector<size_t> cells, enter, leave;
+	for (int r = 0; r < wnr; r++) {
+		for (int c = 0; c < wnc; c++) {
+			if (!used(r, c)) continue;
+			size_t i = (size_t) r * next + c;
+			cells.push_back(i);
+			if (!used(r, c + 1)) enter.push_back(i);
+			if (!used(r, c - 1)) leave.push_back(i);
+		}
+	}
+
+	auto kernel = [&](int r_begin, int r_end) {
+		const int strip = std::max(4, 2 * wnr);
+		std::vector<std::pair<double, int32_t>> v;
+		std::vector<int32_t> rank;
+		std::vector<double> sorted;
+		for (int start = r_begin; start < r_end; start += strip) {
+			const int rows = std::min(strip, r_end - start);
+			const int rows_in = rows + 2 * hwr;
+			// rank the values. The rank of NaN is -1
+			rank.assign((size_t) rows_in * next, -1);
+			v.clear();
+			for (int r = 0; r < rows_in; r++) {
+				const double *src = d.data() + (size_t) (srow + start - hwr + r) * nc;
+				for (int c = 0; c < next; c++) {
+					int eff = boundary_col(c - hwc, nc, expand, global);
+					double x = (eff < 0) ? fill : src[eff];
+					if (!std::isnan(x)) v.push_back({x, r * next + c});
+				}
+			}
+			std::sort(v.begin(), v.end());
+			sorted.resize(v.size());
+			for (size_t i = 0; i < v.size(); i++) {
+				sorted[i] = v[i].first;
+				rank[v[i].second] = i;
+			}
+			RankWindow win(v.size());
+
+			for (int r = 0; r < rows; r++) {
+				win.clear();
+				const int32_t *rk = rank.data() + (size_t) r * next;
+				for (size_t i : cells) {
+					if (rk[i] >= 0) win.add(rk[i]);
+				}
+				double *outrow = out.data() + (size_t) (start + r) * nc;
+				const double *iv = d.data() + (size_t) (srow + start + r) * nc;
+				for (int c = 0; c < nc; c++) {
+					if (c > 0) {
+						for (size_t i : leave) {
+							if (rk[i] >= 0) win.remove(rk[i]);
+						}
+						rk++;
+						for (size_t i : enter) {
+							if (rk[i] >= 0) win.add(rk[i]);
+						}
+					}
+					if (checkNA && (naonly ? !std::isnan(iv[c]) : std::isnan(iv[c]))) {
+						outrow[c] = iv[c];
+						continue;
+					}
+					const int n = win.size;
+					if ((n == 0) || ((!narm) && (n < (int) cells.size()))) {
+						outrow[c] = NAN;
+					} else if (n % 2) {
+						outrow[c] = sorted[win.get(n / 2)] * w_const;
+					} else {
+						double a = sorted[win.get(n / 2 - 1)] * w_const;
+						double b = sorted[win.get(n / 2)] * w_const;
+						outrow[c] = (a + b) / 2;
+					}
+				}
+			}
+		}
+	};
+
+#if defined(USE_TBB)
+	if (opt.parallel && nr > 1 && ((long long) nr * nc * wnr * wnc > 100000)) {
+		terra_parallel_for(opt, tbb::blocked_range<int>(0, nr, std::max(4, 2 * wnr)),
+			[&](const tbb::blocked_range<int> &r) { kernel(r.begin(), r.end()); });
+		return;
+	}
+#else
+	(void) opt;
+#endif
+	kernel(0, nr);
+}
+
+
 // ── focal2 ────────────────────────────────────────
 
 SpatRaster SpatRaster::focal2(std::vector<unsigned> w, std::vector<double> m, double fillvalue, bool narm, bool naonly, bool naomit, std::string fun, bool expand, SpatOptions &opt) {
@@ -1291,9 +1644,51 @@ SpatRaster SpatRaster::focal2(std::vector<unsigned> w, std::vector<double> m, do
 		rank1 = window_is_rank1(m, (int) w[0], (int) w[1], row_k, col_k);
 	}
 
+	// windows with rows that have a few runs of cells with the same weight, such as a circle
+	std::vector<WinRun> wruns, cruns;
+	bool runs = false;
+	if ((!plain) && (!rank1) && (is_sum || is_mean)) {
+		size_t used = 0;
+		bool finite = true;
+		for (double x : m) {
+			if (!std::isnan(x)) used++;
+			if (std::isinf(x)) finite = false;
+		}
+		wruns = window_runs(m, (int) w[0], (int) w[1], true);
+		cruns = window_runs(m, (int) w[0], (int) w[1], false);
+		runs = finite && (used > 0) && (2 * (wruns.size() + cruns.size()) <= used);
+	}
+
+	// median for a window with a single weight (or NA)
+	bool slide_median = false;
+	double w_median = NAN;
+	if (fun == "median") {
+		size_t used = 0;
+		slide_median = true;
+		for (double x : m) {
+			if (std::isnan(x)) continue;
+			used++;
+			if (std::isnan(w_median)) w_median = x;
+			if ((x != w_median) || (x == 0) || std::isinf(x)) {
+				slide_median = false;
+				break;
+			}
+		}
+		// not for very small windows, and avoid overflow of the ranks 
+		slide_median = slide_median && (used >= 9) &&
+			((5.0 * w[0]) * (nc + w[1]) < std::numeric_limits<int32_t>::max());
+	}
+
 	// per-block driver. opt is captured by reference so opt.parallel and
 	// opt.threads (the global TBB thread cap) are honored consistently.
 	auto run_block = [&](std::vector<double> &vin, std::vector<double> &vout, size_t roff, size_t bnr) {
+		if (runs) {
+			vout.assign(nc * bnr, NAN);
+			if (focal_win_runs(vin, vout, (int) nc, (int) roff, (int) bnr, (int) w[0], (int) w[1],
+			              wruns, cruns, fillvalue, narm, naonly, naomit, expand, global, is_mean, opt)) {
+				return;
+			}
+		}
 		if (plain && (is_sum || is_mean)) {
 			vout.assign(nc * bnr, NAN);
 			if (is_sum) {
@@ -1316,6 +1711,11 @@ SpatRaster SpatRaster::focal2(std::vector<unsigned> w, std::vector<double> m, do
 			separable_run(vin, vout, (int) nc, (int) roff, (int) bnr,
 			              (int) w[0], (int) w[1], row_k, col_k,
 			              fillvalue, narm, naonly, naomit, expand, global, is_mean, opt);
+		} else if (slide_median) {
+			vout.assign(nc * bnr, NAN);
+			focal_win_median(vin, vout, (int) nc, (int) roff, (int) bnr, m,
+			              (int) w[0], (int) w[1], w_median, fillvalue,
+			              narm, naonly, naomit, expand, global, opt);
 		} else if (dofun) {
 			focal_win_fun(vin, vout, (int) nc, (int) roff, (int) bnr, m,
 			              (int) w[0], (int) w[1], fillvalue,

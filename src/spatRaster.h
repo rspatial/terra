@@ -51,6 +51,9 @@ class SpatWindow {
 		size_t full_ncol, full_nrow, off_row, off_col;
 		bool expanded = false;
 		std::vector<size_t> expand;
+		// the range of the cell values without the window
+		std::vector<double> range_min, range_max;
+		std::vector<bool> hasRange;
 };
 
 

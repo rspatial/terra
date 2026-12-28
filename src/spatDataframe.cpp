@@ -920,69 +920,49 @@ SpatDataFrame SpatDataFrame::unique_col(int col) {
 }
 
 
+// u has the sorted unique values of v
+template <typename T>
+static void sorted_index(const std::vector<T> &v, const std::vector<T> &u, std::vector<int> &idx) {
+	for (size_t i=0; i<v.size(); i++) {
+		auto it = std::lower_bound(u.begin(), u.end(), v[i]);
+		if ((it != u.end()) && (*it == v[i])) {
+			idx[i] = it - u.begin();
+		}
+	}
+}
+
+// for each row, the row in x (the sorted unique values of the column) 
 std::vector<int> SpatDataFrame::getIndex(int col, SpatDataFrame &x) {
 	size_t nd = nrow();
 	x = unique_col(col);
-	size_t nu = x.nrow();
 	std::vector<int> idx(nd, -1);
 	size_t ccol = iplace[col];
 	if (x.itype[0] == 0) {
+		// if there are NaNs, there is one at the end
+		std::vector<double> u = x.dv[0];
+		int nan_id = -1;
+		if ((!u.empty()) && std::isnan(u.back())) {
+			u.pop_back();
+			nan_id = u.size();
+		}
 		for (size_t i=0; i<nd; i++) {
-			for (size_t j=0; j<nu; j++) {
-				if (std::isnan(dv[ccol][i]) && (std::isnan(x.dv[0][j]))) {
-					idx[i] = j;
-					continue;
-				} else if (dv[ccol][i] == x.dv[0][j]) {
-					idx[i] = j;
-					continue;
-				}
+			double v = dv[ccol][i];
+			if (std::isnan(v)) {
+				idx[i] = nan_id;
+			} else {
+				idx[i] = std::lower_bound(u.begin(), u.end(), v) - u.begin();
 			}
 		}
 	} else if (x.itype[0] == 1) {
-		for (size_t i=0; i<nd; i++) {
-			for (size_t j=0; j<nu; j++) {
-				if (iv[ccol][i] == x.iv[0][j]) {
-					idx[i] = j;
-					continue;
-				}
-			}
-		}
+		sorted_index(iv[ccol], x.iv[0], idx);
 	} else if (x.itype[0] == 2) {
-		for (size_t i=0; i<nd; i++) {
-			for (size_t j=0; j<nu; j++) {
-				if (sv[ccol][i] == x.sv[0][j]) {
-					idx[i] = j;
-					continue;
-				}
-			}
-		}
+		sorted_index(sv[ccol], x.sv[0], idx);
 	} else if (x.itype[0] == 3) {
-		for (size_t i=0; i<nd; i++) {
-			for (size_t j=0; j<nu; j++) {
-				if (bv[ccol][i] == x.bv[0][j]) {
-					idx[i] = j;
-					continue;
-				}
-			}
-		}
+		sorted_index(bv[ccol], x.bv[0], idx);
 	} else if (x.itype[0] == 4) {
-		for (size_t i=0; i<nd; i++) {
-			for (size_t j=0; j<nu; j++) {
-				if (tv[ccol].x[i] == x.tv[0].x[j]) {
-					idx[i] = j;
-					continue;
-				}
-			}
-		}
+		sorted_index(tv[ccol].x, x.tv[0].x, idx);
 	} else { //if (x.itype[0] == 5) {
-		for (size_t i=0; i<nd; i++) {
-			for (size_t j=0; j<nu; j++) {
-				if (fv[ccol].v[i] == x.fv[0].v[j]) {
-					idx[i] = j;
-					continue;
-				}
-			}
-		}
+		sorted_index(fv[ccol].v, x.fv[0].v, idx);
 	}
 	return idx;
 }

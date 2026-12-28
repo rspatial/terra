@@ -128,6 +128,16 @@ SpatVector SpatVector::disaggregate(bool segments) {
 }
 
 
+// the rows for each group
+static std::vector<std::vector<size_t>> group_rows(const std::vector<int> &idx, size_t n) {
+	std::vector<std::vector<size_t>> out(n);
+	for (size_t i=0; i<idx.size(); i++) {
+		if (idx[i] >= 0) out[idx[i]].push_back(i);
+	}
+	return out;
+}
+
+
 SpatVector SpatVector::aggregate(std::string field, bool dissolve) {
 
 	SpatVector out;
@@ -138,14 +148,13 @@ SpatVector SpatVector::aggregate(std::string field, bool dissolve) {
 	}
 	SpatDataFrame uv;
 	std::vector<int> idx = df.getIndex(i, uv);
+	std::vector<std::vector<size_t>> rows = group_rows(idx, uv.nrow());
 	out.reserve(uv.nrow());
 	for (size_t i=0; i<uv.nrow(); i++) {
 		SpatGeom g;
 		g.gtype = geoms[0].gtype;
-		for (size_t j=0; j<idx.size(); j++) {
-			if (i == (size_t)idx[j]) {
-				g.unite( getGeom(j) );
-			}
+		for (size_t j : rows[i]) {
+			g.unite( getGeom(j) );
 		}
 		out.addGeom(g);
 	}
@@ -260,18 +269,15 @@ SpatVectorCollection SpatVector::split(std::string field) {
 	}
 	SpatDataFrame uv;
 	std::vector<int> idx = df.getIndex(i, uv);
+	std::vector<std::vector<size_t>> rows = group_rows(idx, uv.nrow());
 
 	for (size_t i=0; i<uv.nrow(); i++) {
 		SpatVector v;
-		std::vector<size_t> r;
-		for (size_t j=0; j<idx.size(); j++) {
-			if (i == (size_t)idx[j]) {
-				v.addGeom( getGeom(j) );
-				r.push_back(j);
-			}
+		for (size_t j : rows[i]) {
+			v.addGeom( getGeom(j) );
 		}
 		v.srs = srs;
-		v.df = df.subset_rows(r);
+		v.df = df.subset_rows(rows[i]);
 		out.push_back(v);
 	}
 	out.names = uv.as_string(0);

@@ -16,6 +16,9 @@
 // along with spat. If not, see <http://www.gnu.org/licenses/>.
 
 
+#include <algorithm>
+#include <limits>
+#include <map>
 #include <numeric>
 #include <functional>
 #include <unordered_map>
@@ -36,6 +39,27 @@ void callbck(void *item, void *userdata) { // callback function for tree selecti
 	std::vector<size_t> *ret = (std::vector<size_t> *) userdata;
 	ret->push_back(*((size_t *) item));
 }
+
+// For each x, the (sorted) index of the y with an extent that intersects with the extent of x
+static std::vector<std::vector<size_t>> geos_candidates(const std::vector<GeomPtr> &x, const std::vector<GeomPtr> &y, GEOSContextHandle_t hGEOSCtxt) {
+	std::vector<std::vector<size_t>> out(x.size());
+	std::vector<size_t> items(y.size());
+	TreePtr tree = geos_ptr(GEOSSTRtree_create_r(hGEOSCtxt, 10), hGEOSCtxt);
+	for (size_t i=0; i<y.size(); i++) {
+		items[i] = i;
+		if (!GEOSisEmpty_r(hGEOSCtxt, y[i].get())) {
+			GEOSSTRtree_insert_r(hGEOSCtxt, tree.get(), y[i].get(), &(items[i]));
+		}
+	}
+	for (size_t i=0; i<x.size(); i++) {
+		if (!GEOSisEmpty_r(hGEOSCtxt, x[i].get())) {
+			GEOSSTRtree_query_r(hGEOSCtxt, tree.get(), x[i].get(), callbck, &(out[i]));
+			std::sort(out[i].begin(), out[i].end());
+		}
+	}
+	return out;
+}
+
 
 SpatVector SpatVector::allerretour() {
 	GEOSContextScope hGEOSCtxt;
@@ -1562,6 +1586,55 @@ std::function<char(GEOSContextHandle_t, const GEOSPreparedGeometry *, const GEOS
 }
 
 
+// Computes "x[i] relation y[j]" with prepared geometries.
+// The x geometries are prepared, unless x has points and y has lines or polygons.
+// Preparing a point does not help, so in that case the y geometries are prepared
+// (once, when first needed), and the inverse relation is used.
+class PreparedRelate {
+	public:
+		PreparedRelate(const std::vector<GeomPtr> &_x, const std::vector<GeomPtr> &_y, bool _swap, const std::string &relation, GEOSContextHandle_t ctx) : x(_x), y(_y), swap(_swap), hGEOSCtxt(ctx) {
+			if (swap) {
+				std::string rel = relation;
+				if (relation == "within") {
+					rel = "contains";
+				} else if (relation == "contains") {
+					rel = "within";
+				} else if (relation == "coveredby") {
+					rel = "covers";
+				} else if (relation == "covers") {
+					rel = "coveredby";
+				} // the other relations are symmetrical
+				relFun = getPrepRelateFun(rel);
+				py.resize(y.size());
+			} else {
+				relFun = getPrepRelateFun(relation);
+			}
+		}
+		char operator()(size_t i, size_t j) {
+			if (swap) {
+				if (!py[j]) {
+					py[j] = geos_ptr(GEOSPrepare_r(hGEOSCtxt, y[j].get()), hGEOSCtxt);
+				}
+				return relFun(hGEOSCtxt, py[j].get(), x[i].get());
+			}
+			if ((!px) || (xi != i)) {
+				px = geos_ptr(GEOSPrepare_r(hGEOSCtxt, x[i].get()), hGEOSCtxt);
+				xi = i;
+			}
+			return relFun(hGEOSCtxt, px.get(), y[j].get());
+		}
+	private:
+		const std::vector<GeomPtr> &x;
+		const std::vector<GeomPtr> &y;
+		bool swap;
+		GEOSContextHandle_t hGEOSCtxt;
+		std::function<char(GEOSContextHandle_t, const GEOSPreparedGeometry *, const GEOSGeometry *)> relFun;
+		std::vector<PrepGeomPtr> py;
+		PrepGeomPtr px;
+		size_t xi = 0;
+};
+
+
 int getRel(std::string &relation) {
 	int pattern = 1;
 	std::string rel = relation;
@@ -1788,12 +1861,11 @@ std::vector<std::vector<double>> SpatVector::which_relate(SpatVector v, std::str
 				}
 			}
 		} else {
-			std::function<char(GEOSContextHandle_t, const GEOSPreparedGeometry *, const GEOSGeometry *)> relFun = getPrepRelateFun(relation);
+			PreparedRelate relFun(x, y, (type() == "points") && (v.type() != "points"), relation, hGEOSCtxt);
 			for (size_t i = 0; i < nx; i++) {
 				bool none = !narm;
-				PrepGeomPtr pr = geos_ptr(GEOSPrepare_r(hGEOSCtxt, x[i].get()), hGEOSCtxt);
 				for (size_t j = 0; j < ny; j++) {
-					if (relFun(hGEOSCtxt, pr.get(), y[j].get())) {
+					if (relFun(i, j)) {
 						out[0].push_back(i);
 						out[1].push_back(j);
 						none = false;
@@ -1835,7 +1907,7 @@ std::vector<std::vector<double>> SpatVector::which_relate(SpatVector v, std::str
 				}
 			}
 		} else {
-			std::function<char(GEOSContextHandle_t, const GEOSPreparedGeometry *, const GEOSGeometry *)> relFun = getPrepRelateFun(relation);
+			PreparedRelate relFun(x, y, (type() == "points") && (v.type() != "points"), relation, hGEOSCtxt);
 			for (size_t i=0; i<nx; i++) {
 				// pre-select y
 				std::vector<size_t> tree_sel, sel;
@@ -1844,9 +1916,8 @@ std::vector<std::vector<double>> SpatVector::which_relate(SpatVector v, std::str
 				}
 				bool none = !narm;
 				if (! tree_sel.empty()) {
-					PrepGeomPtr pr = geos_ptr(GEOSPrepare_r(hGEOSCtxt, x[i].get()), hGEOSCtxt);
 					for (size_t j=0; j < tree_sel.size(); j++) {
-						if (relFun(hGEOSCtxt, pr.get(), y[tree_sel[j]].get())) {
+						if (relFun(i, tree_sel[j])) {
 							out[0].push_back(i);
 							out[1].push_back(tree_sel[j]);
 							none = false;
@@ -2178,11 +2249,10 @@ std::vector<int> SpatVector::relateFirst(SpatVector v, std::string relation) {
 				}
 			}
 		} else {
-			std::function<char(GEOSContextHandle_t, const GEOSPreparedGeometry *, const GEOSGeometry *)> relFun = getPrepRelateFun(relation);
+			PreparedRelate relFun(x, y, (type() == "points") && (v.type() != "points"), relation, hGEOSCtxt);
 			for (size_t i = 0; i < nx; i++) {
-				PrepGeomPtr pr = geos_ptr(GEOSPrepare_r(hGEOSCtxt, x[i].get()), hGEOSCtxt);
 				for (size_t j = 0; j < ny; j++) {
-					if (relFun(hGEOSCtxt, pr.get(), y[j].get())) {
+					if (relFun(i, j)) {
 						out[i] = j;
 						continue;
 					}
@@ -2212,16 +2282,15 @@ std::vector<int> SpatVector::relateFirst(SpatVector v, std::string relation) {
 				}
 			}
 		} else {
-			std::function<char(GEOSContextHandle_t, const GEOSPreparedGeometry *, const GEOSGeometry *)> relFun = getPrepRelateFun(relation);
+			PreparedRelate relFun(x, y, (type() == "points") && (v.type() != "points"), relation, hGEOSCtxt);
 			for (size_t i=0; i<nx; i++) {
 				std::vector<size_t> tree_sel, sel;
 				if (! GEOSisEmpty_r(hGEOSCtxt, x[i].get())) {
 					GEOSSTRtree_query_r(hGEOSCtxt, tree1.get(), x[i].get(), callbck, &tree_sel);
 				}
 				if (! tree_sel.empty()) {
-					PrepGeomPtr pr = geos_ptr(GEOSPrepare_r(hGEOSCtxt, x[i].get()), hGEOSCtxt);
 					for (size_t j=0; j < tree_sel.size(); j++) {
-						if (relFun(hGEOSCtxt, pr.get(), y[tree_sel[j]].get())) {
+						if (relFun(i, tree_sel[j])) {
 							out[i] = tree_sel[j];
 							continue;
 						}
@@ -2305,18 +2374,17 @@ std::vector<bool> SpatVector::is_related(SpatVector v, std::string relation) {
 				for (size_t j = 0; j < ny; j++) {
 					if ( GEOSRelatePattern_r(hGEOSCtxt, x[i].get(), y[j].get(), relation.c_str())) {
 						out[i] = true;
-						continue;
+						break;
 					}
 				}
 			}
 		} else {
-			std::function<char(GEOSContextHandle_t, const GEOSPreparedGeometry *, const GEOSGeometry *)> relFun = getPrepRelateFun(relation);
+			PreparedRelate relFun(x, y, (type() == "points") && (v.type() != "points"), relation, hGEOSCtxt);
 			for (size_t i = 0; i < nx; i++) {
-				PrepGeomPtr pr = geos_ptr(GEOSPrepare_r(hGEOSCtxt, x[i].get()), hGEOSCtxt);
 				for (size_t j = 0; j < ny; j++) {
-					if (relFun(hGEOSCtxt, pr.get(), y[j].get())) {
+					if (relFun(i, j)) {
 						out[i] = true;
-						continue;
+						break;
 					}
 				}
 			}
@@ -2339,12 +2407,12 @@ std::vector<bool> SpatVector::is_related(SpatVector v, std::string relation) {
 				for (size_t j = 0; j < tree_sel.size(); j++) {
 					if (GEOSRelatePattern_r(hGEOSCtxt, x[i].get(), y[tree_sel[j]].get(), relation.c_str())) {
 						out[i] = true;
-						continue;
+						break;
 					}
 				}
 			}
 		} else {
-			std::function<char(GEOSContextHandle_t, const GEOSPreparedGeometry *, const GEOSGeometry *)> relFun = getPrepRelateFun(relation);
+			PreparedRelate relFun(x, y, (type() == "points") && (v.type() != "points"), relation, hGEOSCtxt);
 			for (size_t i=0; i<nx; i++) {
 				// pre-select y
 				std::vector<size_t> tree_sel, sel;
@@ -2352,11 +2420,10 @@ std::vector<bool> SpatVector::is_related(SpatVector v, std::string relation) {
 					GEOSSTRtree_query_r(hGEOSCtxt, tree1.get(), x[i].get(), callbck, &tree_sel);
 				}
 				if (! tree_sel.empty()) {
-					PrepGeomPtr pr = geos_ptr(GEOSPrepare_r(hGEOSCtxt, x[i].get()), hGEOSCtxt);
 					for (size_t j=0; j < tree_sel.size(); j++) {
-						if (relFun(hGEOSCtxt, pr.get(), y[tree_sel[j]].get())) {
+						if (relFun(i, tree_sel[j])) {
 							out[i] = true;
-							continue;
+							break;
 						}
 					}
 				}
@@ -2601,8 +2668,115 @@ SpatVector SpatVector::unite(SpatVector v) {
 }
 
 
+// The union of polygons, with a single overlay. All boundaries are split where they 
+// intersect, and polygonized. After that we find the input polygons that cover each new polygon.
+// Returns false if this is not possible
+static bool unite_overlay(SpatVector &x, SpatVector &out) {
+
+	size_t n = x.size();
+	for (size_t i=0; i<n; i++) {
+		for (const SpatPart &p : x.geoms[i].parts) {
+			if (p.hasZ()) return false;
+		}
+	}
+
+	GEOSContextScope hGEOSCtxt(true);
+	std::vector<GeomPtr> result;
+	std::vector<std::vector<size_t>> covers;
+
+	// GEOS errors are exceptions in R 
+	try {
+		std::vector<GeomPtr> g = geos_geoms(&x, hGEOSCtxt);
+		std::vector<GEOSGeometry*> b;
+		b.reserve(n);
+		auto cleanup = [&]() {
+			for (GEOSGeometry* p : b) GEOSGeom_destroy_r(hGEOSCtxt, p);
+			return false;
+		};
+		for (size_t i=0; i<n; i++) {
+			if (GEOSisEmpty_r(hGEOSCtxt, g[i].get()) || (GEOSisValid_r(hGEOSCtxt, g[i].get()) != 1)) {
+				return cleanup();
+			}
+			GEOSGeometry* p = GEOSBoundary_r(hGEOSCtxt, g[i].get());
+			if (p == NULL) return cleanup();
+			b.push_back(p);
+		}
+		GeomPtr lns = geos_ptr(GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_GEOMETRYCOLLECTION, b.data(), b.size()), hGEOSCtxt);
+		if (!lns) return false;
+		lns = geos_ptr(GEOSUnaryUnion_r(hGEOSCtxt, lns.get()), hGEOSCtxt);
+		if (!lns) return false;
+		const GEOSGeometry* pl = lns.get();
+		GeomPtr faces = geos_ptr(GEOSPolygonize_r(hGEOSCtxt, &pl, 1), hGEOSCtxt);
+		if (!faces) return false;
+
+		int nf = GEOSGetNumGeometries_r(hGEOSCtxt, faces.get());
+		if (nf < 1) return false;
+		std::vector<GeomPtr> pts(nf);
+		for (int i=0; i<nf; i++) {
+			pts[i] = geos_ptr(GEOSPointOnSurface_r(hGEOSCtxt, GEOSGetGeometryN_r(hGEOSCtxt, faces.get(), i)), hGEOSCtxt);
+			if (!pts[i]) return false;
+		}
+
+		// Group the new polygons by the input polygons that cover them. The ids are in descending 
+		// order, such that the output has the same order as when adding the polygons one by one.
+		std::map<std::vector<size_t>, std::vector<int>> groups;
+		std::vector<std::vector<size_t>> cand = geos_candidates(pts, g, hGEOSCtxt);
+		PreparedRelate intersects(pts, g, true, "intersects", hGEOSCtxt);
+		for (int i=0; i<nf; i++) {
+			std::vector<size_t> ids;
+			for (size_t j=cand[i].size(); j>0; j--) {
+				char r = intersects(i, cand[i][j-1]);
+				if (r == 2) return false;
+				if (r) ids.push_back(cand[i][j-1]);
+			}
+			if (!ids.empty()) groups[ids].push_back(i);
+		}
+
+		for (auto &it : groups) {
+			std::vector<GEOSGeometry*> parts;
+			for (int i : it.second) {
+				parts.push_back(GEOSGeom_clone_r(hGEOSCtxt, GEOSGetGeometryN_r(hGEOSCtxt, faces.get(), i)));
+			}
+			GeomPtr p;
+			if (parts.size() == 1) {
+				p = geos_ptr(parts[0], hGEOSCtxt);
+			} else {
+				p = geos_ptr(GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_GEOMETRYCOLLECTION, parts.data(), parts.size()), hGEOSCtxt);
+				if (p) p = geos_ptr(GEOSUnaryUnion_r(hGEOSCtxt, p.get()), hGEOSCtxt);
+			}
+			if (!p) return false;
+			result.push_back(std::move(p));
+			covers.push_back(it.first);
+		}
+	} catch (std::exception &e) {
+		return false;
+	}
+	if (result.empty()) return false;
+
+	SpatVectorCollection coll = coll_from_geos(result, hGEOSCtxt);
+	out = coll.get(0);
+	if (out.size() != covers.size()) return false;
+	out.srs = x.srs;
+	for (size_t i=0; i<n; i++) {
+		std::vector<long> v(covers.size(), 0);
+		for (size_t j=0; j<covers.size(); j++) {
+			if (std::binary_search(covers[j].rbegin(), covers[j].rend(), i)) v[j] = 1;
+		}
+		out.df.add_column(v, "id_" + std::to_string(i+1));
+	}
+	return true;
+}
+
+
 SpatVector SpatVector::unite() {
 	int n = size();
+
+	if ((n > 1) && (type() == "polygons")) {
+		SpatVector x;
+		if (unite_overlay(*this, x)) {
+			return x;
+		}
+	}
 
 	std::vector<long> x(1, 1);
 	SpatDataFrame d;
@@ -2762,13 +2936,27 @@ SpatVector SpatVector::erase_agg(SpatVector v) {
 
 // so we do
 	v = v.aggregate(true);
+// and then use the parts of the dissolved y that are near x[i]
+	v = v.disaggregate(false);
 	std::vector<GeomPtr> y = geos_geoms(&v, hGEOSCtxt);
+	std::vector<std::vector<size_t>> cand = geos_candidates(x, y, hGEOSCtxt);
+	const int mtype = v.type() == "lines" ? GEOS_MULTILINESTRING : GEOS_MULTIPOLYGON;
 	std::vector<size_t> rids;
 	size_t nx = size();
 	std::vector<GeomPtr> result;
 
 	for (size_t i = 0; i < nx; i++) {
-		GEOSGeometry* geom = GEOSDifference_r(hGEOSCtxt, x[i].get(), y[0].get());
+		std::vector<GEOSGeometry*> parts;
+		parts.reserve(cand[i].size());
+		for (size_t j : cand[i]) {
+			parts.push_back(GEOSGeom_clone_r(hGEOSCtxt, y[j].get()));
+		}
+		GeomPtr yy = geos_ptr(GEOSGeom_createCollection_r(hGEOSCtxt, mtype, parts.data(), parts.size()), hGEOSCtxt);
+		if (!yy) {
+			out.setError("GEOS exception");
+			return(out);
+		}
+		GEOSGeometry* geom = GEOSDifference_r(hGEOSCtxt, x[i].get(), yy.get());
 		if (geom == NULL) {
 			out.setError("GEOS exception");
 			return(out);
@@ -2941,10 +3129,13 @@ SpatVector SpatVector::erase(bool sequential) {
 	GEOSContextScope hGEOSCtxt;
 	std::vector<GeomPtr> x = geos_geoms(this, hGEOSCtxt);
 	std::vector<size_t> rids;
+	// only compare geometries that are near each other
+	std::vector<std::vector<size_t>> cand = geos_candidates(x, x, hGEOSCtxt);
 
 	if (sequential) {
 		for (size_t i = 0; i < (n-1); i++) {
-			for (size_t j = (i+1); j < n; j++) {
+			for (size_t j : cand[i]) {
+				if (j <= i) continue;
 				GEOSGeometry* geom = GEOSDifference_r(hGEOSCtxt, x[i].get(), x[j].get());
 				if (geom == NULL) {
 					out.setError("GEOS exception");
@@ -2961,7 +3152,7 @@ SpatVector SpatVector::erase(bool sequential) {
 	} else {
 		std::vector<GeomPtr> y = geos_geoms(this, hGEOSCtxt);
 		for (size_t i=0; i<n; i++) {
-			for (size_t j=0; j<n; j++) {
+			for (size_t j : cand[i]) {
 				if (j == i) continue;
 				GEOSGeometry* geom = GEOSDifference_r(hGEOSCtxt, x[i].get(), y[j].get());
 				if (geom == NULL) {
@@ -3064,6 +3255,82 @@ static bool geos_nearest_xy(GEOSContextHandle_t hGEOSCtxt, const GEOSGeometry* a
 	GEOSCoordSeq_destroy_r(hGEOSCtxt, csq);
 	return ok;
 }
+
+
+#ifdef GEOS361
+// The nearest y for each x (planar), using a spatial index
+class NearestGeom {
+	public:
+		// within: x and y are the same, and a geometry cannot be nearest to itself
+		NearestGeom(const std::vector<GeomPtr> &_y, bool _within, GEOSContextHandle_t ctx) : y(_y), within(_within), hGEOSCtxt(ctx) {
+			tree = geos_ptr(GEOSSTRtree_create_r(hGEOSCtxt, 10), hGEOSCtxt);
+			items.resize(y.size());
+			for (size_t i=0; i<y.size(); i++) {
+				items[i] = {y[i].get(), i, hGEOSCtxt};
+				if (!GEOSisEmpty_r(hGEOSCtxt, y[i].get())) {
+					GEOSSTRtree_insert_r(hGEOSCtxt, tree.get(), y[i].get(), &(items[i]));
+					size++;
+				}
+			}
+		}
+		// If there are ties, the first of the nearest geometries is returned
+		bool get(const GEOSGeometry* g, size_t i, long &id, double &dist) {
+			id = -1;
+			if (size < (within ? 2 : 1)) return true;
+			Item item = {g, within ? i : y.size(), hGEOSCtxt};
+			const Item *p = (const Item *) GEOSSTRtree_nearest_generic_r(hGEOSCtxt, tree.get(), &item, g, distance, NULL);
+			double d, xmin, xmax, ymin, ymax;
+			if ((p == NULL) || (p->id == item.id) || (!GEOSDistance_r(hGEOSCtxt, g, p->g, &d))) return false;
+			if (!get_extent(g, xmin, xmax, ymin, ymax)) return false;
+			// all geometries that could be as near
+			double b = d + 1e-9 * std::max(d, std::max(std::max(std::abs(xmin), std::abs(xmax)), std::max(std::abs(ymin), std::abs(ymax))));
+			GeomPtr box = geos_ptr(geos_line({xmin-b, xmax+b}, {ymin-b, ymax+b}, hGEOSCtxt), hGEOSCtxt);
+			std::vector<size_t> sel;
+			GEOSSTRtree_query_r(hGEOSCtxt, tree.get(), box.get(), add_id, &sel);
+			std::sort(sel.begin(), sel.end());
+			id = p->id;
+			dist = d;
+			for (size_t j : sel) {
+				if ((j == item.id) || (j == (size_t)id)) continue;
+				if ((j > (size_t)id) && (dist == 0)) break;
+				if (!GEOSDistance_r(hGEOSCtxt, g, y[j].get(), &d)) continue;
+				if ((d < dist) || ((d == dist) && (j < (size_t)id))) {
+					dist = d;
+					id = j;
+				}
+			}
+			return true;
+		}
+	private:
+		struct Item {
+			const GEOSGeometry* g;
+			size_t id;
+			GEOSContextHandle_t ctx;
+		};
+		static int distance(const void *a, const void *b, double *d, void*) {
+			const Item *x = (const Item *) a;
+			const Item *y = (const Item *) b;
+			if (x->id == y->id) {
+				*d = std::numeric_limits<double>::max();
+				return 1;
+			}
+			return GEOSDistance_r(x->ctx, x->g, y->g, d);
+		}
+		static void add_id(void *item, void *userdata) {
+			((std::vector<size_t> *) userdata)->push_back(((const Item *) item)->id);
+		}
+		bool get_extent(const GEOSGeometry* g, double &xmin, double &xmax, double &ymin, double &ymax) {
+			return GEOSGeom_getXMin_r(hGEOSCtxt, g, &xmin) && GEOSGeom_getXMax_r(hGEOSCtxt, g, &xmax) 
+				&& GEOSGeom_getYMin_r(hGEOSCtxt, g, &ymin) && GEOSGeom_getYMax_r(hGEOSCtxt, g, &ymax);
+		}
+		const std::vector<GeomPtr> &y;
+		bool within;
+		GEOSContextHandle_t hGEOSCtxt;
+		size_t size = 0;
+		std::vector<Item> items;
+		TreePtr tree;
+};
+#endif
 
 
 // The nearest other geometry for lines and polygons (or a mix of these with points).
@@ -3170,11 +3437,26 @@ static SpatVector nearest_geoms(SpatVector &x, SpatVector *v, bool parallel, boo
 		get_ytree(0, ny);
 	}
 
+#ifdef GEOS361
+	std::unique_ptr<NearestGeom> gtree;
+	if ((!points) && (!lonlat) && (!parallel)) {
+		gtree.reset(new NearestGeom(gy, within, hGEOSCtxt));
+	}
+#endif
+
 	for (size_t i=0; (!points) && (i<nx); i++) {
 		if (GEOSisEmpty_r(hGEOSCtxt, gx[i].get())) continue;
 		size_t start = parallel ? i : 0;
 		size_t end = parallel ? i+1 : ny;
 
+#ifdef GEOS361
+		if (gtree) {
+			if (!gtree->get(gx[i].get(), i, id[i], dist[i])) {
+				out.setError("GEOS exception");
+				return out;
+			}
+		} else 
+#endif
 		if (!lonlat) {
 			for (size_t j=start; j<end; j++) {
 				if ((within && (i == j)) || GEOSisEmpty_r(hGEOSCtxt, gy[j].get())) continue;
