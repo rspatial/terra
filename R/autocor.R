@@ -144,74 +144,26 @@ setMethod("autocor", signature(x="SpatRaster"),
 			x <- x[[1]]
 		}
 
+		if (method == "geary") {
+			w <- .getFilter(w, warn=!global)
+		} else if (!is.matrix(w)) {
+			w <- rep_len(w, 2)
+			stopifnot(all(w > 0))
+			w <- matrix(1, w[1], w[2])
+		}
+		opt <- spatOptions()
 		if (global) {
-			if (method == "moran") {
-				z <- x - unlist(global(x, "mean", na.rm=TRUE))
-				zz <- ifel(is.na(x), NA, 1)
-				W <- focal(zz, w=w, fun="sum", na.rm=TRUE, na.policy="omit")
-				wZiZj <- focal(z, w=w, fun="sum", na.rm=TRUE)
-				if (standardize) {
-					wZiZj <- wZiZj / W
-				}
-				wZiZj <- wZiZj * z
-				wZiZj <- unlist(global(wZiZj, "sum", na.rm=TRUE))
-				z2 <- unlist(global(z*z, "sum", na.rm=TRUE))
-				if (standardize) {
-					m <- wZiZj / z2
-				} else {
-					n <- ncell(z) - unlist(global(z, "isNA"))
-					NS0 <- n / unlist(global(W, "sum", na.rm=TRUE))
-					m <- NS0 * wZiZj / z2
-				}
-				names(m) <- names(x)
-				m
-			} else { # geary
-				w <- .getFilter(w, warn=FALSE)
-				i <- trunc(length(w)/2)+1
-				n <- ncell(x) - unlist(global(x, "isNA"))
-				fun <- function(x,...) sum((x-x[i])^2, ...)
-				f <- focal(x, w=dim(w), fun=fun, na.rm=TRUE)
-				xx <- ifel(is.na(x), NA, 1)
-				W <- focal(xx, w=w, na.rm=TRUE)
-				if (standardize) {
-					Eij <- unlist(global(f / W, "sum", na.rm=TRUE))
-					z <- 2 * n *
-						unlist(global((x - unlist(global(x, "mean", na.rm=TRUE)))^2, "sum", na.rm=TRUE))
-				} else {
-					Eij <- unlist(global(f, "sum", na.rm=TRUE))
-					z <- 2 * unlist(global(W, "sum", na.rm=TRUE)) *
-						unlist(global((x - unlist(global(x, "mean", na.rm=TRUE)))^2, "sum", na.rm=TRUE))
-				}
-				g <- (n-1)*Eij/z
-				names(g) <- names(x)
-				g
-			}
+			out <- x@pntr$autocor(as.vector(t(w)), nrow(w), ncol(w), method, isTRUE(standardize), opt)
+			messages(x, "autocor")
+			names(out) <- names(x)
+			out
 		} else { # local
-			if (method == "moran") {
-				z <- x - unlist(global(x, "mean", na.rm=TRUE))
-				zz <- ifel(is.na(x), NA, 1)
-				W  <- focal(zz, w=w, na.rm=TRUE)
-				lz <- focal(z, w=w, na.rm=TRUE) / W
-
-				##n <- ncell(x) - unlist(global(is.na(x), "sum"))
-				s2 <- unlist(global(x, "sd", na.rm=TRUE)^2)
-				m <- (z / s2) * lz
-				names(m) <- names(x)
-				m
-			} else {
-				w <- .getFilter(w)
-				i <- trunc(length(w)/2)+1
-				fun <- function(x,...) sum((x-x[i])^2, ...)
-				Eij <- focal(x, w=dim(w), fun=fun, na.rm=TRUE)
-				s2 <- unlist(global(x, "sd", na.rm=TRUE))^2
-				##n <- ncell(x) - unlist(global(is.na(x), "sum"))
-				g <- Eij / s2
-				names(g) <- names(x)
-				g
-			}
+			nms <- names(x)
+			x@pntr <- x@pntr$autocor_local(as.vector(t(w)), nrow(w), ncol(w), method, opt)
+			messages(x, "autocor")
+			names(x) <- nms
+			x
 		}
 	}
 )
-
-
 

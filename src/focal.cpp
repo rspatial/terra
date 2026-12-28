@@ -29,6 +29,8 @@
 #include <vector>
 
 #include "tbb_helper.h"
+#include "math_utils.h"
+#include <numeric>
 
 
 std::vector<double> rcValue(std::vector<double> &d, const int& nrow, const int& ncol, const unsigned& nlyr, const int& row, const int& col) {
@@ -1793,396 +1795,622 @@ SpatRaster SpatRaster::focal2(std::vector<unsigned> w, std::vector<double> m, do
 }
 
 
+// ---- neighboring cells ---------------------------------------------------------
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// ===  moving window ========================================
-
-
-inline double rarea(const double &Ax, const double &Ay, const double &Bx, const double &By, const double &Cx, const double &Cy) {
-   return std::abs( (Bx*Ay - Ax*By) + (Cx*By - Bx*Cy) + (Ax*Cy - Cx*Ay) ) / 2;
+// check the weights of a moving window that are stored by row, and get the
+// position and the value of the weights that are not zero or NAN
+std::string check_window(const std::vector<double> &w, size_t wrow, size_t wcol, bool nozero, std::vector<size_t> &id, std::vector<double> &wgt) {
+	if ((w.size() != (wrow * wcol)) || w.empty()) {
+		return "the size of the weights matrix is not correct";
+	}
+	if ((wrow % 2 == 0) || (wcol % 2 == 0)) {
+		return "weights matrix must have uneven sides";
+	}
+	id.resize(0);
+	wgt.resize(0);
+	for (size_t i=0; i<w.size(); i++) {
+		if (std::isnan(w[i]) || (nozero && (w[i] == 0))) continue;
+		id.push_back(i);
+		wgt.push_back(w[i]);
+	}
+	if (nozero && (id.size() < 2)) {
+		return "the effective weight matrix must have positive dimensions, and at least one must be > 1";
+	}
+	return "";
 }
 
 
-void sortvecs(std::vector<double> &X, std::vector<double> &Y, std::vector<double> &Z) {  
-	std::vector<std::size_t> p = sort_order_a(X);
-	permute(X, p);
-	permute(Y, p);
-	permute(Z, p);
-
-	p = sort_order_a(Y);
-	permute(X, p);
-	permute(Y, p);
-	permute(Z, p);
+// Read rows, with hr additional rows above and below, and hc additional columns
+// on each side. These get the fillvalue if they are outside of the raster, but
+// the columns of rasters that go around the world are connected.
+bool SpatRaster::readPadded(std::vector<double> &out, size_t row, size_t nrows, size_t hr, size_t hc, double fillvalue) {
+	const size_t nr = nrow();
+	const size_t nc = ncol();
+	const size_t nl = nlyr();
+	size_t start = row > hr ? row - hr : 0;
+	size_t end = std::min(nr, row + nrows + hr);
+	size_t rrows = end - start;
+	std::vector<double> d;
+	readValues(d, start, rrows, 0, nc);
+	if (hasError()) return false;
+	bool global = is_global_lonlat();
+	const size_t pnc = nc + 2 * hc;
+	const size_t pnr = nrows + 2 * hr;
+	out.assign(pnc * pnr * nl, fillvalue);
+	size_t top = hr - (row - start);
+	for (size_t i=0; i<nl; i++) {
+		for (size_t r=0; r<rrows; r++) {
+			auto src = d.begin() + (i * rrows + r) * nc;
+			auto dst = out.begin() + (i * pnr + top + r) * pnc;
+			std::copy(src, src + nc, dst + hc);
+			if (global) {
+				for (size_t j=0; j<hc; j++) {
+					*(dst + hc - 1 - j) = *(src + (nc - 1 - (j % nc)));
+					*(dst + hc + nc + j) = *(src + (j % nc));
+				}
+			}
+		}
+	}
+	return true;
 }
 
+
+// ---- autocorrelation --------------------------------------------------------
+
+static bool cell_moments(SpatRaster &x, double &n, double &mean, double &ss, SpatOptions &opt) {
+	SpatReadGuard rg(x);
+	if (!rg.start()) return false;
+	BlockSize bs = x.getBlockSize(opt);
+	n = 0;
+	mean = 0;
+	ss = 0;
+	std::vector<double> v;
+	for (size_t pass=0; pass<2; pass++) {
+		for (size_t i=0; i<bs.n; i++) {
+			if ((pass == 0) || (bs.n > 1)) x.readBlock(v, bs, i);
+			if (x.hasError()) return false;
+			for (double d : v) {
+				if (std::isnan(d)) continue;
+				if (pass == 0) {
+					n++;
+					mean += d;
+				} else {
+					ss += (d - mean) * (d - mean);
+				}
+			}
+		}
+		if (pass == 0) mean /= n;
+	}
+	return true;
+}
+
+
+// For each cell that is not NAN, compute the sum of the weights of the
+// neighbors that are not NAN (W), and the weighted sum of the neighboring
+// values (moran), or of the squared differences with these values (geary).
+static void autocor_kernel(const std::vector<double> &v, size_t nr, size_t nc, size_t hr, size_t hc, size_t wcol, bool moran,
+		const std::vector<size_t> &id, const std::vector<double> &wgt, std::vector<double> &S, std::vector<double> &W, const SpatOptions &opt) {
+
+	const size_t pnc = nc + 2 * hc;
+	const size_t nw = id.size();
+	std::vector<size_t> pos(nw);
+	for (size_t k=0; k<nw; k++) pos[k] = (id[k] / wcol) * pnc + id[k] % wcol;
+	S.assign(nr * nc, NAN);
+	W.assign(nr * nc, NAN);
+
+	auto kernel = [&](size_t begin, size_t end) {
+		for (size_t r=begin; r<end; r++) {
+			for (size_t c=0; c<nc; c++) {
+				double z = v[(r + hr) * pnc + c + hc];
+				if (std::isnan(z)) continue;
+				const double *b = &v[r * pnc + c];
+				double s=0, sw=0;
+				bool found = false;
+				for (size_t k=0; k<nw; k++) {
+					double y = b[pos[k]];
+					if (std::isnan(y)) continue;
+					found = true;
+					sw += wgt[k];
+					s += moran ? wgt[k] * y : wgt[k] * (y - z) * (y - z);
+				}
+				if (found) {
+					S[r * nc + c] = s;
+					W[r * nc + c] = sw;
+				}
+			}
+		}
+	};
+#if defined(USE_TBB)
+	if (opt.parallel && (nr > 1) && (nr * nc * nw > 100000)) {
+		terra_parallel_for(opt, tbb::blocked_range<size_t>(0, nr, 1),
+			[&](const tbb::blocked_range<size_t> &r) { kernel(r.begin(), r.end()); });
+		return;
+	}
+#else
+	(void) opt;
+#endif
+	kernel(0, nr);
+}
+
+
+// Global Moran's I or Geary's C.
+// w: spatial weights, stored by row
+// standardize: use weights that sum to one for each cell
+double SpatRaster::autocor(std::vector<double> w, size_t wrow, size_t wcol, std::string method, bool standardize, SpatOptions &opt) {
+
+	if (!hasValues()) {
+		setError("SpatRaster has no values");
+		return NAN;
+	}
+	if ((method != "moran") && (method != "geary")) {
+		setError("unknown method");
+		return NAN;
+	}
+	std::vector<size_t> id;
+	std::vector<double> wgt;
+	std::string msg = check_window(w, wrow, wcol, false, id, wgt);
+	if (!msg.empty()) {
+		setError(msg);
+		return NAN;
+	}
+	if (nlyr() > 1) {
+		SpatOptions xopt(opt);
+		SpatRaster x = subset({0}, xopt);
+		double d = x.autocor(w, wrow, wcol, method, standardize, opt);
+		if (x.hasError()) setError(x.getError());
+		return d;
+	}
+
+	const bool moran = method == "moran";
+	double n, mean, ss;
+	opt.ncopies = std::max(opt.ncopies, (size_t)8);
+	if (!cell_moments(*this, n, mean, ss, opt)) return NAN;
+
+	SpatReadGuard rg(*this);
+	if (!rg.start()) return NAN;
+	BlockSize bs = getBlockSize(opt);
+	const size_t nc = ncol();
+	const size_t hr = wrow / 2;
+	const size_t hc = wcol / 2;
+	double num = 0;
+	double sumw = 0;
+	std::vector<double> v, S, W;
+	for (size_t i=0; i<bs.n; i++) {
+		if (!readPadded(v, bs.row[i], bs.nrows[i], hr, hc, NAN)) return NAN;
+		for (double &d : v) d -= mean;
+		autocor_kernel(v, bs.nrows[i], nc, hr, hc, wcol, moran, id, wgt, S, W, opt);
+		for (size_t j=0; j<S.size(); j++) {
+			if (std::isnan(S[j])) continue;
+			double s = S[j];
+			if (moran) {
+				s *= v[(j / nc + hr) * (nc + 2 * hc) + j % nc + hc];
+			}
+			if (standardize) {
+				if (W[j] == 0) continue;
+				s /= W[j];
+				sumw++;
+			} else {
+				sumw += W[j];
+			}
+			num += s;
+		}
+	}
+	if (moran) {
+		return standardize ? num / ss : (n / sumw) * num / ss;
+	}
+	return (n - 1) * num / (2 * (standardize ? n : sumw) * ss);
+}
+
+
+// Local Moran's I or Geary's C
+SpatRaster SpatRaster::autocor_local(std::vector<double> w, size_t wrow, size_t wcol, std::string method, SpatOptions &opt) {
+
+	SpatRaster out = geometry(1, false, true);
+	if (!hasValues()) {
+		out.setError("SpatRaster has no values");
+		return out;
+	}
+	if ((method != "moran") && (method != "geary")) {
+		out.setError("unknown method");
+		return out;
+	}
+	std::vector<size_t> id;
+	std::vector<double> wgt;
+	std::string msg = check_window(w, wrow, wcol, false, id, wgt);
+	if (!msg.empty()) {
+		out.setError(msg);
+		return out;
+	}
+	if (nlyr() > 1) {
+		SpatOptions xopt(opt);
+		SpatRaster x = subset({0}, xopt);
+		return x.autocor_local(w, wrow, wcol, method, opt);
+	}
+
+	const bool moran = method == "moran";
+	double n, mean, ss;
+	opt.ncopies = std::max(opt.ncopies, (size_t)8);
+	if (!cell_moments(*this, n, mean, ss, opt)) {
+		out.setError(getError());
+		return out;
+	}
+	double s2 = ss / (n - 1);
+
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
+		out.setError(getError());
+		return out;
+	}
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
+		return out;
+	}
+	const size_t nc = ncol();
+	const size_t hr = wrow / 2;
+	const size_t hc = wcol / 2;
+	std::vector<double> v, S, W;
+	for (size_t i=0; i<out.bs.n; i++) {
+		if (!readPadded(v, out.bs.row[i], out.bs.nrows[i], hr, hc, NAN)) {
+			out.setError(getError());
+			return out;
+		}
+		for (double &d : v) d -= mean;
+		autocor_kernel(v, out.bs.nrows[i], nc, hr, hc, wcol, moran, id, wgt, S, W, opt);
+		for (size_t j=0; j<S.size(); j++) {
+			if (moran) {
+				double z = v[(j / nc + hr) * (nc + 2 * hc) + j % nc + hc];
+				S[j] = (z / s2) * (S[j] / W[j]);
+			} else {
+				S[j] /= s2;
+			}
+		}
+		if (!out.writeBlock(S, i)) return out;
+	}
+	rg.stop();
+	wg.stop();
+	return out;
+}
+
+
+// ---- correlation between layers in a moving window --------------------------
+
+// Pearson correlation. The weights can be nullptr
+static double window_cor(const double *x, const double *y, const double *w, const size_t *pos, size_t n, bool narm) {
+	double sw=0, sx=0, sy=0;
+	size_t m = 0;
+	for (size_t k=0; k<n; k++) {
+		double a = x[pos[k]];
+		double b = y[pos[k]];
+		if (std::isnan(a) || std::isnan(b)) {
+			if (!narm) return NAN;
+			continue;
+		}
+		double wk = w ? w[k] : 1;
+		sw += wk;
+		sx += a * wk;
+		sy += b * wk;
+		m++;
+	}
+	if (m < 2) return NAN;
+	sx /= sw;
+	sy /= sw;
+	double vx=0, vy=0, vxy=0;
+	for (size_t k=0; k<n; k++) {
+		double a = x[pos[k]] - sx;
+		double b = y[pos[k]] - sy;
+		if (std::isnan(a) || std::isnan(b)) continue;
+		double wk = w ? w[k] : 1;
+		vx += a * a * wk;
+		vy += b * b * wk;
+		vxy += a * b * wk;
+	}
+	return vxy / std::sqrt(vx * vy);
+}
+
+
+// The correlation between each layer and the next layer in a moving window.
+// w: weights, stored by row. Cells with a weight of zero (or NAN) are not used
+SpatRaster SpatRaster::focalPairs(std::vector<double> w, size_t wrow, size_t wcol, std::string fun, bool narm, double fillvalue, SpatOptions &opt) {
+
+	size_t nl = nlyr();
+	SpatRaster out = geometry(std::max(nl, (size_t)2) - 1, false, false);
+	if (nl < 2) {
+		out.setError("x must have at least 2 layers");
+		return out;
+	}
+	if (fun != "pearson") {
+		out.setError("unknown function");
+		return out;
+	}
+	if (!hasValues()) {
+		out.setError("the raster has no values");
+		return out;
+	}
+	std::vector<size_t> id;
+	std::vector<double> wgt;
+	std::string msg = check_window(w, wrow, wcol, true, id, wgt);
+	if (!msg.empty()) {
+		out.setError(msg);
+		return out;
+	}
+	bool weighted = false;
+	for (double d : wgt) weighted = weighted || (d != 1);
+
+	SpatReadGuard rg(*this);
+	if (!rg.start()) {
+		out.setError(getError());
+		return out;
+	}
+	opt.ncopies = std::max(opt.ncopies, (size_t)8);
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, filenames())) {
+		return out;
+	}
+	const size_t nc = ncol();
+	const size_t nw = id.size();
+	const size_t hr = wrow / 2;
+	const size_t hc = wcol / 2;
+	const size_t pnc = nc + 2 * hc;
+	std::vector<size_t> pos(nw);
+	for (size_t k=0; k<nw; k++) pos[k] = (id[k] / wcol) * pnc + id[k] % wcol;
+
+	for (size_t i=0; i<out.bs.n; i++) {
+		std::vector<double> v;
+		if (!readPadded(v, out.bs.row[i], out.bs.nrows[i], hr, hc, fillvalue)) {
+			out.setError(getError());
+			return out;
+		}
+		const size_t nr = out.bs.nrows[i];
+		const size_t off = nr * nc;
+		const size_t poff = (nr + 2 * hr) * pnc;
+		std::vector<double> b(off * (nl-1));
+		auto kernel = [&](size_t begin, size_t end) {
+			for (size_t r=begin; r<end; r++) {
+				for (size_t q=1; q<nl; q++) {
+					for (size_t c=0; c<nc; c++) {
+						size_t start = r * pnc + c;
+						b[(q-1)*off + r*nc + c] = window_cor(&v[(q-1)*poff + start], &v[q*poff + start],
+								weighted ? wgt.data() : nullptr, pos.data(), nw, narm);
+					}
+				}
+			}
+		};
+#if defined(USE_TBB)
+		if (opt.parallel && (nr > 1) && (off * nw * nl > 100000)) {
+			terra_parallel_for(opt, tbb::blocked_range<size_t>(0, nr, 1),
+				[&](const tbb::blocked_range<size_t> &r) { kernel(r.begin(), r.end()); });
+		} else {
+			kernel(0, nr);
+		}
+#else
+		kernel(0, nr);
+#endif
+		if (!out.writeBlock(b, i)) return out;
+	}
+	rg.stop();
+	wg.stop();
+	return out;
+}
+
+
+// ---- rasterize points with a moving window -------------------------------------
+
+// Is a point in the window of a cell? dx and dy are the differences between the
+// coordinates of the point and the center of the cell.
+// par: two radii (circle or ellipse), height and width (rectangle), or the
+//   distance to the cell (buffer); followed by the angle (counterclockwise, in degrees)
+struct WindowShape {
+	enum Shape {ellipse, rectangle, buffer} shape = ellipse;
+	double a=0, b=0;       // half size in x and y direction, before rotation
+	double cs=1, sn=0;
+	double hx=0, hy=0;     // half size of the bounding box
+	double cx=0, cy=0;     // half size of a cell (buffer)
+	bool rotated = false;
+
+	WindowShape(const std::string &win, const std::vector<double> &par, double xres, double yres) {
+		if (win == "buffer") {
+			shape = buffer;
+			a = b = std::abs(par[0]) * 1.00000001;
+			cx = xres / 2;
+			cy = yres / 2;
+			hx = a + cx;
+			hy = b + cy;
+			return;
+		}
+		double angle = par.size() > 2 ? std::fmod(par[2], 360.0) : 0;
+		if (angle < 0) angle += 360;
+		rotated = angle != 0;
+		if (rotated) {
+			angle *= M_PI / 180.0;
+			cs = std::cos(angle);
+			sn = std::sin(angle);
+		}
+		if (win == "rectangle") {
+			shape = rectangle;
+			// multiply for floating point imprecision
+			a = std::abs(par[1]) / 2 * 1.00000001;
+			b = std::abs(par[0]) / 2 * 1.00000001;
+			hx = std::abs(a * cs) + std::abs(b * sn);
+			hy = std::abs(a * sn) + std::abs(b * cs);
+		} else {
+			a = std::abs(par[0]);
+			b = std::abs(par[1]);
+			hx = hy = std::max(a, b);
+		}
+	}
+
+	bool inside(double dx, double dy) const {
+		if (shape == buffer) {
+			dx = std::max(std::abs(dx) - cx, 0.0);
+			dy = std::max(std::abs(dy) - cy, 0.0);
+			return (dx * dx + dy * dy) <= (a * a);
+		}
+		if (rotated) {
+			double x = dx * cs + dy * sn;
+			dy = dy * cs - dx * sn;
+			dx = x;
+		}
+		if (shape == rectangle) {
+			return (std::abs(dx) <= a) && (std::abs(dy) <= b);
+		}
+		return (b * b * dx * dx + a * a * dy * dy) <= (a * a * b * b);
+	}
+};
+
+
+// The points in the window of each cell. The points for cell i are
+// point[start[i]] to point[start[i+1]-1], in the order in which they were supplied
+struct WindowPoints {
+	std::vector<size_t> start;
+	std::vector<size_t> point;
+};
+
+static WindowPoints get_window_points(SpatRaster &r, const std::vector<double> &x, const std::vector<double> &y, const WindowShape &w, size_t row, size_t nrows) {
+
+	const int64_t nc = r.ncol();
+	const int64_t nr = nrows;
+	const double xr = r.xres();
+	const double yr = r.yres();
+	const SpatExtent e = r.getExtent();
+	const double ymax = e.ymax - row * yr;
+
+	std::vector<double> xc(nc), yc(nr);
+	for (int64_t i=0; i<nc; i++) xc[i] = r.xFromCol(i);
+	for (int64_t i=0; i<nr; i++) yc[i] = r.yFromRow(row + i);
+
+	WindowPoints out;
+	std::vector<size_t> cell, pnt;
+	for (size_t i=0; i<x.size(); i++) {
+		if (std::isnan(x[i]) || std::isnan(y[i])) continue;
+		// one more on each side for floating point imprecision
+		double r0 = std::floor((ymax - y[i] - w.hy) / yr) - 1;
+		double r1 = std::floor((ymax - y[i] + w.hy) / yr) + 1;
+		double c0 = std::floor((x[i] - w.hx - e.xmin) / xr) - 1;
+		double c1 = std::floor((x[i] + w.hx - e.xmin) / xr) + 1;
+		if ((r1 < 0) || (r0 >= nr) || (c1 < 0) || (c0 >= nc)) continue;
+		int64_t rstart = std::max(r0, 0.0);
+		int64_t rend = std::min(r1, (double)(nr - 1));
+		int64_t cstart = std::max(c0, 0.0);
+		int64_t cend = std::min(c1, (double)(nc - 1));
+		for (int64_t j=rstart; j<=rend; j++) {
+			double dy = y[i] - yc[j];
+			for (int64_t k=cstart; k<=cend; k++) {
+				if (w.inside(x[i] - xc[k], dy)) {
+					cell.push_back(j * nc + k);
+					pnt.push_back(i);
+				}
+			}
+		}
+	}
+
+	// sort by cell
+	out.start.assign(nr * nc + 1, 0);
+	for (size_t c : cell) out.start[c + 1]++;
+	for (size_t i=1; i<out.start.size(); i++) out.start[i] += out.start[i-1];
+	std::vector<size_t> pos(out.start.begin(), out.start.end() - 1);
+	out.point.resize(pnt.size());
+	for (size_t i=0; i<pnt.size(); i++) {
+		out.point[pos[cell[i]]++] = pnt[i];
+	}
+	return out;
+}
+
+
+// Returns the cells and the values (z) of the points in their window.
+// win: the parameters of the window (see WindowShape) followed by the minimum number of points
+static std::vector<std::vector<double>> window_values(SpatRaster &r, const std::vector<double> &x, const std::vector<double> &y, const std::vector<double> &z, const std::vector<double> &win, const std::string &shape) {
+	std::vector<std::vector<double>> out(2);
+	WindowShape w(shape, win, r.xres(), r.yres());
+	WindowPoints p = get_window_points(r, x, y, w, 0, r.nrow());
+	size_t minpt = win.size() > 3 && win[3] > 1 ? win[3] : 1;
+	for (size_t i=1; i<p.start.size(); i++) {
+		if ((p.start[i] - p.start[i-1]) < minpt) continue;
+		for (size_t j=p.start[i-1]; j<p.start[i]; j++) {
+			out[0].push_back(i-1);
+			out[1].push_back(z[p.point[j]]);
+		}
+	}
+	return out;
+}
 
 std::vector<std::vector<double>> SpatRaster::win_rect(std::vector<double> x, std::vector<double> y, std::vector<double> z, std::vector<double> win, SpatOptions &opt) {
-
-	sortvecs(x, y, z);
-
-	win[0] = std::abs(win[0]);
-	win[1] = std::abs(win[1]);
-    const double h = win[0] / 2; 
-    const double w = win[1] / 2;
-
-	// multiply for floating point imprecision
-	const double rar = win[0] * win[1] * 1.00000001;
-	double angle = std::fmod(win[2], 360.0);
-	if (angle < 0) angle += 360.0;
-    const bool rotated = angle != 0.0;
-
-	double cphi=0, sphi=0, bigw=0, bigh=0, offh;
-	double wcphi=0, hcphi=0, wsphi=0, hsphi=0;
-	std::vector<double> ox(4);
-	std::vector<double> oy(4);
-
-	if (rotated) {
-		angle = angle * M_PI / 180.0;
-		cphi = cos(angle);
-		sphi = sin(angle);
-		wcphi= cphi * w;
-		hcphi= cphi * h;
-		wsphi= sphi * w;
-		hsphi= sphi * h;
-
-		ox[0] = -wcphi - hsphi;
-		oy[0] = -wsphi + hcphi;
-		ox[1] =  wcphi - hsphi;
-		oy[1] =  wsphi + hcphi;
-		ox[2] =  wcphi + hsphi;
-		oy[2] =  wsphi - hcphi;
-		ox[3] = -wcphi + hsphi;
-		oy[3] = -wsphi - hcphi;
-
-		bigw = (vmax(ox, false) - vmin(ox, false))/2;
-		bigh = (vmax(oy, false) - vmin(oy, false))/2;
-		offh = bigh * 1.00000001;
-	} else {
-		offh = h * 1.00000001;
-	}
-
-	const size_t nc = ncol();
-	const size_t nr = nrow();
-
-	size_t np = x.size() * 2;
-	std::vector<std::vector<double>> out(2);
-	out[0].reserve(np);
-	out[1].reserve(np);
-
-	size_t minpt = win[3] < 2 ? 1 : win[3];
-	std::vector<double> rx(4);
-	std::vector<double> ry(4);
-
-	std::vector<int64_t> cols(nc);
-	std::iota(cols.begin(), cols.end(), 0);
-	std::vector<double> xc = xFromCol(cols);
-
-	if (minpt < 2) {
-
-		if (rotated) {
-			for (size_t r=0; r<nr; r++) {
-				double yrow = yFromRow(r);
-				double ytop = yrow + offh;
-				double ybot = yrow - offh;
-				double rnc = r * nc;
-				ry[0] = yrow + oy[0];
-				ry[1] = yrow + oy[1];
-				ry[2] = yrow + oy[2];
-				ry[3] = yrow + oy[3];
-				np = y.size();
-				for (long i=(np-1); i>=0; i--) {
-					if (y[i] > ytop) {
-						y.pop_back(); // above current row
-					} else if (y[i] >= ybot) {
-						for (long j=(nc-1); j>=0; j--) {
-							double dist = x[i] - xc[j];
-							if (dist > bigw) {
-								break;
-							} else if (std::abs(dist) <= bigw) {
-								rx[0] = xc[j] + ox[0];
-								rx[1] = xc[j] + ox[1];
-								rx[2] = xc[j] + ox[2];
-								rx[3] = xc[j] + ox[3];
-								// triangles apd, dpc, cpb, bpa
-								double area = rarea(rx[0], ry[0], x[i], y[i], rx[3], ry[3]);
-								area += rarea(rx[3], ry[3], x[i], y[i], rx[2], ry[2]);
-								area += rarea(rx[2], ry[2], x[i], y[i], rx[1], ry[1]);
-								area += rarea(rx[1], ry[1], x[i], y[i], rx[0], ry[0]);
-								if (area < rar) {
-									out[0].push_back(rnc+j);
-									out[1].push_back(z[i]);
-								}
-							} 
-						}
-					} else {
-						break;
-					}
-				}
-			}
-		} else {
-			for (size_t r=0; r<nr; r++) {
-				double yrow = yFromRow(r);
-				double ytop = yrow + offh;
-				double ybot = yrow - offh;
-				double rnc = r*nc;
-				np = y.size();
-				for (long i=(np-1); i>=0; i--) {
-					if (y[i] > ytop) {
-						y.pop_back(); // above current row
-					} else if (y[i] >= ybot) {
-						for (long j=(nc-1); j>=0; j--) {
-							double dist = x[i] - xc[j];
-							if (dist > w) {
-								break;
-							} else if (std::abs(dist) <= w) {
-								out[0].push_back(rnc+j);
-								out[1].push_back(z[i]);
-							}
-						}
-					} else {
-						break;
-					}
-				} 
-			}
-		}
-	} else {
-
-		if (rotated) {
-			for (size_t r=0; r<nr; r++) {
-				double yrow = yFromRow(r);
-				double ytop = yrow + offh;
-				double ybot = yrow - offh;
-				double rnc = r*nc;
-				ry[0] = yrow + oy[0];
-				ry[1] = yrow + oy[1];
-				ry[2] = yrow + oy[2];
-				ry[3] = yrow + oy[3];
-				np = y.size();
-				std::vector<double> tmp0, tmp1;
-				for (long i=(np-1); i>=0; i--) {
-					if (y[i] > ytop) {
-						y.pop_back(); // above current row
-					} else if (y[i] >= ybot) {
-						bool found = false;
-						size_t minlim = 0;
-						for (long j=(nc-1); j>=0; j--) {
-							double dist = x[i] - xc[j];
-							if (dist > bigw) {
-								break;
-							} else if (std::abs(dist) <= bigw) {
-								rx[0] = xc[j] + ox[0];
-								rx[1] = xc[j] + ox[1];
-								rx[2] = xc[j] + ox[2];
-								rx[3] = xc[j] + ox[3];
-								// triangles apd, dpc, cpb, bpa
-								double area = rarea(rx[0], ry[0], x[i], y[i], rx[3], ry[3]);
-								area += rarea(rx[3], ry[3], x[i], y[i], rx[2], ry[2]);
-								area += rarea(rx[2], ry[2], x[i], y[i], rx[1], ry[1]);
-								area += rarea(rx[1], ry[1], x[i], y[i], rx[0], ry[0]);
-								if (area < rar) {
-									tmp0.push_back(rnc+j);
-									tmp1.push_back(z[i]);
-									found = true;
-									minlim++;
-								}
-							} 
-						}
-						if (found) {
-							if (minlim >= minpt) {
-								out[0].insert(out[0].end(), tmp0.begin(), tmp0.end());
-								out[1].insert(out[1].end(), tmp1.begin(), tmp1.end());
-							}
-							tmp0.resize(0);
-							tmp1.resize(0);
-							tmp0.reserve(10);
-							tmp1.reserve(10);
-						}
-					} else {
-						break;
-					}
-				}
-			}
-		} else {
-			for (size_t r=0; r<nr; r++) {
-				double yrow = yFromRow(r);
-				double ytop = yrow + offh;
-				double ybot = yrow - offh;
-				double rnc = r*nc;
-				np = y.size();
-				std::vector<double> tmp0, tmp1;
-				for (long i=(np-1); i>=0; i--) {
-					if (y[i] > ytop) {
-						y.pop_back(); // above current row
-					} else if (y[i] >= ybot) {
-						bool found = false;
-						size_t minlim = 0;
-						for (long j=(nc-1); j>=0; j--) {
-							double dist = x[i] - xc[j];
-							if (dist > w) {
-								break;
-							} else if (std::abs(dist) <= w) {
-								tmp0.push_back(rnc+j);
-								tmp1.push_back(z[i]);
-								found = true;
-								minlim++;
-							}
-						}
-						if (found) {
-							if (minlim >= minpt) {
-								out[0].insert(out[0].end(), tmp0.begin(), tmp0.end());
-								out[1].insert(out[1].end(), tmp1.begin(), tmp1.end());
-							}
-							tmp0.resize(0);
-							tmp1.resize(0);
-							tmp0.reserve(10);
-							tmp1.reserve(10);
-						}
-					} else {
-						break;
-					}
-				} 
-			}
-		}
-	}
-    return out;
+	return window_values(*this, x, y, z, win, "rectangle");
 }
-
-
-
 
 std::vector<std::vector<double>> SpatRaster::win_circle(std::vector<double> x, std::vector<double> y, std::vector<double> z, std::vector<double> win, SpatOptions &opt) {
+	return window_values(*this, x, y, z, win, "circle");
+}
 
-// the basic approach is from GDALGRID
-
-	sortvecs(x, y, z);
-
-    const double radius1 = win[0] * win[0]; 
-    const double radius2 = win[1] * win[1];
-	const double R12 = radius1 * radius2;
-
-	double angle = std::fmod(win[2], 360.0);
-	if (angle < 0) angle += 360.0;
-    const bool rotated = angle != 0.0;
-    angle = angle * M_PI / 180.0;
-
-    //  coefficients for coordinate system rotation.
-    const double cf1 = rotated ? cos(angle) : 0.0;
-    const double cf2 = rotated ? sin(angle) : 0.0;
-
-	size_t minpt = win[3] < 2 ? 1 : win[3];
-
-	// for now assuming circles
-    const double h = std::max(win[0], win[1]); 
-//    const double w = h;
-
-	const size_t nc = ncol();
-	const size_t nr = nrow();
-
-	size_t np = x.size() * 2;
-	std::vector<std::vector<double>> out(2);
-	out[0].reserve(np);
-	out[1].reserve(np);
-
-	std::vector<double> rx(4);
-	std::vector<double> ry(4);
-
-	std::vector<int64_t> cols(nc);
-	std::iota(cols.begin(), cols.end(), 0);
-	std::vector<double> xc = xFromCol(cols);
-
-
-	if (minpt < 2) {
-		for (size_t r=0; r<nr; r++) {
-			double yrow = yFromRow(r);
-			double ytop = yrow + h;
-			double ybot = yrow - h;
-			double rnc = r*nc;
-			np = y.size();
-			for (long i=(np-1); i>=0; i--) {
-				if (y[i] > ytop) {
-					y.pop_back(); // above current row
-				} else if (y[i] >= ybot) {
-					bool found = false;
-					for (long j=(nc-1); j>=0; j--) {
-						double RX = x[i] - xc[j];
-						double RY = y[i] - yrow;
-						if (rotated) {
-							RX = RX * cf1 + RY * cf2;
-							RY = RY * cf1 - RX * cf2;
-						}
-						if ((radius2 * RX * RX + radius1 * RY * RY) <= R12) {
-							out[0].push_back(rnc+j);
-							out[1].push_back(z[i]);
-							found = true;
-						} else {
-							if (found) break;
-						}
-					}
-				} else {
-					break;
-				}
-			}
-		}
-	} else {
-		for (size_t r=0; r<nr; r++) {
-			double yrow = yFromRow(r);
-			double ytop = yrow + h;
-			double ybot = yrow - h;
-			double rnc = r*nc;
-			np = y.size();
-			std::vector<double> tmp0, tmp1;
-			for (long i=(np-1); i>=0; i--) {
-				if (y[i] > ytop) {
-					y.pop_back(); // above current row
-				} else if (y[i] >= ybot) {
-					bool found = false;
-					size_t minlim = 0;
-					for (long j=(nc-1); j>=0; j--) {
-						double RX = x[i] - xc[j];
-						double RY = y[i] - yrow;
-						if (rotated) {
-							RX = RX * cf1 + RY * cf2;
-							RY = RY * cf1 - RX * cf2;
-						}
-						if ((radius2 * RX * RX + radius1 * RY * RY) <= R12) {
-							tmp0.push_back(rnc+j);
-							tmp1.push_back(z[i]);
-							found = true;
-							minlim++;
-						}
-					}
-					if (found) {
-						if (minlim >= minpt) {
-							out[0].insert(out[0].end(), tmp0.begin(), tmp0.end());
-							out[1].insert(out[1].end(), tmp1.begin(), tmp1.end());
-						}
-						tmp0.resize(0);
-						tmp1.resize(0);
-						tmp0.reserve(10);
-						tmp1.reserve(10);
-					}
-				} else {
-					break;
-				}
-			}
-		}
-	}
-    return out;
+std::vector<std::vector<double>> SpatRaster::win_buffer(std::vector<double> x, std::vector<double> y, std::vector<double> z, std::vector<double> win, SpatOptions &opt) {
+	return window_values(*this, x, y, z, win, "buffer");
 }
 
 
-// ===  moving window (end) ================================
+// Summarize the values of the points that are in the window around each cell.
+// z: one or more variables. The output has a layer for each variable
+// win: "circle", "ellipse", "rectangle", or "buffer" (all points within a
+//   distance of the cell; for planar coordinates)
+// pars: three parameters for the window (see WindowShape), the minimum number of
+//   points and the value for cells that do not have that many points
+SpatRaster SpatRaster::rasterizeWin(std::vector<double> x, std::vector<double> y, std::vector<std::vector<double>> z, std::string win, std::vector<double> pars, std::string fun, bool narm, SpatOptions &opt) {
+
+	const size_t nl = z.size();
+	SpatRaster out = geometry(std::max(nl, (size_t)1), false, false);
+	if ((win != "circle") && (win != "ellipse") && (win != "rectangle") && (win != "buffer")) {
+		out.setError("unknown window type");
+		return out;
+	}
+	if (pars.size() != 5) {
+		out.setError("there should be five parameters");
+		return out;
+	}
+	bool ok = (nl > 0) && (x.size() == y.size());
+	for (size_t i=0; i<nl; i++) ok = ok && (z[i].size() == x.size());
+	if (!ok) {
+		out.setError("x, y and z must have the same length");
+		return out;
+	}
+	const bool count = fun == "count";
+	if (!(count || haveFun(fun))) {
+		out.setError("unknown function");
+		return out;
+	}
+	std::function<double(std::vector<double>&, bool)> theFun;
+	if (!count) theFun = getFun(fun);
+
+	WindowShape w(win, pars, xres(), yres());
+	const size_t minpt = pars[3] > 1 ? pars[3] : 1;
+	const double fill = pars[4];
+
+	// expected number of pairs of cells and points, relative to the number of cells
+	double npairs = (double)x.size() * (4 * w.hx * w.hy / (xres() * yres()) + 1) / ncell();
+	opt.ncopies = std::max((double)opt.ncopies, std::min(4 + 4 * npairs, 1.e6));
+
+	SpatWriteGuard wg(out);
+	if (!wg.start(opt, {})) {
+		return out;
+	}
+	const size_t nc = ncol();
+	for (size_t i=0; i<out.bs.n; i++) {
+		const size_t off = out.bs.nrows[i] * nc;
+		WindowPoints p = get_window_points(*this, x, y, w, out.bs.row[i], out.bs.nrows[i]);
+		std::vector<double> v(off * nl, fill);
+		std::vector<double> vals;
+		for (size_t j=0; j<off; j++) {
+			size_t n = p.start[j+1] - p.start[j];
+			if (n < minpt) continue;
+			for (size_t k=0; k<nl; k++) {
+				if (count) {
+					v[k*off + j] = n;
+					continue;
+				}
+				vals.resize(n);
+				for (size_t q=0; q<n; q++) vals[q] = z[k][p.point[p.start[j] + q]];
+				v[k*off + j] = theFun(vals, narm);
+			}
+		}
+		if (!out.writeBlock(v, i)) return out;
+	}
+	wg.stop();
+	return out;
+}

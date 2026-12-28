@@ -404,33 +404,6 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// pearson_cor
-double pearson_cor(std::vector<double> x, std::vector<double> y, bool narm);
-RcppExport SEXP _terra_pearson_cor(SEXP xSEXP, SEXP ySEXP, SEXP narmSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< std::vector<double> >::type x(xSEXP);
-    Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
-    Rcpp::traits::input_parameter< bool >::type narm(narmSEXP);
-    rcpp_result_gen = Rcpp::wrap(pearson_cor(x, y, narm));
-    return rcpp_result_gen;
-END_RCPP
-}
-// weighted_pearson_cor
-double weighted_pearson_cor(std::vector<double> x, std::vector<double> y, std::vector<double> weights, bool narm);
-RcppExport SEXP _terra_weighted_pearson_cor(SEXP xSEXP, SEXP ySEXP, SEXP weightsSEXP, SEXP narmSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< std::vector<double> >::type x(xSEXP);
-    Rcpp::traits::input_parameter< std::vector<double> >::type y(ySEXP);
-    Rcpp::traits::input_parameter< std::vector<double> >::type weights(weightsSEXP);
-    Rcpp::traits::input_parameter< bool >::type narm(narmSEXP);
-    rcpp_result_gen = Rcpp::wrap(weighted_pearson_cor(x, y, weights, narm));
-    return rcpp_result_gen;
-END_RCPP
-}
 // uniqueSymmetricRows
 Rcpp::IntegerMatrix uniqueSymmetricRows(std::vector<size_t> x, std::vector<size_t> y);
 RcppExport SEXP _terra_uniqueSymmetricRows(SEXP xSEXP, SEXP ySEXP) {
@@ -540,8 +513,6 @@ static const R_CallMethodDef CallEntries[] = {
     {"_terra_proj_pipelines", (DL_FUNC) &_terra_proj_pipelines, 9},
     {"_terra_removeDriver", (DL_FUNC) &_terra_removeDriver, 1},
     {"_terra_modal_value_r", (DL_FUNC) &_terra_modal_value_r, 3},
-    {"_terra_pearson_cor", (DL_FUNC) &_terra_pearson_cor, 3},
-    {"_terra_weighted_pearson_cor", (DL_FUNC) &_terra_weighted_pearson_cor, 4},
     {"_terra_uniqueSymmetricRows", (DL_FUNC) &_terra_uniqueSymmetricRows, 2},
     {"_terra_arnames", (DL_FUNC) &_terra_arnames, 2},
     {"_terra_dimfo", (DL_FUNC) &_terra_dimfo, 2},

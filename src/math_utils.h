@@ -16,10 +16,14 @@
 // along with spat. If not, see <http://www.gnu.org/licenses/>.
 #include <cmath>
 #include <limits>
+#include <string>
 #include <vector>
 #include <random>
 
 
+
+// checks the weights of a moving window; see focal.cpp
+std::string check_window(const std::vector<double> &w, size_t wrow, size_t wcol, bool nozero, std::vector<size_t> &id, std::vector<double> &wgt);
 
 double modal_value(std::vector<double> values, unsigned ties, bool narm, std::default_random_engine rgen, std::uniform_real_distribution<double> dist);
 

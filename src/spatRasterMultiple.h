@@ -84,6 +84,10 @@ class SpatRasterStack {
 		SpatRaster collapse();
 		SpatRaster summary_numb(std::string fun, std::vector<double> add, bool narm, SpatOptions &opt);
 		SpatRaster summary(std::string fun, bool narm, SpatOptions &opt);
+		std::vector<std::vector<double>> matchTime(std::string &step, std::string &zone, std::string &cal);
+		std::vector<std::vector<double>> timeTable();
+		SpatRaster setMergedTime(SpatRaster x);
+		SpatRaster mergeTime(std::string fun, bool narm, SpatOptions &opt);
 
 
 		//std::map<std::string, std::string> tags;

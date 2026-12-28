@@ -86,26 +86,25 @@ extract_table <- function(x, y, ID=FALSE, weights=FALSE, exact=FALSE, touches=FA
 	if (weights && exact) {
 		exact = FALSE
 	}
-	one_tab <- function(i) {
-		e <- extract(x, y[i,], ID=FALSE, weights=weights, exact=exact, touches=touches, small=small, na.rm=na.rm)
-		if (nrow(e) == 0) return(NULL)
-		if (!(weights | exact)) {
-			e$w_e_i_g_h_t123 <- 1
+	opt <- spatOptions()
+	e <- x@pntr$extract_table(y@pntr, isTRUE(touches[1]), isTRUE(small[1]), isTRUE(weights[1]), isTRUE(exact[1]), opt)
+	x <- messages(x, "extract")
+	out <- NULL
+	if (length(e[[1]]) > 0) {
+		n <- nlyr(x) + 2
+		v <- do.call(cbind, e[-c(1,n)])
+		colnames(v) <- names(x)
+		out <- data.frame(ID=e[[1]] + 1, .makeDataFrame(x, v), count=e[[n]], check.names=FALSE)
+		if (any(is.factor(x))) {
+			# categories may have the same label, or no label
+			out <- out[stats::complete.cases(out), , drop=FALSE]
+			if (anyDuplicated(out[,-n]) > 0) {
+				out <- aggregate(out[n], out[-n], sum)
+			}
+			out <- out[do.call(order, c(out[1], rev(unname(out[2:(n-1)])))), ]
+			if (nrow(out) == 0) out <- NULL
 		}
-		nms <- names(e)
-		a <- aggregate(e[nms[length(nms)]], e[, c(nms[-length(nms)]), drop=FALSE], sum, na.rm=na.rm)
-		colnames(a)[ncol(a)] <- "count"
-		if (nrow(a) == 0) {
-			return(NULL)
-			#a <- a[1,]
-			#a$count <- NULL 
-			#a$count <- NA
-		}
-		cbind(ID=i, a)
 	}
-	# use a loop to keep mem consumption low
-	out <- lapply(1:nrow(y), function(i) one_tab(i))
-	out <- do.call(rbind, out)
 	if (is.null(out)) {
 		if (wide) return(data.frame(ID=1:nrow(y)))
 		return(out)

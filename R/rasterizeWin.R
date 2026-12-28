@@ -64,175 +64,65 @@ get_rad <- function(r, caller="rasterizeWin") {
 }
 
 
+# for functions that are not available in C++
 rastWinR <- function(x, y, win, pars, fun, nl, cvars, filename, wopt, ...) {
 
 	out <- rast(x, nlyr=nl)
 	rb <- rast(out)
 	e <- ext(out)
 	hy <- yres(out)/2
+	z <- y[, -c(1:2), drop=FALSE]
+	id <- 1:nrow(y)
+	lonbuf <- (win == "buffer") && is.lonlat(x)
+	if (lonbuf) {
+		v <- vect(y[,1:2,drop=FALSE], geom=c("x", "y"))
+	}
 
 	opt <- spatOptions()
 	b <- writeStart(out, filename, n=12, sources="", wopt=wopt)
-	if ((ncol(y) == 3) && (is.numeric(y[,3]))) {
-		for (i in 1:b$n) {
-			e$ymax <- yFromRow(out, b$row[i]) + hy
-			e$ymin <- yFromRow(out, b$row[i]  + b$nrows[i] - 1) - hy
-			rbe <- crop(rb, e)
-			if (win == "rectangle") {
-				p <- rbe@pntr$winrect(y[,1], y[,2], y[,3], pars, opt)
-			} else {
-				p <- rbe@pntr$wincircle(y[,1], y[,2], y[,3], pars, opt)
+	for (i in 1:b$n) {
+		e$ymax <- yFromRow(out, b$row[i]) + hy
+		e$ymin <- yFromRow(out, b$row[i]  + b$nrows[i] - 1) - hy
+		rbe <- crop(rb, e)
+		# p has the cells, and the points in the window of these cells
+		if (lonbuf) {
+			buf <- buffer(as.polygons(rbe, dissolve=FALSE), pars[1])
+			p <- relate(buf, v, "intersects", pairs=TRUE)
+			p <- list(p[,1], p[,2])
+			if (pars[4] > 1) {
+				k <- p[[1]] %in% which(tabulate(p[[1]]) >= pars[4])
+				p <- lapply(p, function(i) i[k])
 			}
-
-			if ((pars[4] > 1) && (length(p[[1]]) > 0)) {
-				a <- aggregate(p[[1]], p[1], length)
-				a <- a[a[,2] >= pars[4], 1]
-				a <- p[[1]] %in% a
-				p[[1]] <- p[[1]][a]
-				p[[2]] <- p[[2]][a]
-			} 
-
-			if (length(p[[1]]) > 0) {
-				p <- aggregate(p[2], p[1], fun, ...)
-				v <- matrix(pars[5], ncell(rbe), nl)
-				v[p[,1]+1, ] <- p[,-1]
-				writeValues(out, v, b$row[i], b$nrows[i])
-			} else {
-				writeValues(out, rep(pars[5], ncell(rbe) * nl), b$row[i], b$nrows[i])
-			}
-		}
-	} else {
-		id <- 1:nrow(y)
-		for (i in 1:b$n) {
-			e$ymax <- yFromRow(out, b$row[i]) + hy
-			e$ymin <- yFromRow(out, b$row[i]  + b$nrows[i] - 1) - hy
-			rbe <- crop(rb, e)
+		} else {
 			if (win == "rectangle") {
 				p <- rbe@pntr$winrect(y[,1], y[,2], id, pars, opt)
+			} else if (win == "buffer") {
+				p <- rbe@pntr$winbuffer(y[,1], y[,2], id, pars, opt)
 			} else {
 				p <- rbe@pntr$wincircle(y[,1], y[,2], id, pars, opt)
 			}
+			p[[1]] <- p[[1]] + 1
+		}
 
-			if ((pars[4] > 1) && (length(p[[1]]) > 0)) {
-				a <- aggregate(p[[1]], p[1], length)
-				a <- a[a[,2] >= pars[4], 1]
-				a <- p[[1]] %in% a
-				p[[1]] <- p[[1]][a]
-				p[[2]] <- p[[2]][a]
-			} 
-	
-			if (length(p[[1]]) > 0) {
-				py <- y[p[[2]],3:ncol(y)]
-				v <- matrix(pars[5], ncell(rbe), nl)
-				if (cvars) {
-					#u <- unique(p[[1]])
-					#if (usedots) {
-					#	p <- sapply(u, function(i) fun(py[p[[1]]==i, ,drop=FALSE], ...))
-					#} else {
-					#	p <- sapply(u, function(i) fun(py[p[[1]]==i, ,drop=FALSE]))
-					#}
-					p <- split(py, p[[1]])
-					p <- sapply(p, fun, ...)
-					if (!is.null(dim(p))) {
-						p <- t(as.matrix(p))
-						u <- rownames(p)
-					} else {
-						u <- names(p)
-					}
-					u <- as.numeric(u)
-					v[u+1, ] <- p
+		v_out <- matrix(pars[5], ncell(rbe), nl)
+		if (length(p[[1]]) > 0) {
+			py <- lapply(z, function(i) i[p[[2]]])
+			py <- structure(py, class="data.frame", row.names=seq_along(p[[2]]))
+			if (cvars) {
+				a <- sapply(split(py, p[[1]]), fun, ...)
+				if (!is.null(dim(a))) {
+					a <- t(as.matrix(a))
+					u <- rownames(a)
 				} else {
-					p <- aggregate(py, p[1], fun, ...)
-					v[p[,1]+1, ] <- as.matrix(p[,-1])
+					u <- names(a)
 				}
-				writeValues(out, v, b$row[i], b$nrows[i])
+				v_out[as.numeric(u), ] <- a
 			} else {
-				writeValues(out, rep(pars[5], ncell(rbe) * nl), b$row[i], b$nrows[i])
+				a <- aggregate(py, p[1], fun, ...)
+				v_out[a[,1], ] <- as.matrix(a[,-1])
 			}
 		}
-	}
-	writeStop(out)
-}
-
-
-rastBufR <- function(x, y, win, pars, fun, nl, cvars, filename, wopt, ...) {
-	w <- pars[1]
-	z <- y[,-c(1:2), drop=FALSE]
-	y <- vect(y[,1:2,drop=FALSE], geom=c("x", "y"))
-	out <- rast(x, nlyr=1)
-	rb <- rast(out)
-	if (!is.lonlat(x)) {
-		# only consider cells that have a point nearby; including points just outside of x
-		ngb <- floor(w / c(yres(x), xres(x))) + 1
-		if (max(ngb) <= 5) {
-			m <- matrix(1, 2*ngb[1]+1, 2*ngb[2]+1)
-			rb <- rasterize(y, extend(rb, ngb))
-			rb <- focal(rb, m, "sum", na.rm=TRUE)
-			rb <- crop(rb, out)
-		} 
-	}
-	out <- rast(x, nlyr=nl)
-	ncs <- ncol(out)
-	e <- ext(out)
-	hy <- yres(out)/2
-	off <- 0
-	b <- writeStart(out, filename, n=12, sources="", wopt=wopt)
-
-	for (i in 1:b$n) {
-		e$ymax <- yFromRow(out, b$row[i]) + hy
-		e$ymin <- yFromRow(out, b$row[i] + b$nrows[i] - 1) - hy
-		rbe <- crop(rb, e)
-		if (hasValues(rbe)) {
-			# as.polygons drops the cells that are NA
-			bcells <- cells(rbe)
-		} else {
-			bcells <- 1:ncell(rbe)
-		}
-		if (length(bcells) > 0) {
-			buf <- as.polygons(rbe, dissolve=FALSE)
-			buf <- buffer(buf, w)
-			r <- relate(buf, y, "intersects", pairs=TRUE)
-			r[,1] <- bcells[r[,1]]
-		} else {
-			r <- matrix(0, 0, 2)
-		}
-		if ((pars[4] > 1) && (nrow(r) > 0)) {
-			a <- aggregate(r[,1], list(r[,1]), length)
-			a <- a[a[,2] >= pars[4], 1]
-			r <- r[r[,1] %in% a, , drop=FALSE]
-		} 
-		if (nrow(r) > 0) {
-			v <- matrix(pars[5], ncell(rbe), nl)
-			if ((ncol(z) == 1) || (!cvars)) {
-				f <- aggregate(z[r[,2],,drop=FALSE], list(r[,1]), fun, ...)
-				v[f[,1], ] <- f[,-1]
-				writeValues(out, v, b$row[i], b$nrows[i])
-			} else {
-				#u <- unique(r[,1])
-				#p <- z[r[,2], ,drop=FALSE]
-				#if (usedots) {
-				#	p <- sapply(u, function(i) fun(p[r[,1]==i, ,drop=FALSE], ...))
-				#} else {
-				#	p <- sapply(u, function(i) fun(p[r[,1]==i, ,drop=FALSE]))
-				#}
-				#if (!is.null(dim(p))) p <- t(p)
-				#v[u, ] <- as.matrix(p)
-
-				py <- z[r[,2], ,drop=FALSE]
-				s <- split(py, r[,1])
-				p <- sapply(s, fun, ...)
-				if (!is.null(dim(p))) {
-					p <- t(as.matrix(p))
-					u <- as.numeric(rownames(p))
-				} else {
-					u <- as.numeric(names(p))
-				}
-				v[u, ] <- p
-				writeValues(out, v, b$row[i], b$nrows[i])
-			}
-		} else {
-			writeValues(out, rep(pars[5], ncell(rbe) * nl), b$row[i], b$nrows[i])
-		}
+		writeValues(out, v_out, b$row[i], b$nrows[i])
 	}
 	writeStop(out)
 }
@@ -267,28 +157,29 @@ setMethod("rasterizeWin", signature(x="data.frame", y="SpatRaster"),
 			}
 		}
 
-		if (win == "buffer") {
-			rastBufR(y, x, win, pars=pars, fun=fun, nl=nl, cvars=cvars, filename=filename, wopt=wopt, ...)
-		} else {
-			if (win == "circle") {
-				pars[2] = pars[1]
-				pars[3] = 0;
-			}
-			algo <- .makeTextFun(fun, ...)
-			#algos <- c("min", "max", "range", "mean", "count", "distto", "distbetween")
-			algos <- c("distto", "distbetween")
-			builtin <- FALSE
-			if (inherits(algo, "character") && (algo %in% algos)) {
-				if (win == "rectangle") {
-					error("rasterizeWin", paste(fun, "not yet available for 'win=rectangle'"))
-				} else {
-					opt <- spatOptions(filename, wopt=wopt)
-					y@pntr <- y@pntr$rasterizeWindow(x[,1], x[,2], x[,3], algo, pars, opt)
-					return(messages(y, "rasterizeWin"))
-				}
-			} 
-			rastWinR(x=y, y=x, win=win, pars=pars, fun=fun, nl=nl, cvars=cvars, filename=filename, wopt=wopt, ...)
+		if (win == "circle") {
+			pars[2] <- pars[1]
+			pars[3] <- 0
 		}
+		algo <- .makeTextFun(fun, ...)
+		if (inherits(algo, "character") && (algo %in% c("distto", "distbetween"))) {
+			if (!(win %in% c("circle", "ellipse"))) {
+				error("rasterizeWin", paste0(algo, " is not available for 'win=", win, "'"))
+			}
+			opt <- spatOptions(filename, wopt=wopt)
+			y@pntr <- y@pntr$rasterizeWindow(x[,1], x[,2], x[,3], algo, pars, opt)
+			return(messages(y, "rasterizeWin"))
+		}
+		if (identical(fun, length)) algo <- "count"
+		builtin <- inherits(algo, "character") && (algo[1] %in% c("count", setdiff(.cpp_funs, c("which", "any", "all", "none"))))
+		numeric <- all(sapply(x[-c(1:2)], function(i) is.numeric(i) || is.logical(i)))
+		dots <- list(...)
+		if (builtin && numeric && (!cvars) && all(names(dots) == "na.rm") && (!((win == "buffer") && is.lonlat(y)))) {
+			opt <- spatOptions(filename, wopt=wopt)
+			y@pntr <- y@pntr$rasterizeWin(x[,1], x[,2], lapply(x[-c(1:2)], as.numeric), win, pars, algo[1], isTRUE(dots$na.rm), opt)
+			return(messages(y, "rasterizeWin"))
+		}
+		rastWinR(x=y, y=x, win=win, pars=pars, fun=fun, nl=nl, cvars=cvars, filename=filename, wopt=wopt, ...)
 	}
 )
 

@@ -21,6 +21,9 @@
 #include "recycle.h"
 #include "distance.h"
 #include <functional>
+#include <algorithm>
+#include <cmath>
+#include <numeric>
 
 
 /*
@@ -899,3 +902,256 @@ SpatVector SpatVector::removeSlivers(double dthres, double athres, size_t n) {
 }
 */
 
+
+// ---- combineGeoms --------------------------------------------------------------
+
+// Polygons with a single attribute: the row number in the original data.
+static void set_ids(SpatVector &v, const std::vector<long> &ids) {
+	v.df = SpatDataFrame();
+	v.df.add_column(ids, "id");
+}
+
+
+static std::vector<long> get_ids(SpatVector &v, std::string name="id") {
+	int i = v.df.get_fieldindex(name);
+	if (i < 0) return std::vector<long>();
+	return v.df.as_long(i);
+}
+
+
+static std::vector<size_t> as_rows(const std::vector<long> &ids) {
+	return std::vector<size_t>(ids.begin(), ids.end());
+}
+
+
+// The row number for each id, or -1. n is the number of ids in the original data
+static std::vector<long> rows_by_id(const std::vector<long> &ids, size_t n) {
+	std::vector<long> out(n, -1);
+	for (size_t i=0; i<ids.size(); i++) out[ids[i]] = i;
+	return out;
+}
+
+
+// For each group, the item with the largest value (the first one if there are ties).
+// The result is ordered by group
+static std::vector<size_t> largest_by_group(const std::vector<long> &group, const std::vector<double> &value) {
+	std::vector<size_t> ord(group.size());
+	std::iota(ord.begin(), ord.end(), 0);
+	std::stable_sort(ord.begin(), ord.end(), [&](size_t a, size_t b) {
+		if (group[a] != group[b]) return group[a] < group[b];
+		return value[a] > value[b];
+	});
+	std::vector<size_t> out;
+	for (size_t i : ord) {
+		if (out.empty() || (group[i] != group[out.back()])) {
+			out.push_back(i);
+		}
+	}
+	return out;
+}
+
+
+SpatVector SpatVector::combine_geoms(SpatVector y, bool overlap, bool boundary, bool distance, bool append, double minover, double maxdist, bool dissolve, bool erase) {
+
+	SpatVector out;
+	bool xpol = (type() == "polygons") || (nrow() == 0);
+	bool ypol = (y.type() == "polygons") || (y.nrow() == 0);
+	if (!(xpol && ypol)) {
+		out.setError("x and y must be polygons");
+		return out;
+	}
+	if (nrow() == 0) {
+		return append ? y : *this;
+	}
+	if (y.nrow() == 0) {
+		return *this;
+	}
+	std::string xcrs = srs.wkt;
+	std::string ycrs = y.srs.wkt;
+	if (xcrs.empty() || ycrs.empty()) {
+		out.setError("x and y must have a crs");
+		return out;
+	}
+	if (xcrs != ycrs) {
+		out.setError("x and y do not have the same crs");
+		return out;
+	}
+
+	// x and y have ids to the attributes in dx and dy
+	SpatDataFrame dx = df;
+	SpatDataFrame dy = y.df;
+	std::vector<long> ids(nrow());
+	std::iota(ids.begin(), ids.end(), 0);
+	SpatVector x = *this;
+	set_ids(x, ids);
+	size_t ny = y.nrow();
+	ids.resize(ny);
+	std::iota(ids.begin(), ids.end(), 0);
+	set_ids(y, ids);
+
+	std::vector<std::string> warnings;
+	// returns true if there is an error
+	auto failed = [&](SpatVector &v) {
+		if (v.hasError()) {
+			out = SpatVector();
+			out.setError(v.getError());
+			return true;
+		}
+		if (v.hasWarning()) {
+			std::vector<std::string> w = v.getWarnings();
+			warnings.insert(warnings.end(), w.begin(), w.end());
+		}
+		return false;
+	};
+
+	// add polygons to the polygons of x with these ids
+	auto combine = [&](SpatVector v, const std::vector<long> &id, bool diss) {
+		set_ids(v, id);
+		x = x.append(v, true);
+		if (failed(x)) return false;
+		x = x.aggregate("id", diss);
+		return !failed(x);
+	};
+
+	// remove self-overlap
+	y = y.erase(true);
+	if (failed(y)) return out;
+
+	if (overlap && (y.nrow() > 0)) {
+		SpatVector vx = x;
+		SpatVector vy = y;
+		vx.df.set_names({"idx"});
+		vy.df.set_names({"idy"});
+		// no intersection is not a problem
+		SpatVector xy = vy.intersect(vx, true);
+		if (xy.hasError()) {
+			failed(xy);
+			return out;
+		}
+		if (xy.nrow() > 0) {
+			std::vector<long> idx = get_ids(xy, "idx");
+			std::vector<long> idy = get_ids(xy, "idy");
+			std::vector<double> a = xy.area("m", true, {});
+			std::vector<double> atot = y.area("m", true, {});
+			for (double &d : a) d = std::fabs(d);
+
+			// the ids are not row numbers, as polygons may have been erased from y
+			std::vector<long> yids = get_ids(y);
+			std::vector<long> yrow = rows_by_id(yids, ny);
+
+			std::vector<size_t> rows;
+			std::vector<long> to;
+			for (size_t i : largest_by_group(idy, a)) {
+				long r = yrow[idy[i]];
+				if ((r >= 0) && ((a[i] / std::fabs(atot[r])) >= minover)) {
+					rows.push_back(r);
+					to.push_back(idx[i]);
+				}
+			}
+			if (!rows.empty()) {
+				if (erase) {
+					SpatVector ye = y.erase_agg(x);
+					if (failed(ye)) return out;
+					std::vector<long> erow = rows_by_id(get_ids(ye), ny);
+					std::vector<size_t> sel;
+					std::vector<long> selto;
+					for (size_t i=0; i<rows.size(); i++) {
+						long r = erow[yids[rows[i]]];
+						if (r >= 0) { // else entirely covered by x
+							sel.push_back(r);
+							selto.push_back(to[i]);
+						}
+					}
+					if (!sel.empty()) {
+						if (!combine(ye.subset_rows(sel), selto, dissolve)) return out;
+					}
+				} else {
+					if (!combine(y.subset_rows(rows), to, dissolve)) return out;
+				}
+				y = y.remove_rows(rows);
+			}
+		}
+	}
+
+	if (boundary && (y.nrow() > 0)) {
+		SpatVector ye = y.erase_agg(x);
+		if (failed(ye)) return out;
+		if (ye.nrow() > 0) {
+			SpatVector p = ye.shared_paths(x, true);
+			if (failed(p)) return out;
+			if (p.nrow() > 0) {
+				// 1-based row numbers of ye and x
+				std::vector<long> id1 = get_ids(p, "id1");
+				std::vector<long> id2 = get_ids(p, "id2");
+				// the order from the spatial index is arbitrary
+				std::vector<size_t> ord(id1.size());
+				std::iota(ord.begin(), ord.end(), 0);
+				std::sort(ord.begin(), ord.end(), [&](size_t a, size_t b) {
+					return (id1[a] != id1[b]) ? (id1[a] < id1[b]) : (id2[a] < id2[b]);
+				});
+				std::vector<double> len = p.length();
+				std::vector<long> from(ord.size());
+				std::vector<double> plen(ord.size());
+				for (size_t i=0; i<ord.size(); i++) {
+					from[i] = id1[ord[i]];
+					plen[i] = len[ord[i]];
+				}
+				std::vector<long> xids = get_ids(x);
+				std::vector<long> yrow = rows_by_id(get_ids(y), ny);
+				std::vector<long> eids = get_ids(ye);
+				std::vector<size_t> erows, yrows;
+				std::vector<long> to;
+				for (size_t i : largest_by_group(from, plen)) {
+					size_t r = from[i] - 1;
+					erows.push_back(r);
+					yrows.push_back(yrow[eids[r]]);
+					to.push_back(xids[id2[ord[i]] - 1]);
+				}
+				if (!combine(erase ? ye.subset_rows(erows) : y.subset_rows(yrows), to, dissolve)) return out;
+				y = y.remove_rows(yrows);
+			}
+		}
+	}
+
+	if (distance && (y.nrow() > 0) && (maxdist > 0)) {
+		SpatVector yc = y.centroid(true);
+		if (failed(yc)) return out;
+		SpatVector xc = x.centroid(true);
+		if (failed(xc)) return out;
+		SpatVector n = yc.nearest_point(xc, false, "geo");
+		if (failed(n)) return out;
+		std::vector<long> from = get_ids(n, "from_id");
+		std::vector<long> nto  = get_ids(n, "to_id");
+		int k = n.df.get_fieldindex("distance");
+		std::vector<double> d = n.df.as_double(k);
+		std::vector<long> xids = get_ids(x);
+		std::vector<size_t> rows;
+		std::vector<long> to;
+		for (size_t i=0; i<d.size(); i++) {
+			if (d[i] <= maxdist) {
+				rows.push_back(from[i]);
+				to.push_back(xids[nto[i]]);
+			}
+		}
+		if (!rows.empty()) {
+			if (!combine(y.subset_rows(rows), to, false)) return out;
+			y = y.remove_rows(rows);
+		}
+	}
+
+	std::vector<long> xids = get_ids(x);
+	x.df = dx.subset_rows(as_rows(xids));
+	if (append && (y.nrow() > 0)) {
+		if (erase) {
+			y = y.erase_agg(x);
+			if (failed(y)) return out;
+		}
+		if (y.nrow() > 0) {
+			std::vector<long> yids = get_ids(y);
+			y.df = dy.subset_rows(as_rows(yids));
+			x = x.append(y, true);
+		}
+	}
+	for (std::string &w : warnings) x.addWarning(w);
+	return x;
+}

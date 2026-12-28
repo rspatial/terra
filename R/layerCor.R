@@ -58,67 +58,24 @@ setMethod("layerCor", signature(x="SpatRaster"),
 		}
 		n <- ncell(x)
 
-		# for "cor" masking is done in cpp code
-		if ((use == "complete.obs") && (fun != "cor")) { 
-			x <- mask(x, anyNA(x), maskvalue=TRUE)
-		}
-		
-		if (fun == "weighted.cov") {
-			w <- x[[1]]
-			x <- x[[-1]]
-
-			means <- mat <- matrix(NA, nrow=nl, ncol=nl)
-			colnames(means) <- rownames(means) <- colnames(mat) <- rownames(mat) <- names(x)
-			sqrtw <- sqrt(w)
-			for(i in 1:nl) {
-				for(j in i:nl) {
-					s <- c(x[[c(i,j)]])
-					if (use == "pairwise.complete.obs") {
-						s <- mask(c(s, w), anyNA(s), maskvalue=TRUE)
-						ww <- s[[3]]
-						s <- s[[1:2]]
-						sumw <- unlist(global(ww, fun="sum", na.rm=TRUE) )
-						avg <- unlist(global(s * ww, fun="sum", na.rm=TRUE)) / sumw
-					} else {
-						sumw <- unlist(global(w, fun="sum", na.rm=na.rm) )
-						avg <- unlist(global(s * w, fun="sum", na.rm=na.rm)) / sumw
-					}					
-					sumw <- sumw - asSample
-					s <- prod( (s - avg) * sqrtw )
-					v <- unlist(global(s, fun="sum", na.rm=na.rm)) / sumw
-					mat[j,i] <- mat[i,j] <- v
-					means[i,j] <- avg[1]
-					means[j,i] <- avg[2]
-				}
+		if (fun %in% c("cov", "weighted.cov")) {
+			opt <- spatOptions()
+			if (fun == "weighted.cov") {
+				w <- x[[1]]
+				x <- x[[-1]]
+			} else {
+				w <- rast()
 			}
-			return( list(weighted_covariance=mat, weighted_mean=means) )
-		} else if (fun == "cov") {
-			means <- mat <- nn <- matrix(NA, nrow=nl, ncol=nl)
-			colnames(means) <- rownames(means) <- colnames(mat) <- rownames(mat) <- names(x)
-			if (use %in% c("complete.obs", "masked.complete")) {
-				# only count the cells that are used
-				n <- global(x[[1]], fun="notNA")[[1]]
+			m <- x@pntr$layerCov(w@pntr, use, asSample, opt)
+			x <- messages(x, "layerCor")
+			m <- lapply(m, function(i) {
+				matrix(i, nrow=nl, byrow=TRUE, dimnames=list(names(x), names(x)))
+			})
+			if (fun == "weighted.cov") {
+				return( list(weighted_covariance=m[[1]], weighted_mean=m[[2]]) )
+			} else {
+				return( list(covariance=m[[1]], mean=m[[2]], n=m[[3]]) )
 			}
-			n_ij <- n
-			for(i in 1:nl) {
-				for(j in i:nl) {
-					s <- x[[c(i,j)]]
-					if (use == "pairwise.complete.obs") {
-						m <- anyNA(s)
-						s <- mask(s, m, maskvalue=TRUE)
-						n_ij <- n - global(m, fun="sum")$sum
-					}
-					avg <- unlist(global(s, fun="mean", na.rm=na.rm) )
-					r <- prod(s - avg)
-					v <- unlist(global(r, fun="sum", na.rm=na.rm)) / (n_ij - asSample)
-					mat[j,i] <- mat[i,j] <- v
-					means[i,j] <- avg[1]
-					means[j,i] <- avg[2]
-					nn[i,j] <- nn[j,i] <- n_ij
-				}
-			}
-
-			return( list(covariance=mat, mean=means, n=nn) )
 
 		} else if (fun == "cor") {
 			if (isTRUE(list(...)$old)) {
@@ -134,6 +91,9 @@ setMethod("layerCor", signature(x="SpatRaster"),
 				return(m)
 			}
 		} else {
+			if (use == "complete.obs") {
+				x <- mask(x, anyNA(x), maskvalue=TRUE)
+			}
 			v <- spatSample(x, size=maxcell, "regular", na.rm=na.rm, warn=FALSE)
 			if (use %in% c("complete.obs", "masked.complete")) {
 				v <- na.omit(v)

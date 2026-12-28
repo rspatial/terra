@@ -6,7 +6,6 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 
 	stopifnot(!any(is.na(index)))
 
-	prename <- ""
 	out_time <- double()
 	out_tstep <- ""
 	out_tz <- "UTC"
@@ -18,85 +17,14 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 			if (is.na(i)) {
 				error("tapp", paste("invalid time step. Use one of:", paste(choices, collapse=", ")))
 			}
-			if (!x@pntr$hasTime) {
-				error("tapp", "x has no time stamps")
-			}
 			choice <- choices[i]
-			cal <- x@pntr$calendar
-			if ((cal == "360_day") && (choice %in% c("weeks", "yearweeks"))) {
-				error("tapp", paste0("'", choice, "' are not defined for the ", cal, " calendar. You can use '7days' instead"))
-			}
-			doy <- function() {
-				# or POSIXlt$yday
-				if (cal != "") {
-					if (!(x@pntr$timestep %in% c("seconds", "days"))) {
-						error("tapp", "cannot extract days from this type of time data")
-					}
-					return(time_parts(x)[, "doy"])
-				}
-				as.integer(format(time(x, "days"), "%j"))
-			}
-			if (choice == "doy") {
-				index <- formatC(doy(), width=3, flag="0", format="d")
-				prename <- "doy_"
-			} else if (choice == "dekads") {
-				index <- (doy()-1) %/% 10 + 1
-				prename <- "dekad_"
-			} else if (choice == "yeardekads") {
-				year <- formatC(time(x, "years"), width=4, flag = "0")
-				dekad <- formatC((doy()-1) %/% 10 + 1, width=2, flag = "0")
-				index <- paste0(year, dekad)
-				prename <- "yd_"				
-			} else if (choice == "weeks") {
-				index <- strftime(time(x, "days"), format = "%V")
-				prename <- "week_"
-			} else if (choice == "yearweeks") {
-				index <- yearweek(time(x, "days"))
-				prename <- "yw_"
-			} else if (choice == "7days") {
-				index <- as.character((doy()-1) %/% 7 + 1)
-				prename <- "d7_"
-			} else if (choice == "10days") {
-				index <- as.character((doy()-1) %/% 10 + 1)
-				prename <- "d10_"
-			} else if (choice == "15days") {
-				index <- as.character((doy()-1) %/% 15 + 1)
-				prename <- "d15_"
-			} else { 
-				if ((cal != "") && (choice == "days")) {
-					if (!(x@pntr$timestep %in% c("seconds", "days"))) {
-						error("tapp", "cannot extract days from this type of time data")
-					}
-					index <- time_as_text(x, "days")
-				} else {
-					index <- time(x, choice)
-				}
-				if (cal != "") {
-					out_time <- time(x, "raw")[!duplicated(index)]
-					if (choice != "months") out_cal <- cal
-				} else {
-					out_time <- time_as_seconds(x)[!duplicated(index)]
-				}
+			index <- x@pntr$timeIndex(choice, raster_time_offset(x))
+			messages(x, "tapp")
+			if (choice %in% c("years", "months", "days", "yearmonths")) {
+				out_time <- x@pntr$time[!duplicated(index)]
 				out_tstep <- choice
-				out_tz <- attr(index, "tzone")
-				if (is.null(out_tz)) out_tz = "UTC"
-				if (choice == "yearmonths") {
-					year <- trunc(index)
-					month <- 12 * (index - year) + 1
-					year <- formatC(year, width=4, flag = "0")
-					month <- formatC(month, width=2, flag = "0")
-					index <- paste0(year, month)
-					prename <- "ym_"
-				} else {
-					index <- as.character(index)
-					if (choice == "months") {
-						prename <- "m_"
-					} else if (choice == "days") {
-						prename <- "d_"
-					} else if (choice == "years") {
-						prename <- "y_"
-					} 
-				}
+				out_tz <- x@pntr$timezone
+				if (choice != "months") out_cal <- x@pntr$calendar
 			}
 		} else if (is.function(index)) {
 			index <- as.character(index(time(x)))
@@ -118,7 +46,7 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 	# and name layers from the corresponding factor levels (#2255).
 	ind <- as.integer(index)
 	uin <- sort(unique(ind))
-	nms <- make.names(paste0(prename, levels(index)[uin]))
+	nms <- make.names(levels(index)[uin])
 	txtfun <- .makeTextFun(fun, ...)
 	if (inherits(txtfun, "character")) {
 		if (txtfun %in% .cpp_funs) {
@@ -163,11 +91,7 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 	}
 	if (out_tstep != "") {
 		if (length(out_time) == nlyr(out)) {
-			if (out_cal != "") {
-				out <- set_time_axis(out, out_time, out_tstep, out_cal)
-			} else {
-				time(out, out_tstep) <- out_time 
-			}
+			out <- set_time_axis(out, out_time, out_tstep, out_cal, out_tz)
 		}
 	}
 	doclust <- FALSE

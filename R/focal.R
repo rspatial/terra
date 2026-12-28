@@ -521,133 +521,18 @@ function(x, w=3, fun, ..., fillvalue=NA, silent=TRUE, filename="", overwrite=FAL
 )
 
 
-.getRegFun <- function(fun, weighted=FALSE, wopt, nmsx, nl, na.rm=FALSE, intercept=TRUE, ...) {
-
-	ols <- function(x, y, ...) {
-		if (any(is.na(x)) || any(is.na(y)) || (NROW(y) < (NCOL(x) + 1))) { 
-			return(rep(NA, NCOL(x)+1))
-		}
-		.ols_fit(cbind(1, x), y)
-	}
-
-	ols_noi <- function(x, y, ...) {
-		if (any(is.na(x)) || any(is.na(y)) || (NROW(y) < (NCOL(x)))) { 
-			return(rep(NA, NCOL(x)))
-		}
-		.ols_fit(as.matrix(x), y)
-	}
-
-	ols_narm <- function(x, y, ...) {
-		v <- stats::na.omit(cbind(y, x))
-		if (nrow(v) < (NCOL(x) + 1)) {
-			return( cbind(rep(NA, NCOL(x)+1)) )
-		}
-		.ols_fit(cbind(1, v[,-1]), v[,1])
-	}
-	
-	ols_noi_narm <- function(x, y, ...) {
-		v <- stats::na.omit(cbind(y, x))
-		if (nrow(v) < (NCOL(x))) {
-			return( cbind(rep(NA, NCOL(x))) )
-		}
-		.ols_fit(v[,-1,drop=FALSE], v[,1])
-	}
-
-	weighted_ols <- function(x, y, weights, ...) {
-		if (any(is.na(x)) || any(is.na(y)) || any(is.na(weights)) || (NROW(y) < (NCOL(x) + 1))) { 
-			return(rep(NA, NCOL(x)+1))
-		}
-		stats::lm.wfit(cbind(1, x), y, weights)$coefficients		
-	}
-
-	weighted_ols_noi <- function(x, y, weights, ...) {
-		if (any(is.na(x)) || any(is.na(y)) || any(is.na(weights)) || (NROW(y) < (NCOL(x) + 1))) { 
-			return(rep(NA, NCOL(x)))
-		}
-		stats::lm.wfit(as.matrix(x), y, weights)$coefficients		
-	}
-
-	weighted_ols_narm <- function(x, y, weights, ...) {
-		v <- stats::na.omit(cbind(y, weights, x))
-		if (nrow(v) < (NCOL(x) + 1)) {
-			return(rep(NA, NCOL(x)+1))
-		}
-		stats::lm.wfit(cbind(1, v[,-c(1:2)]), v[,1], v[,2])$coefficients		
-	}	
-
-	weighted_ols_noi_narm <- function(x, y, weights, ...) {
-		v <- stats::na.omit(cbind(y, weights, x))
-		if (nrow(v) < (NCOL(x))) {
-			return(rep(NA, NCOL(x)))
-		}
-		stats::lm.wfit(v[,-c(1:2), drop=FALSE], v[,1], v[,2])$coefficients		
-	}	
-
-
-	fun <- tolower(fun[1])
-	if (fun != "ols") {
-		return(list(fun=fun, wopt=wopt))
-	}
-
-	intercept <- isTRUE(intercept)
-	
-	if (intercept) {
-		if (weighted) {
-			if (na.rm) {
-				fun <- weighted_ols_narm
-			} else {
-				fun <- weighted_ols				
-			}
-		} else {
-			if (na.rm) {
-				fun = ols_narm
-			} else {
-				fun = ols				
-			}
-		}
-		if (is.null(wopt$names )) {
-			wopt$names <- c("intercept", nmsx[-1])
-		}
-	} else {
-		if (weighted) {
-			if (na.rm) {
-				fun <- weighted_ols_noi_narm
-			} else {
-				fun <- weighted_ols_noi				
-			}
-		} else {
-			if (na.rm) {
-				fun = ols_noi_narm
-			} else {
-				fun = ols_noi				
-			}
-		}
-		if (is.null(wopt$names )) {
-			wopt$names <- nmsx[-1]
-		}
-		nl = nl-1
-	}
-
-	list(fun=fun, wopt=wopt, nl=nl, intercept=intercept, na.rm=na.rm)
-}
-
-setMethod("focalReg", signature(x="SpatRaster"),
-function(x, w=3, fun="ols", ..., fillvalue=NA, filename="", overwrite=FALSE, wopt=list()) {
-
-	nl <- nlyr(x)
-	if (nl < 2) error("focalReg", "x must have at least 2 layers")
-
+# w as a vector (by row), and its dimensions. Cells with a weight of zero are not used
+.window_weights <- function(w, caller) {
 	if (!is.numeric(w)) {
-		error("focalReg", "w should be numeric vector or matrix")
+		error(caller, "w should be numeric vector or matrix")
 	}
-
 	weighted <- FALSE
 	if (is.matrix(w)) {
 		m <- as.vector(t(w))
 		m[m==0] <- NA
 		test <- stats::na.omit(m)
 		if (length(test) == 0) {
-			error("focalReg", "all values in w are NA and/or zero")
+			error(caller, "all values in w are NA and/or zero")
 		}
 		if (any(test != 1)) {
 			weighted <- TRUE
@@ -659,40 +544,54 @@ function(x, w=3, fun="ols", ..., fillvalue=NA, filename="", overwrite=FALSE, wop
 		stopifnot(all(w > 0))
 		m <- rep(1, prod(w))
 	}
-
-	msz <- prod(w)
-	if (msz < 2) {
-		error("the effective weight matrix must have positive dimensions, and at least one must be > 1")
+	keep <- which(!is.na(m))
+	if (length(keep) < 2) {
+		error(caller, "the effective weight matrix must have positive dimensions, and at least one must be > 1")
 	}
+	list(dim=w, m=m, keep=keep, weights=m[keep], weighted=weighted)
+}
 
-	hasnam <- FALSE
-	if (any(is.na(m))) {
-		hasnam <- TRUE
-		k <- !is.na(m)
-		msz <- sum(k)
-		weights <- m[k]
-	} else if (weighted) {
-		weights <- m	
-	}
+
+setMethod("focalReg", signature(x="SpatRaster"),
+function(x, w=3, fun="ols", ..., fillvalue=NA, filename="", overwrite=FALSE, wopt=list()) {
+
+	nl <- nlyr(x)
+	if (nl < 2) error("focalReg", "x must have at least 2 layers")
+
+	ww <- .window_weights(w, "focalReg")
+	w <- ww$dim
+	weighted <- ww$weighted
+	weights <- ww$weights
+	k <- ww$keep
+	msz <- length(k)
+	hasnam <- msz < prod(w)
 
 	if (is.character(fun)) {
-		funopt <- .getRegFun(fun, weighted, wopt, names(x), nlyr(x), ...) 
-		fun <- funopt$fun
-		wopt <- funopt$wopt
-		outnl <- funopt$nl
+		fun <- fun[1]
+		if (tolower(fun) == "ols") {
+			dots <- list(...)
+			intercept <- is.null(dots$intercept) || isTRUE(dots$intercept)
+			if (is.null(wopt$names)) {
+				wopt$names <- c(if (intercept) "intercept", names(x)[-1])
+			}
+			opt <- spatOptions(filename, overwrite, wopt=wopt)
+			x@pntr <- x@pntr$focalReg(ww$m, w[1], w[2], intercept, isTRUE(dots$na.rm), fillvalue, wopt$names, opt)
+			return(messages(x, "focalReg"))
+		}
+		fun <- match.fun(fun)
+	}
+
+	# need to test
+	X <- matrix(sample(msz * (nl-1), replace=TRUE), ncol=nl-1)
+	if (nl == 2) X <- as.vector(X)
+	if (weighted) {
+		out <- fun(X, 1:msz, weights=weights, ...)
 	} else {
-		# need to test
-		X <- matrix(sample(msz * (nl-1), replace=TRUE), ncol=nl-1)
-		if (nl == 2) X <- as.vector(X)
-		if (weighted) {
-			out <- fun(X, 1:msz, weights=weights, ...)
-		} else {
-			out <- fun(X, 1:msz, ...)
-		}
-		outnl <- length(out)
-		if (is.null(wopt$names) && (length(names(out)) == outnl)) {
-			wopt$names <- names(out)
-		}
+		out <- fun(X, 1:msz, ...)
+	}
+	outnl <- length(out)
+	if (is.null(wopt$names) && (length(names(out)) == outnl)) {
+		wopt$names <- names(out)
 	}
 	out <- rast(x, nlyr=outnl)
 	
@@ -756,80 +655,23 @@ function(x, w=3, fun="ols", ..., fillvalue=NA, filename="", overwrite=FALSE, wop
 setMethod("focalPairs", signature(x="SpatRaster"),
 function(x, w=3, fun, ..., fillvalue=NA, filename="", overwrite=FALSE, wopt=list()) {
 
-	pearson <- function(x, y, ...) { 
-		.pearson(x, y, FALSE)
-	}
-	pearson_narm <- function(x, y, ...) { 
-		.pearson(x, y, TRUE)
-	}
-
-	weighted_pearson <- function(x, y, weights, ...) { 
-		.weighted_pearson(x, y, weights, FALSE)
-	}
-	weighted_pearson_narm <- function(x, y, weights, ...) { 
-		.weighted_pearson(x, y, weights, TRUE)
-	}
-	
 	nl <- nlyr(x)
 	if (nl < 2) error("focalPairs", "x must have at least 2 layers")
 
-	if (!is.numeric(w)) {
-		error("focalPairs", "w should be a numeric vector or matrix")
-	}
-	weighted <- FALSE
-	if (is.matrix(w)) {
-		m <- as.vector(t(w))
-		m[m==0] <- NA
-		test <- stats::na.omit(m)
-		if (length(test) == 0) {
-			error("focalPairs", "all values in w are NA and/or zero")
-		}
-		if (any(test != 1)) {
-			weighted <- TRUE
-			message("the focal values are used as weights")
-		} 
-		w <- dim(w)
-	} else {
-		w <- rep_len(w, 2)
-		stopifnot(all(w > 0))
-		m <- rep(1, prod(w))
-	}
-	msz <- prod(w)
+	ww <- .window_weights(w, "focalPairs")
+	w <- ww$dim
+	weighted <- ww$weighted
+	weights <- ww$weights
+	k <- ww$keep
+	msz <- length(k)
+	hasnam <- msz < prod(w)
 
-	hasnam <- FALSE
-	if (any(is.na(m))) {
-		hasnam <- TRUE
-		k <- !is.na(m)
-		msz <- sum(k)
-		weights <- m[k]
-	} else if (weighted) {
-		weights <- m	
+	if (is.character(fun) && (tolower(fun[1]) == "pearson")) {
+		opt <- spatOptions(filename, overwrite, wopt=wopt)
+		x@pntr <- x@pntr$focalPairs(ww$m, w[1], w[2], "pearson", isTRUE(list(...)$na.rm), fillvalue, opt)
+		return(messages(x, "focalPairs"))
 	}
 
-	if (msz < 2) {
-		error("focalPairs", "the effective weight matrix must have positive dimensions, and at least one must be > 1")
-	}
-
-	if (is.character(fun)) {
-		narm <- isTRUE(list(...)$na.rm)
-		fun <- tolower(fun[1])
-		if (fun == "pearson") {
-			if (weighted) {
-				if (narm) {
-					fun = weighted_pearson_narm
-				} else {
-					fun = weighted_pearson
-				}
-			} else {
-				if (narm) {
-					fun = pearson_narm
-				} else {
-					fun = pearson
-				}
-			}
-		}
-	}
-	
 	if (weighted) {
 		test <- try(do.call(fun, list(1:prod(w), prod(w):1, weights=rep(1, prod(w)), ...)))
 		if (inherits(test, "try-error")) {
@@ -875,93 +717,3 @@ function(x, w=3, fun, ..., fillvalue=NA, filename="", overwrite=FALSE, wopt=list
 	return(out)
 }
 )
-
-
-
-
-	# ..ols <- function(x, y, ...) {
-		# v <- cbind(y, x)
-		# if (any(is.na(v))) return( cbind(rep(NA, NCOL(x)+1)) )
-		# X <- cbind(1, v[,-1])
-		# XtX <- t(X) %*% X
-		# if (det(XtX) == 0) {
-			# return(rep(NA, NCOL(y)+1))
-		# }
-		# invXtX <- solve(XtX) %*% t(X)
-		# invXtX %*% v[,1]
-	# }
-
-	# ..ols_noi <- function(x, y, ...) {
-		# v <- cbind(y, x)
-		# if (any(is.na(v))) return( cbind (rep(NA, NCOL(x))) )
-		# X <- v[,-1,drop=FALSE]
-		# XtX <- t(X) %*% X
-		# if (det(XtX) == 0) {
-			# return(rep(NA, ncol(y)+1))
-		# }
-		# invXtX <- solve(XtX) %*% t(X)
-		# invXtX %*% v[,1]
-	# }
-
-	# ..ols_narm <- function(x, y, ...) {
-		# v <- na.omit(cbind(y, x))
-		# if (nrow(v) < (NCOL(x) + 1)) {
-			# return( cbind(rep(NA, NCOL(x)+1)) )
-		# }
-		# X <- cbind(1, v[,-1])
-		# XtX <- t(X) %*% X
-		# if (det(XtX) == 0) {
-			# return(NA)
-		# }
-		# invXtX <- solve(XtX) %*% t(X)
-		# invXtX %*% v[,1]
-	# }
-	
-	# ..ols_noi_narm <- function(x, y, ...) {
-		# v <- na.omit(cbind(y, x))
-		# if (nrow(v) < NCOL(x)) {
-			# return( cbind(rep(NA, NCOL(y))) )
-		# }
-		# X <- v[,-1,drop=FALSE]
-		# XtX <- t(X) %*% X
-		# if (det(XtX) == 0) {
-			# return(NA)
-		# }
-		# invXtX <- solve(XtX) %*% t(X)
-		# invXtX %*% v[,1]
-	# }
-
-	# ..weighted_ols <- function(x, y, weights, ...) {
-		# if (any(is.na(x)) || any(is.na(y))) { 
-			# return(rep(NA, NCOL(x)+1))
-		# }
-		# stats::coefficients(stats::glm(y~x, weights=weights))
-	# }
-
-	# ..weighted_ols_noi <- function(x, y, weights, ...) {
-		# if (any(is.na(x)) || any(is.na(y))) { 
-			# return(rep(NA, NCOL(x)))
-		# }	
-		# stats::coefficients(stats::glm(y ~ -1 + ., weights=weights))
-	# }
-
-	# ..weighted_ols_narm <- function(x, y, weights, ...) {
-		# v <- na.omit(data.frame(y=y, x, weights=weights))
-		# if (nrow(v) < (NCOL(x) + 1)) {
-			# return(rep(NA, NCOL(x)+1))
-		# }
-		# weights <- v$weights
-		# v$weights <- NULL
-		# stats::coefficients(stats::glm(y ~ ., data=v, weights=weights))
-	# }	
-
-	# ..weighted_ols_noi_narm <- function(x, y, weights, ...) {
-		# v <- na.omit(data.frame(y=y, x, weights=weights))
-		# if (nrow(v) < (NCOL(x))) {
-			# return(rep(NA, NCOL(x)))
-		# }
-		# weights <- v$weights
-		# v$weights <- NULL
-		# stats::coefficients(stats::glm(y ~ -1 + ., data=v, weights=weights))
-	# }	
-

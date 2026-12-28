@@ -396,6 +396,7 @@ class SpatVector {
 		SpatVector erase_agg(SpatVector v);
 		SpatVector erase(SpatVector v);
 		SpatVector erase(bool sequential);
+		SpatVector combine_geoms(SpatVector y, bool overlap, bool boundary, bool distance, bool append, double minover, double maxdist, bool dissolve, bool erase);
 		SpatVector elongate(double length, bool flat);
 		SpatVector mask(SpatVector x, bool inverse);
 		SpatVector gaps();		

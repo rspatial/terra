@@ -49,7 +49,9 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 		}
 		txtfun <- .makeTextFun(fun, ...)
 		if (inherits(txtfun, "character") && 
-			(txtfun %in% c("max", "min", "mean", "sum", "notNA", "isNA"))) {
+			((txtfun %in% c("max", "min", "mean", "sum", "notNA", "isNA")) || 
+			((txtfun %in% .cpp_funs) && (!(txtfun %in% c("which", "any", "all", "none"))) && all(names(list(...)) == "na.rm")
+				&& (!any(is.factor(x)))))) {
 
 			if ((nlyr(z) > 1) && (nlyr(x) > 1)) {
 				error("zonal", "x and z cannot both have more than one layer")
@@ -408,6 +410,79 @@ setMethod("global", signature(x="SpatRaster"),
 
 
 
+# frequency table for SpatVector or SpatRaster zones
+.freq_zones <- function(x, digits, value, bylayer, usenames, zones, touches) {
+
+	opt <- spatOptions()
+	bylayer <- isTRUE(bylayer[1])
+	doround <- !is.na(digits)
+	digits <- ifelse(doround, digits, 0)
+	txt <- NULL
+	if (!is.null(value)) {
+		value <- unique(value)
+		if (length(value) > 1) {
+			error("freq", "value must have a length of one")
+		}
+		if (is.character(value)) {
+			if (value == "") {
+				error("freq", "no valid value")
+			}
+			if (!any(is.factor(x))) {
+				error("freq", "a character value is only meaningful for categorical rasters")
+			}
+			txt <- value
+			value <- NULL
+		}
+	}
+	one <- !is.null(value)
+	if (!one) value <- NA_real_
+	bylyr <- bylayer || (!is.null(txt))
+
+	zlabels <- NULL
+	if (inherits(zones, "SpatVector")) {
+		out <- x@pntr$freq_geom(zones@pntr, bylyr, doround, digits, one, value, isTRUE(touches[1]), opt)
+		out[[2]] <- out[[2]] + 1
+	} else if (inherits(zones, "SpatRaster")) {
+		if (!hasValues(zones)) {
+			error("freq", "zones SpatRaster has no cell values")
+		}
+		compareGeom(x, zones, crs=FALSE)
+		if (is.factor(zones)[1]) zlabels <- levels(zones)[[1]]
+		out <- x@pntr$freq_zones(zones@pntr, bylyr, doround, digits, one, value, opt)
+	} else {
+		error("freq", "zones must be a SpatVector or a SpatRaster")
+	}
+	messages(x, "freq")
+	out <- data.frame(layer=out[[1]] + 1, value=out[[3]], count=out[[4]], zone=out[[2]])
+	if (nrow(out) == 0) return(NULL)
+
+	if (!one) {
+		if (bylyr) {
+			out <- replace_with_label(x, out, 2)
+		} else if (is.factor(x)[1]) {
+			out <- replace_with_label(x[[1]], out, 2)
+		}
+	}
+	if (!is.null(txt)) {
+		out <- out[(out$layer %in% which(is.factor(x))) & (out$value %in% txt), ]
+		if ((!bylayer) && (nrow(out) > 0)) {
+			a <- tapply(out$count, out$zone, sum)
+			out <- data.frame(layer=1, value=txt, count=as.vector(a), zone=as.numeric(names(a)))
+		}
+	}
+	if (!is.null(zlabels)) {
+		out$zone <- zlabels[match(out$zone, zlabels[,1]), 2]
+	}
+	if (!bylayer) {
+		out$layer <- NULL
+	} else if (usenames) {
+		out$layer <- names(x)[out$layer]
+	}
+	rownames(out) <- NULL
+	out
+}
+
+
 setMethod("freq", signature(x="SpatRaster"),
 	function(x, digits=0, value=NULL, bylayer=TRUE, usenames=FALSE, zones=NULL, wide=FALSE, touches=FALSE) {
 		
@@ -419,61 +494,8 @@ setMethod("freq", signature(x="SpatRaster"),
 
 		if (!is.null(zones)) {
 			vna <- (!is.null(value) && is.na(value[1]))
-#			if (vna) levels(x) <- NULL
-			if (inherits(zones, "SpatVector")) {
-				out <- vector("list", nrow(zones))
-				for (i in 1:nrow(zones)) {
-					z <- zones[i,]
-					e <- align(ext(z), x, snap="near")
-					if (!is.null(intersect(e, ext(x)))) {
-						r <- crop(x, zones[i,], mask=TRUE, touches=touches, snap="out")
-						if (vna) {
-							ra <- rasterize(zones[i,], r, NA, background=0, touches=touches)
-							r <- cover(ra, r)
-						}
-						f <- freq(r, digits=digits, value=value, bylayer=bylayer, usenames=usenames, zones=NULL)
-						if (nrow(f) > 0) {
-							f$zone <- i	
-							out[[i]] <- f
-						}
-					}
-				}
-			} else if (inherits(zones, "SpatRaster")) {
-				if (!hasValues(zones)) {
-					error("freq", "zones SpatRaster has no cell values")
-				}
-				compareGeom(x, zones, crs=FALSE)
-				if (nlyr(zones) > 1) zones <- zones[[1]]
-				zlabels <- NULL
-				if (is.factor(zones)) {
-					zlabels <- levels(zones)[[1]]
-					levels(zones) <- NULL
-				}
-				u <- unlist(unique(zones))
-				out <- vector("list", length(u))
-				for (i in 1:length(u)) {
-					# when counting NAs, the cells outside the zone should not be NA 
-					r <- mask(x, zones, maskvalues=u[i], inverse=TRUE, updatevalue=ifelse(vna, 0, NA))
-					f <- freq(r, digits=digits, value=value, bylayer=bylayer, usenames=usenames, zones=NULL, wide=FALSE)
-					if (nrow(f) > 0) {
-						if (is.null(zlabels)) {
-							f$zone <- u[i]	
-						} else {
-							f$zone <- zlabels[match(u[i], zlabels[,1]), 2]
-						}
-						out[[i]] <- f
-					}
-				}
-			} else {
-				error("freq", "zones must be a SpatVector or a SpatRaster")
-			}
-			out <- do.call(rbind, out)
-			if (is.null(out)) return(out)
-			out <- out[!is.na(out$count), ]
-			if (nrow(out) == 0) return(out)
-			if (bylayer) {
-				out <- out[order(out$layer), ]
-			}
+			out <- .freq_zones(x, digits, value, bylayer, usenames, zones, touches)
+			if (NROW(out) == 0) return(out)
 			if (wide) {
 				out$count[is.na(out$count)] <- 0
 				if (vna) {

@@ -486,6 +486,13 @@ class SpatRaster {
 		std::vector<int64_t> dates_to_time(std::vector<int> d, std::string calendar);
 		std::vector<std::string> getTimeStr(bool addstep, std::string timesep);
 		bool setTime(std::vector<int64_t> time, std::string step, std::string zone, std::string calendar="");
+		std::vector<double> timeValues(std::string format, std::vector<double> offset);
+		std::vector<std::string> timeText(std::string step, std::vector<double> offset);
+		std::vector<std::string> timeIndex(std::string step, std::vector<double> offset);
+		bool setTimeValues(std::vector<double> value, std::string type, std::string step, std::string zone, std::string calendar, std::vector<double> offset);
+		bool setTimeText(std::vector<std::string> value, std::string step, std::string calendar);
+		SpatRaster tapp(std::string step, std::string fun, bool narm, std::vector<double> offset, SpatOptions &opt);
+		SpatRaster fillTime(SpatOptions &opt);
 
 		bool hasDepth();
 		std::vector<double> getDepth();
@@ -878,8 +885,14 @@ class SpatRaster {
 		SpatRaster focal(std::vector<unsigned> w, std::vector<double> m, double fillvalue, bool narm, bool naonly, bool naomit, std::string fun, bool expand, SpatOptions &opt);
 		SpatRaster focal2(std::vector<unsigned> w, std::vector<double> m, double fillvalue, bool narm, bool naonly, bool naomit, std::string fun, bool expand, SpatOptions &opt);
 
+		bool readPadded(std::vector<double> &out, size_t row, size_t nrows, size_t hr, size_t hc, double fillvalue);
+		SpatRaster focalReg(std::vector<double> w, size_t wrow, size_t wcol, bool intercept, bool narm, double fillvalue, std::vector<std::string> nms, SpatOptions &opt);
+		SpatRaster focalPairs(std::vector<double> w, size_t wrow, size_t wcol, std::string fun, bool narm, double fillvalue, SpatOptions &opt);
 		std::vector<double> focal_values(std::vector<unsigned> w, double fillvalue, int64_t row, int64_t nrows, SpatOptions &opt);
 		std::vector<std::vector<double>> freq(bool bylayer, bool round, int digits, SpatOptions &opt);
+		std::vector<std::vector<double>> freq_zones(SpatRaster z, bool bylayer, bool round, int digits, bool onevalue, double value, SpatOptions &opt);
+		std::vector<std::vector<double>> freq_geom(SpatVector z, bool bylayer, bool round, int digits, bool onevalue, double value, bool touches, SpatOptions &opt);
+		std::vector<std::vector<double>> extract_table(SpatVector v, bool touches, bool small, bool weights, bool exact, SpatOptions &opt);
 		std::vector<size_t> count(double value, bool bylayer, bool round, int digits, SpatOptions &opt);
 
 		bool get_aggregate_dims(std::vector<size_t> &fact, std::string &message);
@@ -926,6 +939,11 @@ class SpatRaster {
 		SpatRaster which(SpatOptions &opt);
 
 		std::vector<std::vector<double>> layerCor(std::string fun, std::string use, bool asSample, SpatOptions &opt);
+		std::vector<std::vector<double>> layerCov(SpatRaster w, std::string use, bool asSample, SpatOptions &opt);
+		double autocor(std::vector<double> w, size_t wrow, size_t wcol, std::string method, bool standardize, SpatOptions &opt);
+		SpatRaster autocor_local(std::vector<double> w, size_t wrow, size_t wcol, std::string method, SpatOptions &opt);
+		SpatRaster regress(std::vector<double> mm, bool narm, size_t minobs, std::vector<std::string> nms, SpatOptions &opt);
+		SpatRaster regress_raster(SpatRaster x, std::vector<int> powers, bool narm, std::vector<std::string> nms, SpatOptions &opt);
 
 		std::vector<double> line_cells(SpatGeom& g);
 		SpatRaster logic(SpatRaster x, std::string oper, SpatOptions &opt);
@@ -970,6 +988,8 @@ class SpatRaster {
 
 		std::vector<std::vector<double>> win_circle(std::vector<double> x, std::vector<double> y, std::vector<double> z, std::vector<double> win, SpatOptions &opt);
 		std::vector<std::vector<double>> win_rect(std::vector<double> x, std::vector<double> y, std::vector<double> z, std::vector<double> win, SpatOptions &opt);
+		std::vector<std::vector<double>> win_buffer(std::vector<double> x, std::vector<double> y, std::vector<double> z, std::vector<double> win, SpatOptions &opt);
+		SpatRaster rasterizeWin(std::vector<double> x, std::vector<double> y, std::vector<std::vector<double>> z, std::string win, std::vector<double> pars, std::string fun, bool narm, SpatOptions &opt);
 
 		std::vector<double> rasterizeCells(SpatVector &v, bool touches, bool small, SpatOptions &opt);
 		//std::vector<std::vector<double>> rasterizeCellsWeights(SpatVector &v, bool touches);
@@ -1090,6 +1110,7 @@ class SpatRaster {
 		SpatRaster applyGCP(std::vector<double> fx, std::vector<double> fy, std::vector<double> tx, std::vector<double> ty, SpatOptions &opt);
 
 		SpatDataFrame zonal(SpatRaster z, SpatRaster g, std::string fun, bool narm, SpatOptions &opt);
+		SpatDataFrame zonal_fun(SpatRaster z, SpatRaster g, std::string fun, bool narm, SpatOptions &opt);
 		SpatDataFrame zonal_weighted(SpatRaster x, SpatRaster w,  bool narm, SpatOptions &opt);
 
 		SpatDataFrame zonal_poly(SpatVector x, std::string fun, bool weights, bool exact, bool touches, bool small, bool narm, SpatOptions &opt);
