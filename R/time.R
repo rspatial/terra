@@ -37,13 +37,15 @@ setMethod("timeInfo", signature(x="SpatRaster"),
 		time <- x@pntr$hasTime
 		if (time) {
 			step <- x@pntr$timestep
+			cal <- x@pntr$calendar
+			if (cal == "") cal <- "standard"
 			if (step == "seconds") {
-				data.frame(time=time, step=step, zone=x@pntr$timezone)
+				data.frame(time=time, step=step, zone=x@pntr$timezone, calendar=cal)
 			} else {
-				data.frame(time=time, step=step, zone="")
+				data.frame(time=time, step=step, zone="", calendar=cal)
 			}
 		} else {
-			data.frame(time=time, step="", zone="")
+			data.frame(time=time, step="", zone="", calendar="")
 		}
 	}
 )
@@ -56,8 +58,62 @@ setMethod("timeInfo", signature(x="SpatRasterDataset"),
 )
 
 
+# year, month, day, hour, minute, second, day of the year; in the calendar of x
+time_parts <- function(x) {
+	p <- matrix(x@pntr$getTimeParts(), ncol=7, byrow=TRUE)
+	p[x@pntr$time == -2^63, ] <- NA
+	colnames(p) <- c("year", "month", "day", "hour", "minute", "second", "doy")
+	p
+}
+
+# exact dates (that may not exist in the standard calendar) as text
+time_as_text <- function(x, step=x@pntr$timestep) {
+	if (!x@pntr$hasTime) return(rep(NA_character_, nlyr(x)))
+	if (step == "raw") return(as.character(time(x, "raw")))
+	if ((x@pntr$calendar == "") && (step %in% c("seconds", "days"))) {
+		d <- time(x, step)
+		return(if (step == "days") format(d) else format(d, "%Y-%m-%d %H:%M:%S"))
+	}
+	p <- time_parts(x)
+	y <- formatC(p[,1], width=4, flag="0", format="d")
+	if (step == "years") {
+		out <- y
+	} else if (step == "months") {
+		out <- sprintf("%02d", p[,2])
+	} else if (step == "yearmonths") {
+		out <- sprintf("%s-%02d", y, p[,2])
+	} else {
+		out <- sprintf("%s-%02d-%02d", y, p[,2], p[,3])
+		if (step == "seconds") {
+			out <- sprintf("%s %02d:%02d:%02d", out, p[,4], p[,5], p[,6])
+		}
+	}
+	out[is.na(p[,1])] <- NA
+	out
+}
+
+# numbers that are in order and evenly spaced. For a non-standard calendar these
+# are the numbers as stored, because dates may be duplicated or missing
+time_axis <- function(x) {
+	if ((x@pntr$calendar == "") || (!(x@pntr$timestep %in% c("seconds", "days")))) {
+		time(x)
+	} else {
+		time(x, "raw")
+	}
+}
+
+# set stored numbers (see time_axis)
+set_time_axis <- function(x, value, step, calendar) {
+	x@pntr <- x@pntr$deepcopy()
+	if (!x@pntr$setTime(as.numeric(value), step, "UTC", calendar)) {
+		error("time<-", "cannot set these values")
+	}
+	x
+}
+
+
 time_as_seconds <- function(x) {
-	d <- x@pntr$time
+	d <- x@pntr$getStandardTime()
 	d <- strptime("1970-01-01", "%Y-%m-%d", tz="UTC") + d
 	tz <- x@pntr$timezone
 	if (!(tz %in% c("", "UTC"))) {
@@ -114,9 +170,10 @@ setMethod("time", signature(x="SpatRaster"),
 		tstep <- x@pntr$timestep
 		
 		if (format != "") {
-			steps <- c("seconds", "days", "months", "years", "yearmonths", "raw")
+			steps <- c("seconds", "days", "months", "years", "yearmonths", "raw", "text")
 			format <- match.arg(tolower(format), steps)
 			if (format == "raw") return(d)
+			if (format == "text") return(time_as_text(x))
 			
 			if ((format == "months") && (tstep == "years")) {
 				error("time", "cannot extract months from years-time")
@@ -133,6 +190,23 @@ setMethod("time", signature(x="SpatRaster"),
 			return(d)
 		} else {
 			format = tstep
+		}
+
+		if (x@pntr$calendar != "") {
+			if (format %in% c("seconds", "days")) {
+				p <- time_parts(x)
+				d <- x@pntr$getStandardTime()
+				d[d == -2^63] <- NA
+				pd <- as.POSIXlt(as.POSIXct("1970-01-01", tz="UTC") + d)
+				if (any(pd$mday != p[,"day"], na.rm=TRUE)) {
+					warn("time", paste0("some dates of the ", x@pntr$calendar, " calendar do not exist in the standard calendar.\nThe last day of the month is used instead. See time(x, 'text') for the original dates"))
+				}
+			} else {
+				p <- time_parts(x)
+				if (format == "yearmonths") return(p[,"year"] + (p[,"month"]-1)/12)
+				if (format == "months") return(p[,"month"])
+				return(p[,"year"])
+			}
 		}
 		
 		
@@ -188,18 +262,39 @@ posix_from_ym <- function(y, m) {
 }
 
 
+# parse text such as "2001-02-30" or "2001-02-30 12:00:00"
+text_to_time <- function(x, value, calendar) {
+	pat <- "^(-?[0-9]+)-([0-9]{1,2})-([0-9]{1,2})([ T]([0-9]{1,2}):([0-9]{2})(:([0-9]{2}))?)?$"
+	value <- trimws(value)
+	if (!isTRUE(all(grepl(pat, value)))) {
+		error("time<-", "text must be formatted as 'yyyy-mm-dd' or 'yyyy-mm-dd hh:mm:ss'")
+	}
+	p <- sapply(c(1,2,3,5,6,8), function(i) sub(pat, paste0("\\", i), value))
+	p[p == ""] <- "0"
+	p <- matrix(as.integer(p), ncol=6)
+	out <- x@pntr$dates_to_time(as.vector(t(p)), calendar)
+	if (any(out == -2^63)) {
+		i <- which(out == -2^63)[1]
+		error("time<-", paste0("'", value[i], "' is not a valid date in this calendar"))
+	}
+	list(time=out, step=ifelse(any(grepl(":", value)), "seconds", "days"))
+}
+
+
 setMethod("time<-", signature(x="SpatRaster"),
-	function(x, tstep="", value)  {
+	function(x, tstep="", calendar="standard", value)  {
 		if (missing(value)) {
 			value <- tstep
 			tstep <- ""
 		}
 		x@pntr <- x@pntr$deepcopy()
 		if (is.null(value)) {
-			x@pntr$setTime(0[0], "remove", "")
+			x@pntr$setTime(0[0], "remove", "", "")
 			return(x)
 		}
-		if (inherits(value, "character")) {
+		calendar <- match.arg(tolower(calendar), c("standard", "360_day", "noleap", "365_day"))
+		if (calendar == "365_day") calendar <- "noleap"
+		if (inherits(value, "character") && (calendar == "standard")) {
 			error("time<-", "value cannot be a character type")
 		}
 		if (length(value) != nlyr(x)) {
@@ -211,6 +306,10 @@ setMethod("time<-", signature(x="SpatRaster"),
 		## may not be necessary
 		if (tstep == "seconds") tstep = ""
 		
+		if (calendar != "standard") {
+			return(set_calendar_time(x, value, tstep, calendar))
+		}
+
 		tzone <- "UTC"
 		stept <- ""
 		if (inherits(value, "Date")) {
@@ -275,12 +374,45 @@ setMethod("time<-", signature(x="SpatRaster"),
 			stept <- "remove"
 		}
 		
-		if (!x@pntr$setTime(as.numeric(value), stept, tzone)) {
+		if (!x@pntr$setTime(as.numeric(value), stept, tzone, "")) {
 			error("time<-", "cannot set these values")
 		}
 		return(x)
 	}
 )
+
+
+# time<- for a non-standard calendar
+set_calendar_time <- function(x, value, tstep, calendar) {
+	if (any(is.na(value))) {
+		error("time<-", "NAs are not allowed in time values")
+	}
+	if (inherits(value, "character")) {
+		v <- text_to_time(x, value, calendar)
+		step <- ifelse(tstep == "", v$step, tstep)
+		return(set_time_axis(x, v$time, step, calendar))
+	}
+	# use the time<- method for the standard calendar to interpret the values
+	r <- rast(nrows=1, ncols=1, nlyrs=length(value))
+	time(r, tstep) <- value
+	step <- r@pntr$timestep
+	if (step %in% c("raw", "months")) {
+		error("time<-", paste0("a calendar cannot be used with time step '", step, "'"))
+	}
+	tz <- r@pntr$timezone
+	if ((step == "seconds") && (!(tz %in% c("", "UTC", "GMT")))) {
+		error("time<-", "the time zone must be UTC if a calendar is used")
+	}
+	p <- time_parts(r)[, 1:6, drop=FALSE]
+	d <- x@pntr$dates_to_time(as.vector(t(p)), calendar)
+	bad <- d == -2^63
+	if (any(bad)) {
+		warn("time<-", paste("some dates do not exist in the", calendar, "calendar. The last day of the month is used instead"))
+		p[bad, 3] <- if (calendar == "360_day") 30 else 28
+		d <- x@pntr$dates_to_time(as.vector(t(p)), calendar)
+	}
+	set_time_axis(x, d, step, calendar)
+}
 
 
 setMethod("time<-", signature(x="SpatRasterDataset"),

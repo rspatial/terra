@@ -20,9 +20,7 @@
 #include <string>
 #include <cmath>
 #include "string_utils.h"
-
-
-typedef long long SpatTime_t;
+#include "spatTime.h"
 
 
 bool isleap(const long &year) {
@@ -107,12 +105,12 @@ SpatTime_t get_time(long year, unsigned month, unsigned day, int hr, int min, in
 }
 
 
-SpatTime_t get_time_str(std::vector<std::string> s) {
+SpatTime_t get_time_str(std::vector<std::string> s, const std::string &calendar) {
 	std::vector<long> d(6, 0);
 	for (size_t i=0; i<s.size(); i++) {
 		d[i] = stol(s[i]);
 	}
-	return get_time(d[0], d[1], d[2], d[3], d[4], d[5]);
+	return get_time(d[0], d[1], d[2], d[3], d[4], d[5], calendar);
 }
 
 
@@ -271,95 +269,125 @@ SpatTime_t time_from_day(int syear, int smonth, int sday, double ndays) {
 
 
 // the middle of the month that is nmonths after the origin month
-SpatTime_t time_from_month(int syear, int smonth, double nmonths) {
+SpatTime_t time_from_month(int syear, int smonth, double nmonths, const std::string &calendar) {
 	if (smonth < 1) smonth = 1; // the origin only has a year
 	long long m = (long long) std::floor(nmonths) + smonth - 1;
 	long long year = floordiv(m, 12);
-	return get_time(syear + year, m - 12 * year + 1, 15, 0, 0, 0);
+	return get_time(syear + year, m - 12 * year + 1, 15, 0, 0, 0, calendar);
 }
 
 
 
-SpatTime_t get_time_noleap(int syear, int smonth, int sday, int shour, int smin, int ssec, double n, std::string step) {
+// ---- calendars --------------------------------------------------------------
+//
+// Time is stored as the number of seconds since 1970-01-01 00:00:00, counted in
+// the calendar of the SpatRasterSource. "" is the standard calendar (see get_time
+// and get_date). "360_day" has 12 months of 30 days; "noleap" has no February 29.
+// In this way each time step has its own number, the numbers are in order, and
+// they have the same spacing as in the file. Use calendar_to_standard to get
+// numbers that can be used as a normal date (R Date or POSIXct).
 
-	static const int md[13] =  {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
+static const int noleap_days[13] = {0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365};
 
-	// set start to beginning of year 
-	double s = ssec + smin * 60 + shour * 3600 + (sday-1) * 86400;
-	s += md[smonth-1] * 86400;
+std::string normalize_calendar(std::string calendar) {
+	lowercase(calendar);
+	if (calendar == "360_day" || calendar == "360 day") return "360_day";
+	if (calendar == "noleap" || calendar == "365_day" || calendar == "365 day") return "noleap";
+	return "";
+}
 
-	if (step == "hours") {
-		s += n * 3600;
-	} else if (step == "minutes") {
-		s += n * 60;
-	} else if (step == "seconds") {
-		s += n;
-	} else if (step == "days") {
-		s += n * 86400;
-	} else {
-		return 0;
+
+SpatTime_t get_time(long year, unsigned month, unsigned day, int hr, int min, int sec, const std::string &calendar) {
+	if (calendar.empty()) {
+		return get_time(year, month, day, hr, min, sec);
 	}
+	// same conventions as get_time for a missing month or day
+	if (month == 0) month = 6;
+	if (day == 0) day = 15;
+	if (month > 12) {
+		year += (month - 1) / 12;
+		month = ((month-1) % 12) + 1;
+	}
+	long long days = (long long) day - 1;
+	if (calendar == "360_day") {
+		days += (year - 1970) * 360LL + (month - 1) * 30LL;
+	} else {
+		days += (year - 1970) * 365LL + noleap_days[month-1];
+	}
+	return days * 86400LL + hr * 3600LL + min * 60LL + sec;
+}
 
-	// whole seconds, to avoid losing the time of day to truncation
-	long long secs = std::llround(s);
-	long long ndays = floordiv(secs, 86400);
-	secs -= ndays * 86400;
-	long long year = floordiv(ndays, 365);
-	int day = ndays - year * 365;
+
+std::vector<int> get_date(SpatTime_t x, const std::string &calendar) {
+	if (calendar.empty()) {
+		return get_date(x);
+	}
+	long long days = floordiv(x, 86400);
+	int secs = x - days * 86400;
+	int ndays = (calendar == "360_day") ? 360 : 365;
+	long long year = floordiv(days, ndays);
+	int day = days - year * ndays;
 	int month;
-	for (month=1; month<12; month++) {
-		if (day < md[month]) {
-			break;
-		}
-	}
-	day -= md[month-1];
-
-	return get_time(year+syear, month, day+1, 0, 0, 0) + secs;
-}
-
-
-
-SpatTime_t get_time_360(int syear, int smonth, int sday, int shour, int smin, int ssec, double n, std::string step) {
-
-	// set start to beginning of year
-	double s = ssec + smin * 60 + shour * 3600 + ((smonth-1) * 30 + sday-1) * 86400;
-
-	if (step == "hours") {
-		s += n * 3600;
-	} else if (step == "minutes") {
-		s += n * 60;
-	} else if (step == "seconds") {
-		s += n;
-	} else if (step == "days") {
-		s += n * 86400;
+	if (ndays == 360) {
+		month = day / 30 + 1;
+		day = day % 30 + 1;
 	} else {
-		return 0;
+		for (month=1; month<12; month++) {
+			if (day < noleap_days[month]) break;
+		}
+		day = day - noleap_days[month-1] + 1;
 	}
-
-	long long secs = std::llround(s);
-	long long ndays = floordiv(secs, 86400);
-	secs -= ndays * 86400;
-	long long year = floordiv(ndays, 360);
-	int doy = ndays - year * 360;
-	year += syear;
-	int month = doy / 30 + 1;
-	int day = doy % 30 + 1;
-	// February 30 (and 29) do not exist in get_time(), use the last day of
-	// February so that they do not end up in March (#2268).
-	if (month == 2) {
-		day = std::min(day, isleap(year) ? 29 : 28);
-	}
-	return get_time(year, month, day, 0, 0, 0) + secs;
+	return {(int)(year + 1970), month, day, secs / 3600, (secs % 3600) / 60, secs % 60};
 }
 
 
-SpatTime_t time_from_day_360(int syear, int smonth, int sday, double ndays) {
-	return get_time_360(syear, smonth, sday, 0, 0, 0, ndays, "days");
+int days_in_month(long year, int month, const std::string &calendar) {
+	static const int md[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+	if (calendar == "360_day") return 30;
+	if (month == 2 && calendar.empty() && isleap(year)) return 29;
+	return md[month-1];
 }
 
 
+// The same date in another calendar. If that date does not exist, the last day
+// of the month is used, and "changed" is set to true.
+static SpatTime_t convert_calendar(SpatTime_t x, const std::string &from, const std::string &to, bool &changed) {
+	if (is_na_time(x) || from == to) return x;
+	std::vector<int> d = get_date(x, from);
+	int n = days_in_month(d[0], d[1], to);
+	if (d[2] > n) {
+		d[2] = n;
+		changed = true;
+	}
+	return get_time(d[0], d[1], d[2], d[3], d[4], d[5], to);
+}
 
-SpatTime_t parse_time(std::string x) {
+bool convert_calendar(std::vector<int64_t> &x, const std::string &from, const std::string &to) {
+	bool changed = false;
+	if (from != to) {
+		for (int64_t &d : x) d = convert_calendar(d, from, to, changed);
+	}
+	return changed;
+}
+
+
+// n steps (days, hours, minutes or seconds) after the origin (y, m, d, h, m, s)
+SpatTime_t time_since(const std::vector<int> &origin, double n, const std::string &step, const std::string &calendar) {
+	double s = n;
+	if (step == "days") {
+		s *= 86400;
+	} else if (step == "hours") {
+		s *= 3600;
+	} else if (step == "minutes") {
+		s *= 60;
+	}
+	SpatTime_t start = get_time(origin[0], origin[1], origin[2], origin[3], origin[4], origin[5], calendar);
+	// whole seconds, to avoid losing the time of day to truncation
+	return start + std::llround(s);
+}
+
+
+SpatTime_t parse_time(std::string x, const std::string &calendar) {
 	lrtrim(x);
 	std::vector<std::string> s = strsplit(x, " ");
 	if (s.size() == 1) {
@@ -387,7 +415,7 @@ SpatTime_t parse_time(std::string x) {
 		}
 	}
 
-	return get_time_str(time);
+	return get_time_str(time, calendar);
 }
 
 

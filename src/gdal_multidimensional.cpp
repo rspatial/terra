@@ -307,10 +307,12 @@ bool parse_ncdf_time(SpatRasterSource &s, const std::string unit, const std::str
 	}
 
 	SpatTime_t offset = 0;
+	std::string tcal;
 	if (foundorigin) {
 		step = "seconds";
 		out.reserve(raw.size());
 		std::string cal = "366";
+		tcal = normalize_calendar(calendar);
 		if (calendar == "360_day" || calendar == "360 day") {
 			cal = "360";
 		} else if (calendar == "noleap" || calendar == "365_day" || calendar == "365 day") {
@@ -337,86 +339,42 @@ bool parse_ncdf_time(SpatRasterSource &s, const std::string unit, const std::str
 			}
 		}
 
-		// this shortcut means that 360/noleap calendars loose only have dates, no time
-		// to be refined
-		if ((hours || minutes || seconds) && (cal == "360")) {
-			int div = 24;
-			double add = 0;
+		if (days || hours || minutes || seconds) {
 			std::vector<int> ymd = getymd(origin);
-			if (hours) {
-				hours = false;
-				add = ymd[3] + ymd[4] / 60 + ymd[5] / 3600; 
-			} else if (minutes) {
-				div = 1440; // 24 * 60
-				add = ymd[3] * 60 + ymd[4] + ymd[5] / 60; 
-				minutes = false;
-			} else if (seconds) {
-				div = 86400; // 24 * 3600
-				add = ymd[3] * 3600 + ymd[4] * 60 + ymd[5]; 
-				seconds = false;
-			}
-			for (size_t i=0; i<raw.size(); i++) {
-				raw[i] = (raw[i]+add) / div; 
-			}
-			days = true;
-		} 
-
-		if (days) {
-			step = "days";
-			std::vector<int> ymd = getymd(origin);
-			if (cal == "365") {
-				for (size_t i=0; i<raw.size(); i++) out.push_back(
-					get_time_noleap(ymd[0], ymd[1], ymd[2], 0, 0, 0, raw[i], "days"));
-			} else if (cal == "360") {
-				for (size_t i=0; i<raw.size(); i++) out.push_back(
-					time_from_day_360(ymd[0], ymd[1], ymd[2], raw[i]));
-			} else {
+			if (!tcal.empty()) {
+				std::string unt = days ? "days" : (hours ? "hours" : (minutes ? "minutes" : "seconds"));
+				if (days) {
+					// the time of day of the origin is ignored, as for the standard calendar
+					ymd[3] = ymd[4] = ymd[5] = 0;
+				}
+				for (size_t i=0; i<raw.size(); i++) out.push_back(time_since(ymd, raw[i], unt, tcal));
+				if (tcal == "360_day") {
+					// use dates if there is no time of day
+					days = days || std::all_of(out.begin(), out.end(), [](int64_t t) { return t % 86400 == 0; });
+				}
+				if (days) step = "days";
+			} else if (days) {
+				step = "days";
 				for (size_t i=0; i<raw.size(); i++) out.push_back(
 					time_from_day(ymd[0], ymd[1], ymd[2], raw[i]));
-			}
-		} else if (hours) {
-			if (cal == "365") {
-				std::vector<int> ymd = getymd(origin);
-				for (size_t i=0; i<raw.size(); i++) out.push_back(
-						get_time_noleap(ymd[0], ymd[1], ymd[2], ymd[3], 0, 0, raw[i], "hours")
-					);
 			} else {
 				offset = get_time_string(origin);
-				for (size_t i=0; i<raw.size(); i++) out.push_back(raw[i]*3600+offset);
-			}
-		} else if (minutes) {
-			if (cal == "365") {
-				std::vector<int> ymd = getymd(origin);
-				for (size_t i=0; i<raw.size(); i++) out.push_back(
-						get_time_noleap(ymd[0], ymd[1], ymd[2], ymd[3], ymd[4], 0, raw[i], "minutes")
-					);
-			} else {
-				offset = get_time_string(origin);
-				for (size_t i=0; i<raw.size(); i++) out.push_back(60*raw[i]+offset);
-			}
-		} else if (seconds) {
-			if (cal == "365") {
-				std::vector<int> ymd = getymd(origin);
-				for (size_t i=0; i<raw.size(); i++) out.push_back(
-						get_time_noleap(ymd[0], ymd[1], ymd[2], ymd[3], ymd[4], ymd[5], raw[i], "seconds")
-					);
-			} else {
-				offset = get_time_string(origin);
-				for (size_t i=0; i<raw.size(); i++) out.push_back(raw[i]+offset);
+				double mult = hours ? 3600 : (minutes ? 60 : 1);
+				for (size_t i=0; i<raw.size(); i++) out.push_back(raw[i]*mult+offset);
 			}
 		} else if (years) {
 			step = "years";
 			int syear = getyear(origin);
-			for (size_t i=0; i<raw.size(); i++) out.push_back(get_time(syear+raw[i], 6, 30, 0, 0, 0));
+			for (size_t i=0; i<raw.size(); i++) out.push_back(get_time(syear+raw[i], 6, 30, 0, 0, 0, tcal));
 		} else if (yearsbp) {
 			step = "years";
 			int syear = 1950;
-			for (size_t i=0; i<raw.size(); i++) out.push_back(get_time(syear+raw[i], 6, 30, 0, 0, 0));
+			for (size_t i=0; i<raw.size(); i++) out.push_back(get_time(syear+raw[i], 6, 30, 0, 0, 0, tcal));
 		} else if (yearmonths) {
 			step = "yearmonths";
 			int syear = getyear(origin);
 			int smonth = getymd(origin)[1];
-			for (size_t i=0; i<raw.size(); i++) out.push_back(time_from_month(syear, smonth, raw[i]));
+			for (size_t i=0; i<raw.size(); i++) out.push_back(time_from_month(syear, smonth, raw[i], tcal));
 		} else if (months) {
 			step = "months";
 			// check for 0..11 range
@@ -443,6 +401,7 @@ bool parse_ncdf_time(SpatRasterSource &s, const std::string unit, const std::str
 
 	s.time = out;
 	s.timestep = step;
+	s.calendar = (step == "months" || step == "raw") ? "" : tcal;
 	s.hasTime = true;
 	return true;
 }
@@ -941,6 +900,7 @@ static bool md_fill_source_from_marray(
 			}
 			s.setTime(0, t);
 			s.timestep = "seconds";
+			s.calendar = "";
 			s.hasTime = true;
 		}
 	}

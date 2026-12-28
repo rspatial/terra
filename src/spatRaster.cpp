@@ -274,6 +274,7 @@ SpatRaster SpatRaster::geometry(size_t nlyrs, bool properties, bool time, bool u
 				s.hasTime = true;
 				s.timestep = getTimeStep();
 				s.timezone = getTimeZone();
+				s.calendar = getCalendar();
 				s.time = getTime();
 			} 
 			if (hasDepth()) {
@@ -798,6 +799,7 @@ std::vector<std::string> SpatRaster::getTimeStr(bool addstep, std::string timese
 	out.reserve(time.size()+addstep);
 	if (addstep) out.push_back(getTimeStep());
 	std::string tstep = getTimeStep();
+	std::string calendar = getCalendar();
 	if (tstep == "seconds") {
 		std::string tz = getTimeZone();
 		for (size_t i=0; i < time.size(); i++) {
@@ -805,7 +807,7 @@ std::vector<std::string> SpatRaster::getTimeStr(bool addstep, std::string timese
 				out.push_back("");
 				continue;
 			}
-			std::vector<int> x = get_date(time[i]);
+			std::vector<int> x = get_date(time[i], calendar);
 			std::string s = make_string(x[0], 4) + "-"
 					  + make_string(x[1]) + "-"
 					  + make_string(x[2]) + timesep
@@ -823,7 +825,7 @@ std::vector<std::string> SpatRaster::getTimeStr(bool addstep, std::string timese
 				out.push_back("");
 				continue;
 			}
-			std::vector<int> x = get_date(time[i]);
+			std::vector<int> x = get_date(time[i], calendar);
 			if (x.size() > 2) {
 				out.push_back( make_string(x[0], 4) + "-"
 						  + make_string(x[1]) + "-"
@@ -839,7 +841,7 @@ std::vector<std::string> SpatRaster::getTimeStr(bool addstep, std::string timese
 				out.push_back("");
 				continue;
 			}
-			std::vector<int> x = get_date(time[i]);
+			std::vector<int> x = get_date(time[i], calendar);
 			out.push_back( make_string(x[0], 4) + "-00-00");
 		}
 	} else if (tstep == "yearmonths") {
@@ -848,7 +850,7 @@ std::vector<std::string> SpatRaster::getTimeStr(bool addstep, std::string timese
 				out.push_back("");
 				continue;
 			}
-			std::vector<int> x = get_date(time[i]);
+			std::vector<int> x = get_date(time[i], calendar);
 			out.push_back( make_string(x[0], 4) + "-" + make_string(x[1], 2) + "-00");
 		}
 	} else if (tstep == "months") {
@@ -857,7 +859,7 @@ std::vector<std::string> SpatRaster::getTimeStr(bool addstep, std::string timese
 				out.push_back("");
 				continue;
 			}
-			std::vector<int> x = get_date(time[i]);
+			std::vector<int> x = get_date(time[i], calendar);
 			out.push_back("0000-" + make_string(x[1], 2) + "-00");
 		}
 	} else {
@@ -873,17 +875,94 @@ std::vector<std::string> SpatRaster::getTimeStr(bool addstep, std::string timese
 }
 
 
+// The calendar of the sources that have time. checkTime() makes sure that they
+// are the same. If they are not, getTime() returns standard time
+std::string SpatRaster::getCalendar() {
+	std::string cal;
+	bool found = false;
+	for (size_t i=0; i<source.size(); i++) {
+		if (!source[i].hasTime) continue;
+		if (!found) {
+			cal = source[i].calendar;
+			found = true;
+		} else if (cal != source[i].calendar) {
+			return "";
+		}
+	}
+	return cal;
+}
+
+
+void SpatRaster::setStandardCalendar() {
+	for (size_t i=0; i<source.size(); i++) {
+		if (source[i].hasTime) {
+			convert_calendar(source[i].time, source[i].calendar, "");
+		}
+		source[i].calendar = "";
+	}
+}
+
+
+// time that can be used for normal dates
+std::vector<int64_t> SpatRaster::getStandardTime() {
+	std::vector<int64_t> x = getTime();
+	convert_calendar(x, getCalendar(), "");
+	return x;
+}
+
+
+// year, month, day, hour, minute, second, and day of the year for each layer
+std::vector<int> SpatRaster::getTimeParts() {
+	std::vector<int64_t> x = getTime();
+	std::string cal = getCalendar();
+	std::vector<int> out;
+	out.reserve(x.size() * 7);
+	for (size_t i=0; i<x.size(); i++) {
+		std::vector<int> d = get_date(x[i], cal);
+		int doy = (x[i] - get_time(d[0], 1, 1, 0, 0, 0, cal)) / 86400 + 1;
+		out.insert(out.end(), d.begin(), d.end());
+		out.push_back(doy);
+	}
+	return out;
+}
+
+
+// d has six numbers (year, month, day, hour, minute, second) for each time.
+// Dates that do not exist in the calendar get NA_TIME
+std::vector<int64_t> SpatRaster::dates_to_time(std::vector<int> d, std::string calendar) {
+	calendar = normalize_calendar(calendar);
+	std::vector<int64_t> out;
+	out.reserve(d.size() / 6);
+	for (size_t i=0; (i+5)<d.size(); i+=6) {
+		if (d[i+1] < 1 || d[i+1] > 12 || d[i+2] < 1 || d[i+2] > days_in_month(d[i], d[i+1], calendar)
+			|| d[i+3] < 0 || d[i+3] > 23 || d[i+4] < 0 || d[i+4] > 59 || d[i+5] < 0 || d[i+5] > 59) {
+			out.push_back(NA_TIME);
+		} else {
+			out.push_back(get_time(d[i], d[i+1], d[i+2], d[i+3], d[i+4], d[i+5], calendar));
+		}
+	}
+	return out;
+}
+
+
 std::vector<int64_t> SpatRaster::getTime() {
 	std::vector<int64_t> x;
 	if (!hasTime()) {
 		x.resize(nlyr(), NA_TIME);
 		return x;
 	}
+	std::string cal = getCalendar();
 	for (size_t i=0; i<source.size(); i++) {
 		if (!source[i].hasTime || source[i].time.size() != source[i].nlyr) {
 			x.insert(x.end(), source[i].nlyr, NA_TIME);
 		} else {
+			size_t start = x.size();
 			x.insert(x.end(), source[i].time.begin(), source[i].time.end());
+			if (source[i].calendar != cal) {
+				std::vector<int64_t> st(x.begin() + start, x.end());
+				convert_calendar(st, source[i].calendar, cal);
+				std::copy(st.begin(), st.end(), x.begin() + start);
+			}
 		}
 	}
 	return(x);
@@ -920,13 +999,14 @@ std::string SpatRaster::getTimeZone() {
 	return found ? zone : "";
 }
 
-bool SpatRaster::setTime(std::vector<int64_t> time, std::string step, std::string zone) {
+bool SpatRaster::setTime(std::vector<int64_t> time, std::string step, std::string zone, std::string calendar) {
 
 	if (time.empty() || step == "remove") {
 		for (size_t i=0; i<source.size(); i++)	{
 			source[i].time = std::vector<int64_t> (source[i].nlyr);
 			source[i].timestep = "";
 			source[i].timezone = "";
+			source[i].calendar = "";
 			source[i].hasTime = false;
 		}
 		return true;
@@ -940,12 +1020,14 @@ bool SpatRaster::setTime(std::vector<int64_t> time, std::string step, std::strin
 	if (!is_in_vector(step, steps)) {
 		return false;
 	}
+	calendar = (step == "raw" || step == "months") ? "" : normalize_calendar(calendar);
 	size_t begin=0;
 	for (size_t i=0; i<source.size(); i++)	{
 		size_t end = begin + source[i].nlyr;
         source[i].time = std::vector<int64_t> (time.begin() + begin, time.begin() + end);
 		source[i].timestep = step;
 		source[i].timezone = zone;
+		source[i].calendar = calendar;
 		source[i].hasTime = true;
         begin = end;
     }

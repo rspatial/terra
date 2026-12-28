@@ -742,6 +742,10 @@ std::string SpatRaster::show(bool one_based) {
 			} else {
 				s << label << ": " << first_t;
 			}
+			std::string cal = getCalendar();
+			if (!cal.empty()) {
+				s << " [" << cal << " calendar]";
+			}
 			s << "\n";
 		}
 	}

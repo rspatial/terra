@@ -1002,9 +1002,9 @@ setMethod("plot", signature(x="SpatRaster", y="missing"),
 		maxcell= 2 * maxcell / nl
 
 		if (missing("main")) {
-			tm <- time(x)
+			tm <- time_as_text(x)
 			if ((!any(is.na(tm))) && (length(unique(tm)) > 1)) {
-				main <- as.character(time(x))
+				main <- if (x@pntr$calendar == "") as.character(time(x)) else tm
 			} else {
 				main <- names(x)
 			}

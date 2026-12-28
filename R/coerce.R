@@ -481,7 +481,7 @@ as.data.frame.SpatRaster <- function(x, row.names=NULL, optional=FALSE, xy=FALSE
 		#	d$values <- vals
 		}
 	} else if (time && has.time(x)) {
-		tm <- as.character(time(x))
+		tm <- if (x@pntr$calendar == "") as.character(time(x)) else time_as_text(x)
 		nc <- ncol(d)
 		colnames(d)[(1+nc-length(tm)):nc] <- tm
 	}

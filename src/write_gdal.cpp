@@ -71,6 +71,10 @@ bool SpatRaster::write_aux_json(std::string filename) {
 				std::string ss = quoted_csv(tstr);
 				f << "\"time\":[" << ss << "]," << std::endl;
 				f << "\"timestep\":\"" << source[0].timestep << "\"";
+				std::string cal = getCalendar();
+				if (!cal.empty()) {
+					f << "," << std::endl << "\"calendar\":\"" << cal << "\"";
+				}
 				if (wunits) f << ",";
 				f << std::endl;
 			}
@@ -643,6 +647,7 @@ bool SpatRaster::writeStartGDAL(SpatOptions &opt, const std::vector<std::string>
 	bool wtime = false;
 	bool have_date_time=false;
 	std::string tstep = getTimeStep();
+	std::string calendar = getCalendar();
 	if (hasTime()) {
 		tstr = getTimeStr(false, "T");
 		wtime = true;	
@@ -701,6 +706,9 @@ bool SpatRaster::writeStartGDAL(SpatOptions &opt, const std::vector<std::string>
 				}
 			}
 			if (wtime) {
+				if (!calendar.empty()) {
+					poBand->SetMetadataItem("CALENDAR", calendar.c_str());
+				}
 				if (have_date_time) {
 					poBand->SetMetadataItem("DATE_TIME", tstr[i].c_str());				
 				} else {

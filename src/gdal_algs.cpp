@@ -751,6 +751,7 @@ SpatRaster SpatRaster::warper(SpatRaster x, std::string crs, std::string method,
 		out.source[0].hasTime = true;
 		out.source[0].timestep = getTimeStep();
 		out.source[0].timezone = getTimeZone();
+		out.source[0].calendar = getCalendar();
 		out.source[0].time = getTime();
 	}
 	if (hasUnit()) {
@@ -1012,6 +1013,7 @@ SpatRaster SpatRaster::oldwarper(SpatRaster x, std::string crs, std::string meth
 		out.source[0].hasTime = true;
 		out.source[0].timestep = getTimeStep();
 		out.source[0].timezone = getTimeZone();
+		out.source[0].calendar = getCalendar();
 		out.source[0].time = getTime();
 	}
 	if (hasUnit()) {
@@ -1290,6 +1292,7 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 		out.source[0].hasTime = true;
 		out.source[0].timestep = getTimeStep();
 		out.source[0].timezone = getTimeZone();
+		out.source[0].calendar = getCalendar();
 		out.source[0].time = getTime();
 	}
 

@@ -2,8 +2,12 @@
 
 ## bug fixes
 
-- `360_day` time axes could be out of order around month boundaries [#2268](https://github.com/rspatial/terra/issues/2268) by Kush Choudhary
+- `360_day` time axes could be out of order around month boundaries [#2268](https://github.com/rspatial/terra/issues/2268) by Kush Choudhary; with a fix for the dates by Claniel [#2274](https://github.com/rspatial/terra/issues/2274) [#2275](https://github.com/rspatial/terra/pull/2275)
 - `tapp` with `index="yeardekads"` failed, and with `index="dekads"` the first dekad only had nine days
+- `unwrap` changed the time step of a SpatRaster that also had units, depth or categories, and failed if the time step was "yearmonths"
+- subsetting the layers of a SpatRaster with values in memory removed the time zone
+- `fillTime` and `mergeTime` failed when `filename` was used
+- the minutes and seconds of the origin of NetCDF time were ignored for "hours since" and "minutes since" with a `360_day` or `noleap` calendar
 - `wrap`/`unwrap` of SpatRaster could lose precision in the extent [#2269](https://github.com/rspatial/terra/pull/2269) by Eliot McIntire
 - `vect()` from WKB did not reject a geometry-type mismatch on the second feature [#2267](https://github.com/rspatial/terra/issues/2267) by Michael Sumner
 - `expanse` with `transform=FALSE` returned the wrong area for polygons whose CRS units were not metres
@@ -16,6 +20,7 @@
 
 ## enhancements
 
+- the `360_day` and `noleap` (`365_day`) calendars of NetCDF files are now kept, such that dates like February 30 are not lost. The calendar is used by `tapp`, `fillTime`, `mergeTime` and `approximate`, and it is written by `writeCDF`, `writeRaster` and `wrap`. `time(x)` returns standard dates, with a warning if a date does not exist in the standard calendar; `time(x, "text")` returns the original dates. `timeInfo` has a new variable "calendar", and `time<-` has a new argument "calendar"
 - `hull` now has default `param=NULL` and warns if `param` is not set for the "concave_*" methods. It still uses `param=1` in that case, but for "concave_ratio" that returns the convex hull [#2221](https://github.com/rspatial/terra/issues/2221) by Márcia Barbosa and Krzysztof Dyba
 - the documentation of `rast` now describes the default `md=NULL` and that `md=FALSE` restores the layer order of the classic GDAL driver for GRIB files [#2260](https://github.com/rspatial/terra/issues/2260) by Pascal Oettli
 - `svc()` now accepts a list of WKB raw vectors so mixed types can be kept in a collection

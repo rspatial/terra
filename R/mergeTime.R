@@ -3,7 +3,9 @@ if (!isGeneric("fillTime")) {setGeneric("fillTime", function(x, ...) standardGen
 
 setMethod("fillTime", signature(x="SpatRaster"),
 	function(x, filename="", ...)  {
-		tm <- time(x)
+		tm <- time_axis(x)
+		step <- x@pntr$timestep
+		cal <- x@pntr$calendar
 		if (any(is.na(tm))) {
 			error("fillTime", "NA in time values")
 		}
@@ -27,9 +29,13 @@ setMethod("fillTime", signature(x="SpatRaster"),
 			x <- c(x, r)
 			x <- x[[b]]
 		}
-		time(x) <- d[,1]
+		if ((cal != "") && (step %in% c("seconds", "days"))) {
+			x <- set_time_axis(x, d[,1], step, cal)
+		} else {
+			time(x) <- d[,1]
+		}
 		if (filename != "") {
-			writeRaster(x, ...)
+			writeRaster(x, filename, ...)
 		} else {
 			x
 		}
@@ -41,7 +47,19 @@ if (!isGeneric("mergeTime")) {setGeneric("mergeTime", function(x, ...) standardG
 
 setMethod("mergeTime", signature(x="SpatRasterDataset"),
 	function(x, fun="mean", filename="", ...)  {
-		tim <- lapply(1:length(x), function(i) time(x[i]))
+		cals <- sapply(1:length(x), function(i) x[i]@pntr$calendar)
+		steps <- sapply(1:length(x), function(i) x[i]@pntr$timestep)
+		cal <- cals[1]
+		# stored numbers can be used if they mean the same thing for each SpatRaster
+		exact <- (cal != "") && all(cals == cal) && all(steps == steps[1]) && (steps[1] %in% c("seconds", "days"))
+		if (exact) {
+			tim <- lapply(1:length(x), function(i) time_axis(x[i]))
+		} else {
+			if (any(cals != cal)) {
+				warn("mergeTime", "the time data use different calendars and were converted to the standard calendar")
+			}
+			tim <- lapply(1:length(x), function(i) time(x[i]))
+		}
 		if (any(sapply(tim, function(i) any(is.na(i))))) {
 			error("mergeTime", "NA in time values")
 		}
@@ -90,12 +108,16 @@ setMethod("mergeTime", signature(x="SpatRasterDataset"),
 					ss[j] = ss[j][[ dd[, s[j]] ]]
 				}
 				out[[i]] <- app(ss, fun)
-				time(out[[i]]) <- tim
+				if (exact) {
+					out[[i]] <- set_time_axis(out[[i]], tim, steps[1], cal)
+				} else {
+					time(out[[i]]) <- tim
+				}
 			}
 		}
 		out <- rast(out)
 		if (filename != "") {
-			out <- writeRaster(out, ...)
+			out <- writeRaster(out, filename, ...)
 		}
 		out
 	}

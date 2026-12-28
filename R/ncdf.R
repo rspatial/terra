@@ -66,7 +66,9 @@ write_tags <- function(tags, nc, varid, prefix="TAG_") {
 get_time_vars <- function(y) {
 	zv <- y@pntr$time
 	tstep <- y@pntr$timestep
-	cal <- "standard"
+	# the numbers are relative to 1970-01-01 in this calendar
+	cal <- y@pntr$calendar
+	if (cal == "") cal <- NA
 	if (tstep == "seconds") {
 		zunit <- "seconds since 1970-01-01 00:00:00"
 	} else if (tstep == "days") {
@@ -88,7 +90,7 @@ get_time_vars <- function(y) {
 	} else {
 		zunit <- "unknown"
 	}
-	list(zv=zv, zunit=zunit)
+	list(zv=zv, zunit=zunit, cal=cal)
 }
 
 
@@ -244,7 +246,7 @@ get_time_vars <- function(y) {
 		if ((nl[i] > 1) || (x[i]@pntr$hasTime)) {
 			y <- x[i]
 			if (y@pntr$hasTime && y@pntr$hasDepth) {
-				tm <- time(y)
+				tm <- time(y, "raw")
 				dv <- depth(y)
 				utm <- unique(tm)
 				udv <- unique(dv)
@@ -283,6 +285,7 @@ get_time_vars <- function(y) {
 				zdim <- ncdf4::ncdim_def(zname, zunit, udv, unlim=FALSE, create_dimvar=TRUE)
 
 				tvrs <- get_time_vars(y)
+				cal <- tvrs$cal
 				timv <- unique(tvrs$zv)
 				timunit <- tvrs$zunit		
 				timdim <- ncdf4::ncdim_def(timename[i], timunit, timv, unlim=FALSE, create_dimvar=TRUE, calendar=cal)
@@ -298,8 +301,10 @@ get_time_vars <- function(y) {
 				}
 				
 			} else {
+				cal <- NA
 				if (y@pntr$hasTime) {
 					tv <- get_time_vars(y)
+					cal <- tv$cal
 					zv <- tv$zv
 					zunit <- tv$zunit
 					zname <- timename[i]

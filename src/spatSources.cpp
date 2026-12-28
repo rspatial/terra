@@ -121,6 +121,11 @@ void SpatRaster::checkTime(SpatRaster &x) {
 		x.setTime(time, "remove", "");
 		return;
 	}
+	if (getCalendar() != x.getCalendar()) {
+		addWarning("the time data use different calendars and were converted to the standard calendar");
+		setStandardCalendar();
+		x.setStandardCalendar();
+	}
 	std::string zone = unify_time_zone(getTimeZone(), x.getTimeZone());
 	for (size_t i=0; i<source.size(); i++) {
 		if (source[i].hasTime) {
@@ -445,6 +450,8 @@ SpatRasterSource SpatRasterSource::subset(std::vector<size_t> lyrs) {
 		out.source_name = source_name;
 		out.source_name_long = source_name_long;
 		out.timestep = timestep;
+		out.timezone = timezone;
+		out.calendar = calendar;
 		out.hasTime = hasTime;
 		out.hasUnit = hasUnit;
 		out.memory = memory;
@@ -590,7 +597,15 @@ bool SpatRasterSource::combine_sources(const SpatRasterSource &x) {
 		} else {
 			timestep = st;
 			timezone = unify_time_zone(timezone, x.timezone);
-			time.insert(time.end(), x.time.begin(), x.time.end());
+			if (calendar == x.calendar) {
+				time.insert(time.end(), x.time.begin(), x.time.end());
+			} else {
+				std::vector<int64_t> xtime = x.time;
+				convert_calendar(time, calendar, "");
+				convert_calendar(xtime, x.calendar, "");
+				calendar = "";
+				time.insert(time.end(), xtime.begin(), xtime.end());
+			}
 			hasTime = true;
 		}
 	} else if (hasTime && !x.hasTime) {
@@ -601,6 +616,7 @@ bool SpatRasterSource::combine_sources(const SpatRasterSource &x) {
 		time.insert(time.end(), x.time.begin(), x.time.end());
 		timestep = x.timestep;
 		timezone = x.timezone;
+		calendar = x.calendar;
 		hasTime = true;
 	} else {
 		time.insert(time.end(), x.time.begin(), x.time.end());
@@ -667,7 +683,15 @@ bool SpatRasterSource::combine(SpatRasterSource &x) {
 		} else {
 			timestep = st;
 			timezone = unify_time_zone(timezone, x.timezone);
-			time.insert(time.end(), x.time.begin(), x.time.end());
+			if (calendar == x.calendar) {
+				time.insert(time.end(), x.time.begin(), x.time.end());
+			} else {
+				std::vector<int64_t> xtime = x.time;
+				convert_calendar(time, calendar, "");
+				convert_calendar(xtime, x.calendar, "");
+				calendar = "";
+				time.insert(time.end(), xtime.begin(), xtime.end());
+			}
 			hasTime = true;
 		}
 	} else if (hasTime && !x.hasTime) {
@@ -678,6 +702,7 @@ bool SpatRasterSource::combine(SpatRasterSource &x) {
 		time.insert(time.end(), x.time.begin(), x.time.end());
 		timestep = x.timestep;
 		timezone = x.timezone;
+		calendar = x.calendar;
 		hasTime = true;
 	} else {
 		time.insert(time.end(), x.time.begin(), x.time.end());

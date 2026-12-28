@@ -124,6 +124,7 @@ class SpatRasterSource {
 		std::vector<int64_t> time;
 		std::string timestep = "seconds";
 		std::string timezone = "";
+		std::string calendar = ""; // "" (standard), "360_day" or "noleap"
 		bool hasTime = false;
 		std::vector<double> depth;
 		std::string depthname = "depth";
@@ -475,8 +476,13 @@ class SpatRaster {
 		std::vector<int64_t> getTime();
 		std::string getTimeStep();
 		std::string getTimeZone();
+		std::string getCalendar();
+		void setStandardCalendar();
+		std::vector<int64_t> getStandardTime();
+		std::vector<int> getTimeParts();
+		std::vector<int64_t> dates_to_time(std::vector<int> d, std::string calendar);
 		std::vector<std::string> getTimeStr(bool addstep, std::string timesep);
-		bool setTime(std::vector<int64_t> time, std::string step, std::string zone);
+		bool setTime(std::vector<int64_t> time, std::string step, std::string zone, std::string calendar="");
 
 		bool hasDepth();
 		std::vector<double> getDepth();
@@ -777,7 +783,7 @@ class SpatRaster {
 
 		SpatRaster apply_so(SpatOptions &opt);
 
-		SpatRaster apply(std::vector<size_t> ind, std::string fun, bool narm, std::vector<std::string> nms, std::vector<int64_t> time, std::string timestep, std::string timezone, SpatOptions &opt);
+		SpatRaster apply(std::vector<size_t> ind, std::string fun, bool narm, std::vector<std::string> nms, std::vector<int64_t> time, std::string timestep, std::string timezone, std::string calendar, SpatOptions &opt);
 
 		SpatRaster rapply(SpatRaster x, double first, double last, std::string fun, bool clamp, bool narm, bool circular, SpatOptions &opt);
 		std::vector<std::vector<double>> rappvals(SpatRaster x, double first, double last, bool clamp, bool all, double fill, size_t startrow, size_t nrows, bool circular);

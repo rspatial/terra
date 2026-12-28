@@ -1446,7 +1446,7 @@ SpatRaster SpatRaster::aggregate(std::vector<size_t> fact, std::string fun, bool
 	out.source[0].srs = source[0].srs;
 
 	if (hasTime()) {
-		out.setTime(getTime(), getTimeStep(), getTimeZone());
+		out.setTime(getTime(), getTimeStep(), getTimeZone(), getCalendar());
 	}
 
 	if (!source[0].hasValues) {
@@ -2001,7 +2001,7 @@ SpatRaster SpatRaster::stretch(std::vector<double> minv, std::vector<double> max
 
 
 
-SpatRaster SpatRaster::apply(std::vector<size_t> ind, std::string fun, bool narm, std::vector<std::string> nms, std::vector<int64_t> time, std::string timestep, std::string timezone, SpatOptions &opt) {
+SpatRaster SpatRaster::apply(std::vector<size_t> ind, std::string fun, bool narm, std::vector<std::string> nms, std::vector<int64_t> time, std::string timestep, std::string timezone, std::string calendar, SpatOptions &opt) {
 
 	recycle(ind, nlyr());
 	std::vector<size_t> ui = vunique(ind);
@@ -2011,7 +2011,7 @@ SpatRaster SpatRaster::apply(std::vector<size_t> ind, std::string fun, bool narm
 	out.setNames(nms);
 	if (!time.empty()) {
 		recycle(time, nl);
-		if (!out.setTime(time, timestep, timezone)) {
+		if (!out.setTime(time, timestep, timezone, calendar)) {
 			out.addWarning("could not set time");
 		}
 	}

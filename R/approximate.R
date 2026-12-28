@@ -15,7 +15,7 @@ function(x, method="linear", yleft, yright, rule=1, f=0, ties=mean, z=NULL, NAru
 	}
 
 	if (is.null(z)) {
-		xout <- time(x)
+		xout <- time_axis(x)
 		if (any(is.na(xout))) {
 			xout <- 1:nl
 		}

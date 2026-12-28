@@ -404,8 +404,18 @@ get_basename <- function(x, n=150) {
 
 	if (object@pntr$hasTime) {
 		label <- "time        "
-		tms <- time(object)
-		rtim <- range(tms, na.rm=TRUE)
+		cal <- object@pntr$calendar
+		if (cal == "") {
+			tms <- time(object)
+			rtim <- range(tms, na.rm=TRUE)
+		} else {
+			# show the exact dates
+			tms <- time(object, "raw")
+			rtim <- time_as_text(object)[c(which.min(tms), which.max(tms))]
+			if (object@pntr$timestep == "yearmonths") {
+				rtim <- range(time(object), na.rm=TRUE)
+			}
+		}
 		tims <- object@pntr$timestep
 		if (tims == "yearmonths") {
 			rtim <- format_ym(rtim)
@@ -428,12 +438,15 @@ get_basename <- function(x, n=150) {
 		} else {
 			ptim <- paste0(label, ": ", as.character(utim))
 		}
-		if (tims == "seconds") {
+		if ((tims == "seconds") && (cal == "")) {
 			tz <- format(utim[1], format="%Z")
 			ptim <- paste(ptim, tz)
 		}
 		if (add_steps) {
 			ptim <- paste0(ptim, " (", length(unique(tms[!is.na(tms)])), " steps)")
+		}
+		if (cal != "") {
+			ptim <- paste0(ptim, " [", cal, " calendar]")
 		}
 		cat(ptim, "\n")
 	}

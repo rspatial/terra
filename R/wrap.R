@@ -212,10 +212,16 @@ finalizeWrap <- function(x, r, mem) {
 		r@attributes$colors <- coltab(x)
 	}
 	
-	v <- time(x)
+	cal <- x@pntr$calendar
+	v <- if (cal == "") time(x) else suppressWarnings(time(x))
 	if (any(!is.na(v))) {
 		r@attributes$time <- v
 		r@attributes$tinfo <- timeInfo(x)
+		if (cal != "") {
+			# "time" is for older versions of terra
+			r@attributes$calendar <- cal
+			r@attributes$caltime <- time(x, "raw")
+		}
 	}
 	v <- units(x)
 	if (any(v != "")) {
@@ -382,14 +388,21 @@ setMethod("unwrap", signature(x="PackedSpatRaster"),
 			nms <- names(x@attributes)
 			if ("time" %in% nms) {
 				tinfo <- x@attributes$tinfo
-				if (!is.null(tinfo)) {
-					time(r, tinfo$step) <- x@attributes$time
+				if (!is.null(x@attributes$calendar)) {
+					r <- set_time_axis(r, x@attributes$caltime, tinfo$step, x@attributes$calendar)
+				} else if (!is.null(tinfo)) {
+					tm <- x@attributes$time
+					if (tinfo$step == "yearmonths") {
+						# from decimal years to yyyymm
+						y <- floor(tm + 0.01)
+						tm <- y * 100 + round((tm - y) * 12) + 1
+					}
+					time(r, tinfo$step) <- tm
 				} else {
 					time(r) <- x@attributes$time
 				}
 			}
 			if (any(nms %in% c("levels", "units", "depth"))) {
-				time(r) <- x@attributes$time
 				units(r) <- x@attributes$units	
 				depth(r) <- x@attributes$depth
 				if (!is.null(x@attributes$levels)) {
