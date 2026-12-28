@@ -33,3 +33,10 @@ y <- tapp(x, "yeardekads", function(i) length(i))
 expect_equal(names(y)[c(1, 10, 37, 38)], c("yd_200101", "yd_200110", "yd_200137", "yd_200201"))
 expect_equal(as.vector(values(y)[1,]), rep(c(rep(10, 36), 5), 2))
 
+
+# local days
+x <- rast(nrows=2, ncols=2, nlyrs=5, vals=rep(1:5, each=4))
+d <- as.POSIXct("2003-12-30 22:00:00", tz="America/New_York") + (0:4) * 3600 * 20
+time(x) <- d
+a <- tapp(x, "days", "mean")
+expect_equal(nlyr(a), length(unique(format(d, "%Y-%m-%d"))))

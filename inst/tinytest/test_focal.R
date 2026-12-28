@@ -96,3 +96,19 @@ m <- terra::focalMat(terra::rast(res=c(90, 60)), 200)
 expect_equal(dim(m), c(7, 5))
 expect_equal(sum(m > 0), 23)
 expect_equal(m, m[7:1, 5:1])
+
+
+# focalReg and focalPairs compared with lm and cor
+set.seed(1)
+r <- rast(nrows=8, ncols=9, nlyrs=3, xmin=0, xmax=9, ymin=0, ymax=8, crs="EPSG:3857")
+values(r) <- round(runif(ncell(r) * 3, 0, 10), 2)
+s <- r
+a <- focalReg(s, 3, na.rm=TRUE)
+i <- cellFromRowCol(s, 4, 5)
+k <- cells(s, ext(3, 6, 3, 6))
+v <- values(s)[k,]
+expect_equivalent(unlist(a[i]), coef(lm(v[,1] ~ v[,2] + v[,3])), tolerance=1e-8)
+a <- focalPairs(r[[1:2]], 3, "pearson", na.rm=TRUE)
+expect_equivalent(unlist(a[i]), cor(v[,1], v[,2]), tolerance=1e-8)
+u <- focalPairs(r[[1:2]], 3, function(x, y, ...) cor(x, y, use="complete.obs"))
+expect_equivalent(unlist(u[i]), cor(v[,1], v[,2]), tolerance=1e-8)

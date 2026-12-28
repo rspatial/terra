@@ -39,3 +39,26 @@ expect_equal(r[2, "measurement.2"], 40)
 gg2 <- rast(x); values(gg2) <- c(1, 1, 1, 2); names(gg2) <- "group"
 r2 <- zonal(x, c(zz, gg2), fun="sum", na.rm=TRUE, wide=TRUE)
 expect_equal(r2[1, "measurement.2"], 0)
+
+
+# median, sd and var compared with aggregate
+set.seed(1)
+r <- rast(nrows=8, ncols=9, nlyrs=6, xmin=0, xmax=9, ymin=0, ymax=8, crs="EPSG:3857")
+values(r) <- round(runif(ncell(r) * 6, 0, 10), 2)
+rna <- r
+rna[sample(ncell(r), 10)] <- NA
+rna[[2]][c(3, 20, 41)] <- NA
+z <- init(r[[1]], "row") %/% 3
+names(z) <- "z"
+v <- as.data.frame(rna, na.rm=FALSE)
+for (f in c("median", "sd", "var")) {
+	b <- aggregate(v, list(z=values(z)[,1]), get(f), na.rm=TRUE)
+	expect_equivalent(zonal(rna, z, f, na.rm=TRUE), b, tolerance=1e-8)
+	# user-defined function
+	expect_equivalent(zonal(rna, z, function(x, ...) get(f)(x, na.rm=TRUE)), b, tolerance=1e-8)
+}
+
+# as.raster with a categorical zone raster
+zc <- z
+levels(zc) <- data.frame(id=0:2, cls=c("a", "b", "c"))
+expect_equal(unname(values(zonal(r, zc, "median", as.raster=TRUE))), unname(values(zonal(r, z, "median", as.raster=TRUE))))

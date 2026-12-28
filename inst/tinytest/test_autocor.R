@@ -57,3 +57,24 @@ if (require(spdep, quietly=TRUE)) {
 	expect_equal(as.numeric(mr1), mr_B, tolerance=1e-6)
 	expect_equal(as.numeric(mr2), mr_W, tolerance=1e-6)
 }
+
+
+set.seed(1)
+r <- rast(nrows=8, ncols=9, xmin=0, xmax=9, ymin=0, ymax=8, crs="EPSG:3857")
+values(r) <- round(runif(ncell(r), 0, 10), 2)
+rna <- r
+rna[sample(ncell(r), 10)] <- NA
+
+# Geary's C uses the weights, and ignores cells that are NA
+geary <- function(x, w) {
+	d <- crds(x, na.rm=TRUE)
+	z <- values(x, na.rm=TRUE)[,1]
+	n <- length(z)
+	dx <- round(abs(outer(d[,1], d[,1], "-")))
+	dy <- round(abs(outer(d[,2], d[,2], "-")))
+	m <- if (w == "rook") (dx + dy) == 1 else (pmax(dx, dy) == 1)
+	(n - 1) * sum(m * outer(z, z, "-")^2) / (2 * sum(m) * sum((z - mean(z))^2))
+}
+rook <- matrix(c(0,1,0,1,0,1,0,1,0), 3)
+expect_equivalent(autocor(rna, method="geary"), geary(rna, "queen"), tolerance=1e-8)
+expect_equivalent(autocor(rna, rook, method="geary"), geary(rna, "rook"), tolerance=1e-8)

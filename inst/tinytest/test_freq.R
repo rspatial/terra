@@ -61,3 +61,17 @@ expect_equal(freq(r, zones=z, value=2)$zone, c("n", "s", "n", "s"))
 # wide, without zones
 expect_equal(dim(freq(r, wide=TRUE)), c(2, 5))
 expect_equivalent(unlist(freq(r, bylayer=FALSE, wide=TRUE)), c(5, 11, 9, 3))
+
+
+# zones compared with table
+set.seed(1)
+r <- rast(nrows=8, ncols=9, nlyrs=2, xmin=0, xmax=9, ymin=0, ymax=8, crs="EPSG:3857")
+values(r) <- round(runif(ncell(r) * 2, 0, 10), 2)
+z <- init(r[[1]], "row") %/% 3
+ri <- round(r / 4)
+names(ri) <- c("a", "b")
+f <- freq(ri, zones=z)
+tb <- as.data.frame(table(value=values(ri)[,2], zone=values(z)[,1]))
+tb <- tb[tb$Freq > 0,]
+f <- f[f$layer == 2, ]
+expect_equal(sort(paste(f$zone, f$value, f$count)), sort(paste(tb$zone, tb$value, tb$Freq)))

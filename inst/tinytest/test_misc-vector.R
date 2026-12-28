@@ -114,3 +114,23 @@ expect_equal(as.vector(ext(x[1])), c(xmin=-160, xmax=-150, ymin=0, ymax=10))
 expect_equal(nrow(disagg(x[3])), 2)
 p <- vect(cbind(c(10, 180, 190), 1:3), crs="EPSG:4326")
 expect_equivalent(crds(rotate(p, 180)), cbind(c(10, 180, -170), 1:3))
+
+
+# combineGeoms
+sq <- function(x, y, w=1, h=1) vect(ext(x, x+w, y, y+h), crs="EPSG:3857")
+x <- rbind(sq(0, 0), sq(5, 0))
+x$id <- c("a", "b")
+y <- rbind(sq(.2, .2, .5, 2), sq(6, 0), sq(8, 0), sq(5, 20))
+y$n <- 1:4
+g <- combineGeoms(x, y, maxdist=5)
+expect_equal(g$id, c("a", "b", NA))
+expect_equal(g$n, c(NA, NA, 4))
+# overlap (not counted twice), shared boundary, and nearest
+expect_equal(expanse(g, transform=FALSE), c(1.6, 3, 1))
+g <- combineGeoms(x, y, overlap=FALSE, distance=FALSE, append=FALSE)
+expect_equal(names(g), "id")
+expect_equal(expanse(g, transform=FALSE), c(1.6, 2))
+expect_equal(nrow(combineGeoms(x, y, FALSE, FALSE, FALSE)), 6)
+expect_equal(nrow(combineGeoms(x[0], y)), 4)
+expect_equal(nrow(combineGeoms(x, y[0])), 2)
+expect_error(combineGeoms(x, as.lines(y)))

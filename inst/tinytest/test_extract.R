@@ -402,3 +402,17 @@ expect_equivalent(as.matrix(x[1:2, c("x", "y")]), xyFromCell(r, e$cell[1:2]))
 expect_equal(extract(r, x[1:2, c("x", "y")])$elevation, e$elevation[1:2])
 expect_equal(dim(extract(r, p, search_radius=30000, xy=TRUE, ID=FALSE, raw=TRUE)), c(3, 5))
 expect_equal(dim(values(extract(r, p, search_radius=30000, xy=TRUE, bind=TRUE))), c(3, 5))
+
+
+# fun="table" compared with table
+set.seed(1)
+r <- rast(nrows=8, ncols=9, xmin=0, xmax=9, ymin=0, ymax=8, crs="EPSG:3857")
+values(r) <- round(runif(ncell(r), 0, 10), 2)
+z <- init(r[[1]], "row") %/% 3
+ri <- round(r / 4)
+names(ri) <- "b"
+tb <- as.data.frame(table(value=values(ri)[,1], zone=values(z)[,1]))
+tb <- tb[tb$Freq > 0,]
+p <- as.polygons(z)
+e <- extract(ri, p, fun="table")
+expect_equal(sort(paste(e$ID-1, e$b, e$count)), sort(paste(tb$zone, tb$value, tb$Freq)))

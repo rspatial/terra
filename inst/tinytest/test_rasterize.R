@@ -70,3 +70,31 @@ x <- rasterize(v, r, "z", fun="mean", background=0, filename=f)
 expect_equal(as.vector(values(rast(f))), c(2, 4, 6, 0, 0))
 expect_equal(names(x), "z")
 unlink(f)
+
+
+# rasterizeWin compared with a simple alternative
+set.seed(1)
+r <- rast(nrows=8, ncols=9, xmin=0, xmax=9, ymin=0, ymax=8, crs="EPSG:3857")
+pt <- data.frame(x=runif(60, 0, 9), y=runif(60, 0, 8), z=runif(60))
+xy <- crds(r)
+brute <- function(inside, f, minp=1) {
+	sapply(1:nrow(xy), function(i) {
+		k <- inside(pt$x - xy[i,1], pt$y - xy[i,2])
+		if (sum(k) < minp) NA else f(pt$z[k])
+	})
+}
+circle <- function(dx, dy) dx^2 + dy^2 <= 1.5^2
+expect_equivalent(values(rasterizeWin(pt, r, pars=1.5, fun="mean"))[,1], brute(circle, mean))
+expect_equivalent(values(rasterizeWin(pt, r, pars=1.5, fun=function(i) mean(i)))[,1], brute(circle, mean))
+cnt <- brute(circle, length, 4)
+expect_equivalent(values(rasterizeWin(pt, r, pars=1.5, fun="count", minPoints=4))[,1], ifelse(is.na(cnt), 0, cnt))
+expect_equivalent(values(rasterizeWin(pt, r, pars=1.5, fun="max", minPoints=4))[,1], brute(circle, max, 4))
+# the distance to the cell
+buf <- function(dx, dy) pmax(abs(dx) - .5, 0)^2 + pmax(abs(dy) - .5, 0)^2 <= .8^2
+expect_equivalent(values(rasterizeWin(pt, r, win="buffer", pars=.8, fun="mean"))[,1], brute(buf, mean))
+# 40 degrees counterclockwise
+ell <- function(dx, dy) {
+	a <- 40 * pi / 180
+	((dx * cos(a) + dy * sin(a)) / 2)^2 + ((dy * cos(a) - dx * sin(a)) / .7)^2 <= 1
+}
+expect_equivalent(values(rasterizeWin(pt, r, win="ellipse", pars=c(2, .7, 40), fun="mean"))[,1], brute(ell, mean))

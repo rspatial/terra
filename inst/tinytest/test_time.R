@@ -37,3 +37,30 @@ expect_equal(timeInfo(ym)$step, "yearmonths")
 time(b, tstep="months") <- 6
 md <- suppressWarnings(c(a, b))
 expect_false(has.time(md))
+
+
+# time zone
+s <- rast(nrows=2, ncols=2, nlyrs=5, vals=rep(1:5, each=4))
+d <- as.POSIXct("2003-12-30 22:00:00", tz="America/New_York") + (0:4) * 3600 * 20
+time(s) <- d
+expect_equal(time(s), d)
+expect_equal(time(s, "years"), as.numeric(format(d, "%Y")))
+expect_equal(time(s, "months"), as.numeric(format(d, "%m")))
+
+# fillTime with a missing year
+s <- s[[1:3]]
+time(s, "years") <- c(2001, 2002, 2004)
+f <- fillTime(s)
+expect_equal(time(f), 2001:2004)
+expect_equal(timeInfo(f)$step, "years")
+expect_equal(as.vector(unlist(f[1])), c(1, 2, NA, 3))
+
+# all layers are kept if the steps are not regular
+time(s) <- as.Date("2001-01-01") + c(0, 2, 5)
+f <- fillTime(s)
+expect_equal(nlyr(f), 6)
+expect_equal(as.vector(unlist(f[1])), c(1, NA, 2, NA, NA, 3))
+
+m <- mergeTime(sds(s, s * 3), mean)
+expect_equal(time(m), time(s))
+expect_equal(as.vector(unlist(m[1])), c(2, 4, 6))
