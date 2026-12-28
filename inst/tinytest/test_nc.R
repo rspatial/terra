@@ -191,3 +191,31 @@ if (requireNamespace("ncdf4", quietly=TRUE)) {
 	}
 	file.remove(fnl)
 }
+
+
+## --- 360_day calendar --------------------------------------------------------
+if (requireNamespace("ncdf4", quietly=TRUE)) {
+	r <- rast(nrows=2, ncols=2, nlyr=9, vals=1:36)
+	time(r) <- as.POSIXct("2001-01-01", tz="UTC") + 0:8
+	f360 <- tempfile(fileext=".nc")
+
+	# all months have 30 days. February 29 and 30 are read as the last day of February
+	ymd <- rbind(c(1859,11,30), c(1859,12,1), c(1999,12,30), c(2000,1,1), c(2000,2,30),
+			c(2000,3,1), c(2001,2,29), c(2001,2,30), c(2080,12,30))
+	days <- (ymd[,1]-1859) * 360 + (ymd[,2]-12) * 30 + ymd[,3]-1
+	expected <- as.POSIXct(c("1859-11-30", "1859-12-01", "1999-12-30", "2000-01-01", "2000-02-29",
+			"2000-03-01", "2001-02-28", "2001-02-28", "2080-12-30"), tz="UTC") + 12 * 3600
+	for (unit in names(unit_secs)) {
+		writeCDF(r, f360, overwrite=TRUE, varname="v")
+		nc <- ncdf4::nc_open(f360, write=TRUE)
+		ncdf4::ncvar_put(nc, "time", (days + 0.5) * 86400 / unit_secs[[unit]])
+		ncdf4::ncatt_put(nc, "time", "units", paste(unit, "since 1859-12-01 00:00:00"))
+		ncdf4::ncatt_put(nc, "time", "calendar", "360_day")
+		ncdf4::nc_close(nc)
+		for (md in c(FALSE, TRUE)) {
+			x <- rast(f360, md=md)
+			expect_equal(as.numeric(time(x)), as.numeric(expected), info=paste(unit, md))
+		}
+	}
+	file.remove(f360)
+}

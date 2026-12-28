@@ -320,31 +320,41 @@ SpatTime_t get_time_noleap(int syear, int smonth, int sday, int shour, int smin,
 
 
 SpatTime_t get_time_360(int syear, int smonth, int sday, int shour, int smin, int ssec, double n, std::string step) {
-	// CF 360_day day counts are model days of 86400s. Do not expand through
-	// Gregorian month lengths (Feb 30 is valid on this calendar).
-	double secs;
+
+	// set start to beginning of year
+	double s = ssec + smin * 60 + shour * 3600 + ((smonth-1) * 30 + sday-1) * 86400;
+
 	if (step == "hours") {
-		secs = n * 3600;
+		s += n * 3600;
 	} else if (step == "minutes") {
-		secs = n * 60;
+		s += n * 60;
 	} else if (step == "seconds") {
-		secs = n;
+		s += n;
 	} else if (step == "days") {
-		secs = n * 86400;
+		s += n * 86400;
 	} else {
 		return 0;
 	}
-	return get_time(syear, smonth, sday, shour, smin, ssec) + (SpatTime_t) secs;
+
+	long long secs = std::llround(s);
+	long long ndays = floordiv(secs, 86400);
+	secs -= ndays * 86400;
+	long long year = floordiv(ndays, 360);
+	int doy = ndays - year * 360;
+	year += syear;
+	int month = doy / 30 + 1;
+	int day = doy % 30 + 1;
+	// February 30 (and 29) do not exist in get_time(), use the last day of
+	// February so that they do not end up in March (#2268).
+	if (month == 2) {
+		day = std::min(day, isleap(year) ? 29 : 28);
+	}
+	return get_time(year, month, day, 0, 0, 0) + secs;
 }
 
 
 SpatTime_t time_from_day_360(int syear, int smonth, int sday, double ndays) {
-	// Same encoding as time_from_day: origin unix + n * 86400. Expanding
-	// 360-day Y/M/D through Gregorian get_time remapped day 0 to 15 and
-	// collapsed Feb 29/30 onto March (#2268).
-	SpatTime_t time = get_time(syear, smonth, sday, 0, 0, 0);
-	time += ndays * 86400;
-	return time;
+	return get_time_360(syear, smonth, sday, 0, 0, 0, ndays, "days");
 }
 
 
