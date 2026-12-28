@@ -47,11 +47,12 @@ rasterizeWin(x, y, win="circle", pars, fun, ..., cvars=FALSE,
   a single number to set the radius of the circle or the width of the
   buffer. If `win="ellipse"`, either two numbers (the x and y-axis) or
   three numbers the axes and a rotation (in degrees). If
-  `win="rectangle"`, either two (width, height) or three (width, height)
-  and the rotation in degrees. The unit of the radius/width/height/axis
-  parameters is that of the coordinate reference system (it is not
-  expressed as cells). That is, if you have a lon/lat crs, there is no
-  conversion of degrees to meters or vice-versa.
+  `win="rectangle"`, either two numbers (height, width) or three numbers
+  (height, width, and the rotation in degrees). The unit of the
+  radius/width/height/axis parameters is that of the coordinate
+  reference system (it is not expressed as cells). That is, if you have
+  a lon/lat crs, there is no conversion of degrees to meters or
+  vice-versa.
 
 - fun:
 

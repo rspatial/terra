@@ -64,7 +64,8 @@ regress(y, x, formula=NULL, na.rm=FALSE, cores=1, filename="", overwrite=FALSE, 
 
   positive integer. If `cores > 1`, a 'parallel' package cluster with
   that many cores is created and used. You can also supply a cluster
-  object.
+  object. This is only used if `x` is a SpatRaster and `formula` has
+  other terms than `x` and powers such as `I(x^2)`
 
 - filename:
 

@@ -82,7 +82,7 @@ a data.frame with one row per layer of y and one column per predictor – multip
 <dd><p>logical. If <code>TRUE</code>, layers with <code>NA</code> response in a given cell are dropped before fitting. A cell whose remaining row count drops below the number of regression coefficients yields all <code>NA</code>s.</p></dd>
 
 <dt id="arg-cores">cores<a class="anchor" aria-label="anchor" href="#arg-cores"></a></dt>
-<dd><p>positive integer. If <code>cores &gt; 1</code>, a 'parallel' package cluster with that many cores is created and used. You can also supply a cluster object.</p></dd>
+<dd><p>positive integer. If <code>cores &gt; 1</code>, a 'parallel' package cluster with that many cores is created and used. You can also supply a cluster object. This is only used if <code>x</code> is a SpatRaster and <code>formula</code> has other terms than <code>x</code> and powers such as <code>I(x^2)</code></p></dd>
 
 <dt id="arg-filename">filename<a class="anchor" aria-label="anchor" href="#arg-filename"></a></dt>
 <dd><p>character. Output filename</p></dd>
