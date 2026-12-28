@@ -48,8 +48,10 @@ tapp(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 
   factor or numeric (integer). Vector of length `nlyr(x)` (shorter
   vectors are recycled) grouping the input layers. It can also be one of
-  the following values: "years", "months", "yearmonths", "days", "week"
-  (ISO 8601 week number), or "doy" (day of the year)
+  the following values: "years", "months", "yearmonths", "days", "weeks"
+  or "yearweeks" (ISO 8601 week number), "doy" (day of the year),
+  "dekads" or "yeardekads" (periods of ten days, counted from January
+  1), "7days", "10days", or "15days"
 
 - fun:
 
@@ -92,7 +94,11 @@ SpatRaster
 "week" follows the ISO 8601 definition. Weeks start on Monday. If the
 week containing 1 January has four or more days in the new year, then it
 is considered week "01". Otherwise, it is the last week of the previous
-year (week "52" or "53"), and the next week is week 1.
+year (week "52" or "53"), and the next week is week 1. Weeks are not
+defined for the "360_day" calendar (see
+[`time`](https://rspatial.github.io/terra/reference/time.md)), and using
+"weeks" or "yearweeks" with that calendar is an error. You can use
+"7days" instead.
 
 ## See also
 

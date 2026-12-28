@@ -6,7 +6,19 @@
 
 - `360_day` time axes could be out of order around month boundaries
   [\#2268](https://github.com/rspatial/terra/issues/2268) by Kush
-  Choudhary
+  Choudhary; with a fix for the dates by Claniel
+  [\#2274](https://github.com/rspatial/terra/issues/2274)
+  [\#2275](https://github.com/rspatial/terra/pull/2275)
+- `tapp` with `index="yeardekads"` failed, and with `index="dekads"` the
+  first dekad only had nine days
+- `unwrap` changed the time step of a SpatRaster that also had units,
+  depth or categories, and failed if the time step was “yearmonths”
+- subsetting the layers of a SpatRaster with values in memory removed
+  the time zone
+- `fillTime` and `mergeTime` failed when `filename` was used
+- the minutes and seconds of the origin of NetCDF time were ignored for
+  “hours since” and “minutes since” with a `360_day` or `noleap`
+  calendar
 - `wrap`/`unwrap` of SpatRaster could lose precision in the extent
   [\#2269](https://github.com/rspatial/terra/pull/2269) by Eliot
   McIntire
@@ -35,6 +47,14 @@
 
 ### enhancements
 
+- the `360_day` and `noleap` (`365_day`) calendars of NetCDF files are
+  now kept, such that dates like February 30 are not lost. The calendar
+  is used by `tapp` (weeks are not defined for `360_day` and give an
+  error), `fillTime`, `mergeTime` and `approximate`, and it is written
+  by `writeCDF`, `writeRaster` and `wrap`. `time(x)` returns standard
+  dates, with a warning if a date does not exist in the standard
+  calendar; `time(x, "text")` returns the original dates. `timeInfo` has
+  a new variable “calendar”, and `time<-` has a new argument “calendar”
 - `hull` now has default `param=NULL` and warns if `param` is not set
   for the “concave\_\*” methods. It still uses `param=1` in that case,
   but for “concave_ratio” that returns the convex hull

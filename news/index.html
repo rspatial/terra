@@ -38,7 +38,16 @@
 <div class="section level3">
 <h3 id="bug-fixes-1-9-69">bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-1-9-69"></a></h3>
 <ul><li>
-<code>360_day</code> time axes could be out of order around month boundaries <a href="https://github.com/rspatial/terra/issues/2268" class="external-link">#2268</a> by Kush Choudhary</li>
+<code>360_day</code> time axes could be out of order around month boundaries <a href="https://github.com/rspatial/terra/issues/2268" class="external-link">#2268</a> by Kush Choudhary; with a fix for the dates by Claniel <a href="https://github.com/rspatial/terra/issues/2274" class="external-link">#2274</a> <a href="https://github.com/rspatial/terra/pull/2275" class="external-link">#2275</a>
+</li>
+<li>
+<code>tapp</code> with <code>index="yeardekads"</code> failed, and with <code>index="dekads"</code> the first dekad only had nine days</li>
+<li>
+<code>unwrap</code> changed the time step of a SpatRaster that also had units, depth or categories, and failed if the time step was “yearmonths”</li>
+<li>subsetting the layers of a SpatRaster with values in memory removed the time zone</li>
+<li>
+<code>fillTime</code> and <code>mergeTime</code> failed when <code>filename</code> was used</li>
+<li>the minutes and seconds of the origin of NetCDF time were ignored for “hours since” and “minutes since” with a <code>360_day</code> or <code>noleap</code> calendar</li>
 <li>
 <code>wrap</code>/<code>unwrap</code> of SpatRaster could lose precision in the extent <a href="https://github.com/rspatial/terra/pull/2269" class="external-link">#2269</a> by Eliot McIntire</li>
 <li>
@@ -59,7 +68,8 @@
 </ul></div>
 <div class="section level3">
 <h3 id="enhancements-1-9-69">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-69"></a></h3>
-<ul><li>
+<ul><li>the <code>360_day</code> and <code>noleap</code> (<code>365_day</code>) calendars of NetCDF files are now kept, such that dates like February 30 are not lost. The calendar is used by <code>tapp</code> (weeks are not defined for <code>360_day</code> and give an error), <code>fillTime</code>, <code>mergeTime</code> and <code>approximate</code>, and it is written by <code>writeCDF</code>, <code>writeRaster</code> and <code>wrap</code>. <code>time(x)</code> returns standard dates, with a warning if a date does not exist in the standard calendar; <code>time(x, "text")</code> returns the original dates. <code>timeInfo</code> has a new variable “calendar”, and <code>time&lt;-</code> has a new argument “calendar”</li>
+<li>
 <code>hull</code> now has default <code>param=NULL</code> and warns if <code>param</code> is not set for the “concave_*” methods. It still uses <code>param=1</code> in that case, but for “concave_ratio” that returns the convex hull <a href="https://github.com/rspatial/terra/issues/2221" class="external-link">#2221</a> by Márcia Barbosa and Krzysztof Dyba</li>
 <li>the documentation of <code>rast</code> now describes the default <code>md=NULL</code> and that <code>md=FALSE</code> restores the layer order of the classic GDAL driver for GRIB files <a href="https://github.com/rspatial/terra/issues/2260" class="external-link">#2260</a> by Pascal Oettli</li>
 <li>
