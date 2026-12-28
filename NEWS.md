@@ -5,8 +5,6 @@
 - `360_day` time axes could be out of order around month boundaries [#2268](https://github.com/rspatial/terra/issues/2268) by Kush Choudhary; with a fix for the dates by Claniel [#2274](https://github.com/rspatial/terra/issues/2274) [#2275](https://github.com/rspatial/terra/pull/2275)
 - `tapp` with `index="yeardekads"` failed, and with `index="dekads"` the first dekad only had nine days
 - `unwrap` changed the time step of a SpatRaster that also had units, depth or categories, and failed if the time step was "yearmonths"
-- subsetting the layers of a SpatRaster with values in memory removed the time zone
-- `fillTime` and `mergeTime` failed when `filename` was used
 - the minutes and seconds of the origin of NetCDF time were ignored for "hours since" and "minutes since" with a `360_day` or `noleap` calendar
 - `wrap`/`unwrap` of SpatRaster could lose precision in the extent [#2269](https://github.com/rspatial/terra/pull/2269) by Eliot McIntire
 - `vect()` from WKB did not reject a geometry-type mismatch on the second feature [#2267](https://github.com/rspatial/terra/issues/2267) by Michael Sumner
@@ -17,6 +15,7 @@
 - `distance<SpatRaster>` now use an exact algorithm for planar rasters with cells that are not square.
 - NetCDF time in "months since" was read as if the origin was January 1970, whatever the origin in the file [#2272](https://github.com/rspatial/terra/issues/2272) [#2273](https://github.com/rspatial/terra/pull/2273) by Claniel
 - NetCDF time in "seconds since" with a `noleap` (`365_day`) calendar was read as if the unit was minutes, and the minutes and seconds of the time of day were wrong for all time units with that calendar
+- `costDist` and `gridDist` returned wrong distances for lon/lat rasters that touch a pole (this could also crash R)
 
 ## enhancements
 
