@@ -21,3 +21,15 @@ expect_equal(unname(values(r2)[1, ]), unname(expected))
 r3 <- tapp(x, index = c("B", "C", "A", "B", "C", "A"), fun = "sum")
 expect_equal(names(r3), c("B", "C", "A"))
 expect_equal(unname(values(r3)[1, ]), c(60, 90, 30))
+
+# dekads and yeardekads
+x <- rast(nrows=2, ncols=2, nlyr=730, vals=1)
+time(x) <- as.Date("2001-01-01") + 0:729
+y <- tapp(x, "dekads", "length")
+expect_equal(nlyr(y), 37)
+y <- tapp(x, "dekads", function(i) length(i))
+expect_equal(as.vector(values(y)[1,]), c(rep(20, 36), 10))
+y <- tapp(x, "yeardekads", function(i) length(i))
+expect_equal(names(y)[c(1, 10, 37, 38)], c("yd_200101", "yd_200110", "yd_200137", "yd_200201"))
+expect_equal(as.vector(values(y)[1,]), rep(c(rep(10, 36), 5), 2))
+

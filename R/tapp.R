@@ -26,12 +26,13 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 				index <- format(time(x, "days"), "%j")
 				prename <- "doy_"
 			} else if (choice == "dekads") {
-				index <- floor(as.integer(format(time(x, "days"), "%j")) / 10) + 1
+				index <- (as.integer(format(time(x, "days"), "%j")) - 1) %/% 10 + 1
 				prename <- "dekad_"
 			} else if (choice == "yeardekads") {
-				year <- time(res, "years")
+				year <- time(x, "years")
 				year <- formatC(year, width=4, flag = "0")
-				dekad <- floor(as.integer(format(time(x, "days"), "%j")) / 10) + 1
+				dekad <- (as.integer(format(time(x, "days"), "%j")) - 1) %/% 10 + 1
+				dekad <- formatC(dekad, width=2, flag = "0")
 				index <- paste0(year, dekad)
 				prename <- "yd_"				
 			} else if (choice == "weeks") {
