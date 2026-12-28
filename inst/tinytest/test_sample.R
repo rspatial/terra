@@ -171,3 +171,100 @@ expect_equal(nrow(spatSample(p[1], 1, strata=m)), 1)
 e <- ext(-180, 180, -90, 90)
 x <- spatSample(e, 100, "regular", lonlat=TRUE)
 expect_equal(as.vector(e), c(xmin=-180, xmax=180, ymin=-90, ymax=90), tolerance=1e-12)
+
+## random sample; the size is as requested, also with many NAs or when most cells are used
+r <- rast(nrows=50, ncols=40, xmin=0, xmax=40, ymin=0, ymax=50, crs="local", names="v")
+set.seed(1)
+ok <- sort(sample(ncell(r), 100))
+r[ok] <- ok
+for (size in c(1, 10, 90, 100)) {
+	x <- spatSample(r, size, cells=TRUE, na.rm=TRUE)
+	expect_equal(nrow(x), size)
+	expect_equal(x$cell, x$v)
+	expect_equal(anyDuplicated(x$cell), 0)
+}
+expect_equal(sort(spatSample(r, 100, na.rm=TRUE)$v), ok)
+expect_warning(x <- spatSample(r, 150, na.rm=TRUE))
+expect_equal(nrow(x), 100)
+x <- spatSample(r, 150, na.rm=TRUE, replace=TRUE)
+expect_equal(nrow(x), 150)
+expect_false(anyNA(x))
+x <- spatSample(c(r, init(r, "cell")), 50, na.rm=TRUE)
+expect_equal(x[,1], x[,2])
+ll <- rast(nrows=18, ncols=10, vals=1)
+expect_equal(nrow(unique(spatSample(ll, 150, cells=TRUE))), 150)
+# the same sample with the same seed
+set.seed(5); a <- spatSample(r, 10, na.rm=TRUE)
+set.seed(5); b <- spatSample(r, 10, na.rm=TRUE)
+expect_equal(a, b)
+
+## the probability to be sampled
+freqs <- function(n, f) {
+	x <- table(factor(unlist(lapply(1:n, function(i) f())), levels=1:20))
+	as.vector(x) / n
+}
+set.seed(1)
+w <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local", names="w")
+values(w) <- c(NA, 0, -1, 1:17)
+p <- c(0, 0, 0, 1:17) / sum(1:17)
+x <- freqs(50, function() spatSample(w, 500, "weights", cells=TRUE, replace=TRUE)$cell)
+expect_equal(x, p*500, tolerance=0.1)
+expect_equal(x[1:3], rep(0, 3))
+# without replacement; the expected values are for sequential draws
+x <- freqs(400, function() spatSample(w, 2, "weights", cells=TRUE)$cell)
+e <- p + sapply(1:20, function(i) sum((p * p[i] / (1-p))[-i]))
+expect_equal(x, e, tolerance=0.25)
+x <- freqs(200, function() spatSample(w, 5, cells=TRUE)$cell)
+expect_equal(x, rep(0.25, 20), tolerance=0.25)
+
+## stratified; with replacement
+s <- rast(nrows=20, ncols=20, xmin=0, xmax=1, ymin=0, ymax=1, crs="local", vals=c(rep(1, 5), rep(2, 395)))
+f <- tempfile(fileext=".tif")
+sf <- writeRaster(s, f)
+for (n in c(0, 6)) { # number of blocks
+	terraOptions(steps=n)
+	x <- spatSample(sf, 200, "stratified", replace=TRUE)
+	expect_equal(as.vector(table(x[,2])), c(200, 200))
+	expect_true(anyDuplicated(x[x[,2]==2, 1]) > 0)
+	expect_equal(s[x[,1]][,1], as.vector(x[,2]))
+	expect_warning(x <- spatSample(sf, 10, "stratified"), "group")
+	expect_equal(sum(x[,2] == 1), 5)
+	expect_equal(anyDuplicated(x[,1]), 0)
+	x <- spatSample(sf, 7, "stratified", each=FALSE, warn=FALSE)
+	expect_equal(sort(as.vector(table(x[,2]))), c(3, 4))
+}
+terraOptions(steps=0)
+sf <- NULL
+unlink(f)
+# by cell area with lon/lat data
+set.seed(1)
+y <- unlist(lapply(1:50, function(i) yFromCell(ll, spatSample(ll, 50, "stratified")[,1])))
+expect_equal(mean(abs(y) > 60), 1 - sin(pi/3), tolerance=0.2)
+# with weights
+w <- init(s, "x") > 0.5
+x <- spatSample(s, 20, "stratified", weights=w, warn=FALSE)
+expect_true(all(xFromCell(s, x$cell) > 0.5))
+expect_equal(nrow(x), 20)
+expect_error(spatSample(s, 2, "stratified", weights=rast(ll, vals=1)))
+
+## regular, exact
+for (size in c(1, 7, 24, 25, 350, 399)) {
+	x <- spatSample(s, size, "regular", exact=TRUE, cells=TRUE)
+	expect_equal(nrow(unique(x[,1,drop=FALSE])), size)
+}
+expect_equal(nrow(spatSample(s, 7, "regular", exact=TRUE)), 7)
+x <- spatSample(s, 25, "regular", exact=TRUE, xy=TRUE)
+expect_equal(as.vector(table(x$x)), rep(5, 5))
+x <- spatSample(ext(0, 10, 0, 1), 11, "regular", lonlat=FALSE, exact=TRUE)
+expect_equal(x[,1], (1:11 - 0.5) * 10 / 11)
+
+## points by grid cell
+set.seed(1)
+p <- vect(cbind(runif(500, 0, 6), runif(500, 0, 5)), crs="local")
+g <- rast(nrows=5, ncols=5, xmin=0, xmax=5, ymin=0, ymax=5, crs="local")
+x <- spatSample(p, 2, strata=g)
+expect_equal(as.vector(table(cellFromXY(g, crds(x)))), rep(2, 25))
+i <- cellFromXY(g, crds(spatSample(p, 1, strata=g, chess="white")))
+expect_equal(sort(i), seq(1, 25, 2))
+i <- cellFromXY(g, crds(spatSample(p, 1, strata=g, chess="black")))
+expect_equal(sort(i), seq(2, 24, 2))

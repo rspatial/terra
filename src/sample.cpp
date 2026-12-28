@@ -22,6 +22,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <unordered_map>
 #include <unordered_set>
 #include <numeric>
 #include <algorithm>
@@ -31,128 +32,467 @@
 #include "table_utils.h"
 #include "sort.h"
 
-std::vector<std::vector<double>> SpatRaster::sampleStratifiedCells(double size, bool each, bool replace, unsigned seed, SpatOptions &opt) {
+namespace {
+
+// A random sample of a stream of items with weights, using a single pass. Without replacement, 
+// this is the same as sequential draws with probabilities proportional to the weights of the 
+// remaining items. With replacement, all draws are independent. 
+// Instead of a random number for each item, the amount of weight that can be skipped is drawn. 
+// Efraimidis & Spirakis (2006), algorithm A-ExpJ
+class CellSampler {
+	private:
+		bool replace;
+		// without replacement: (key, cell); with replacement: (weight at which to change, draw)
+		// the first item has the lowest key or weight
+		std::vector<std::pair<double, double>> heap;
+		std::vector<double> draws;
+		double sumw = 0;
+		double skip = 0;
+		size_t n = 0;
+
+		static double unif(std::mt19937_64 &gen) { // (0, 1]
+			return 1.0 - std::uniform_real_distribution<double>(0.0, 1.0)(gen);
+		}
+		void push(std::pair<double, double> x) {
+			heap.push_back(x);
+			std::push_heap(heap.begin(), heap.end(), std::greater<std::pair<double, double>>());
+		}
+		void pop() {
+			std::pop_heap(heap.begin(), heap.end(), std::greater<std::pair<double, double>>());
+			heap.pop_back();
+		}
+
+	public:
+		CellSampler(bool rep) : replace(rep) {}
+
+		// "size" is the number of cells to keep; it can get smaller, but not larger 
+		void add(double cell, double w, size_t size, std::mt19937_64 &gen) {
+			n++;
+			if (replace) {
+				sumw += w;
+				if (n == 1) {
+					draws.assign(size, cell);
+					for (size_t i=0; i<size; i++) {
+						push( {sumw / unif(gen), i} );
+					}
+					return;
+				}
+				while (heap[0].first <= sumw) {
+					size_t i = heap[0].second;
+					pop();
+					if (i < size) {
+						draws[i] = cell;
+						push( {sumw / unif(gen), i} );
+					}
+				}
+				return;
+			}
+			if (heap.size() < size) {
+				push( {std::log(unif(gen)) / w, cell} );
+				if (heap.size() == size) {
+					skip = std::log(unif(gen)) / heap[0].first;
+				}
+				return;
+			}
+			if (heap.size() > size) {
+				while (heap.size() > size) pop();
+				skip = std::log(unif(gen)) / heap[0].first;
+			}
+			skip -= w;
+			if (skip <= 0) {
+				// the key must be larger than the lowest key
+				double v = unif(gen) * -std::expm1(heap[0].first * w);
+				pop();
+				push( {std::log1p(-v) / w, cell} );
+				skip = std::log(unif(gen)) / heap[0].first;
+			}
+		}
+
+		// The cells in the order in which they were drawn; or by cell number if all cells are used
+		std::vector<double> get(size_t size) {
+			if (replace) {
+				if (draws.size() > size) draws.resize(size);
+				return draws;
+			}
+			std::vector<double> out;
+			std::sort(heap.begin(), heap.end(), std::greater<std::pair<double, double>>());
+			if (heap.size() > size) heap.resize(size);
+			out.reserve(heap.size());
+			for (size_t i=0; i<heap.size(); i++) {
+				out.push_back(heap[i].second);
+			}
+			if (out.size() == n) {
+				std::sort(out.begin(), out.end());
+			}
+			return out;
+		}
+};
+
+
+// the rows and columns to sample from
+struct SampleArea {
+	size_t row = 0, col = 0, nrow, ncol, rnc;
+	std::vector<double> w; // for each row
+	double ncell() const { return (double)nrow * ncol; }
+	double cell(size_t r, size_t c) const { return (double)(r + row) * rnc + c + col; }
+};
+
+bool sample_area(SpatRaster &x, const std::vector<double> &ext, bool lonlat, SampleArea &a, std::string &msg) {
+	a.rnc = x.ncol();
+	a.nrow = x.nrow();
+	a.ncol = x.ncol();
+	if (ext.size() == 4) {
+		SpatOptions opt;
+		SpatRaster g = x.geometry(1);
+		SpatRaster e = g.crop(SpatExtent(ext[0], ext[1], ext[2], ext[3]), "near", false, opt);
+		if (e.hasError()) {
+			msg = e.getError();
+			return false;
+		}
+		a.nrow = e.nrow();
+		a.ncol = e.ncol();
+		a.row = g.rowFromY(e.yFromRow((int64_t)0));
+		a.col = g.colFromX(e.xFromCol((int64_t)0));
+	}
+	a.w.assign(a.nrow, 1.0);
+	if (lonlat) {
+		for (size_t i=0; i<a.nrow; i++) {
+			a.w[i] = std::abs(std::cos(M_PI * x.yFromRow((int64_t)(i + a.row)) / 180.0));
+		}
+	}
+	return true;
+}
+
+
+// Call fun(cell, value, weight) for all cells that can be sampled, reading by block.
+// The value is that of the first layer
+template <class F>
+bool sample_scan(SpatRaster &x, SpatRaster &w, bool narm, const SampleArea &a, SpatOptions &opt, F fun) {
+	const bool weights = w.hasValues();
+	SpatReadGuardList rg;
+	if (!rg.start(x)) {
+		return false;
+	}
+	if (weights && (!rg.start(w))) {
+		x.setError(w.getError());
+		return false;
+	}
+	opt.ncopies = std::max(opt.ncopies, (size_t)4) + weights;
+	BlockSize bs = x.getBlockSize(opt);
+	const size_t nl = x.nlyr();
+	std::vector<double> v, wv;
+	for (size_t i=0; i<bs.n; i++) {
+		size_t start = std::max(bs.row[i], a.row);
+		size_t end = std::min(bs.row[i] + bs.nrows[i], a.row + a.nrow);
+		if (start >= end) continue;
+		x.readValues(v, start, end-start, a.col, a.ncol);
+		if (x.hasError()) return false;
+		if (weights) {
+			w.readValues(wv, start, end-start, a.col, a.ncol);
+			if (w.hasError()) {
+				x.setError(w.getError());
+				return false;
+			}
+		}
+		const size_t n = (end-start) * a.ncol;
+		size_t j = 0;
+		for (size_t r=(start - a.row); r<(end - a.row); r++) {
+			for (size_t c=0; c<a.ncol; c++, j++) {
+				if (narm) {
+					bool isna = false;
+					for (size_t k=0; k<nl; k++) {
+						if (std::isnan(v[j + k*n])) {
+							isna = true;
+							break;
+						}
+					}
+					if (isna) continue;
+				}
+				double wt = weights ? wv[j] : a.w[r];
+				if ((wt > 0) && std::isfinite(wt)) {
+					fun(a.cell(r, c), v[j], wt);
+				}
+			}
+		}
+	}
+	return true;
+}
+
+bool sample_check_weights(SpatRaster &x, SpatRaster &w, SpatOptions &opt) {
+	if (!w.hasValues()) return true;
+	if (!x.compare_geom(w, false, false, opt.get_tolerance())) {
+		x.setError("the geometry of weights does not match the geometry of x");
+		return false;
+	}
+	if (w.nlyr() > 1) {
+		SpatOptions xopt(opt);
+		w = w.subset({0}, xopt);
+	}
+	return true;
+}
+
+}
+
+
+// Cell numbers of a random sample. If "narm" is true, cells that are NA in any of the layers are not 
+// used. The probability of a cell is proportional to its value in "w"; or, if "w" has no values and
+// "lonlat" is true, to the cosine of its latitude. "ext" can have four numbers, to only use these cells.
+std::vector<double> SpatRaster::sampleCells(double size, bool replace, bool narm, bool lonlat, SpatRaster w, std::vector<double> ext, unsigned seed, SpatOptions &opt) {
+
+	std::vector<double> out;
+	if (!(size >= 1)) return out;
+	if (!sample_check_weights(*this, w, opt)) return out;
+	const bool weights = w.hasValues();
+	narm = narm && hasValues();
+
+	SampleArea a;
+	std::string msg;
+	if (!sample_area(*this, ext, lonlat, a, msg)) {
+		setError(msg);
+		return out;
+	}
+	const double nc = a.ncell();
+	const size_t n = replace ? size : std::min(size, nc);
+	std::mt19937_64 gen(seed);
+
+	if ((!(narm || weights)) && (!replace) && (n >= nc)) {
+		out.reserve(n);
+		for (size_t r=0; r<a.nrow; r++) {
+			for (size_t c=0; c<a.ncol; c++) out.push_back(a.cell(r, c));
+		}
+		return out;
+	}
+
+	std::unordered_set<double> used;
+	if (!weights) {
+		// Draw cells and reject the ones that cannot be used. That is fast, unless the sample is 
+		// large, or many cells are NA
+		double maxdraw = nc / (narm ? 20 : 4);
+		if ((replace && (!narm)) || (n <= maxdraw)) {
+			std::discrete_distribution<size_t> drow(a.w.begin(), a.w.end());
+			std::uniform_int_distribution<size_t> urow(0, a.nrow-1), ucol(0, a.ncol-1);
+			double drawn = 0;
+			out.reserve(n);
+			while (out.size() < n) {
+				double need = n - out.size();
+				if (narm) {
+					// expected number of draws given the fraction of cells that were not rejected 
+					double m = 1.1 * need * (drawn + 2) / (out.size() + 1) + 10;
+					if (drawn == 0) m = 1.5 * need + 10;
+					if ((drawn > 0) && ((drawn + m) > maxdraw)) break;
+					need = std::min(m, 1000000.0);
+				}
+				std::vector<double> cells;
+				cells.reserve(need);
+				for (size_t i=0; i<need; i++) {
+					size_t r = lonlat ? drow(gen) : urow(gen);
+					cells.push_back(a.cell(r, ucol(gen)));
+				}
+				drawn += cells.size();
+				std::vector<bool> ok(cells.size(), true);
+				if (narm) {
+					std::vector<size_t> ord(cells.size());
+					std::iota(ord.begin(), ord.end(), 0);
+					std::sort(ord.begin(), ord.end(), [&](size_t i, size_t j) { return cells[i] < cells[j]; });
+					std::vector<double> sorted;
+					sorted.reserve(cells.size());
+					for (size_t i : ord) sorted.push_back(cells[i]);
+					std::vector<std::vector<double>> v = extractCell(sorted, opt);
+					if (hasError()) return std::vector<double>();
+					for (size_t i=0; i<v.size(); i++) {
+						for (size_t j=0; j<v[i].size(); j++) {
+							if (std::isnan(v[i][j])) ok[ord[j]] = false;
+						}
+					}
+				}
+				for (size_t i=0; (i<cells.size()) && (out.size() < n); i++) {
+					if (ok[i] && (replace || used.insert(cells[i]).second)) {
+						out.push_back(cells[i]);
+					}
+				}
+			}
+			if (out.size() == n) return out;
+		}
+	}
+
+	// use all cells, to draw the remainder
+	CellSampler s(replace);
+	const size_t need = n - out.size();
+	auto add = [&](double cell, double, double wt) {
+		if (replace || used.empty() || (used.count(cell) == 0)) {
+			s.add(cell, wt, need, gen);
+		}
+	};
+	if (narm || weights) {
+		SpatRaster x = narm ? *this : w;
+		if (!sample_scan(x, w, narm, a, opt, add)) {
+			setError(x.getError());
+			return std::vector<double>();
+		}
+	} else {
+		for (size_t r=0; r<a.nrow; r++) {
+			for (size_t c=0; c<a.ncol; c++) add(a.cell(r, c), 1, a.w[r]);
+		}
+	}
+	std::vector<double> cells = s.get(need);
+	out.insert(out.end(), cells.begin(), cells.end());
+	if ((!replace) && (cells.size() < need)) {
+		// all cells
+		std::sort(out.begin(), out.end());
+	}
+	return out;
+}
+
+
+// Random cells for each value (stratum) of the first layer; see sampleCells for the arguments.
+// If "each" is false, "size" is the total sample size.
+// Returns the cell numbers, the strata, and the strata for which there are not enough cells
+std::vector<std::vector<double>> SpatRaster::sampleStratified(double size, bool each, bool replace, bool lonlat, SpatRaster w, std::vector<double> ext, unsigned seed, SpatOptions &opt) {
 
 	std::vector<std::vector<double>> out;
-
 	if (!hasValues()) {
 		setError("raster has no values");
 		return out;
 	}
-
 	if (nlyr() > 1) {
-		SpatRaster r = subset({0}, opt);
-		addWarning("only the first layer of the raster is used");		
-		return r.sampleStratifiedCells(size, each, replace, seed, opt);
+		SpatOptions xopt(opt);
+		SpatRaster r = subset({0}, xopt);
+		out = r.sampleStratified(size, each, replace, lonlat, w, ext, seed, opt);
+		if (r.hasError()) setError(r.getError());
+		addWarning("only the first layer of the raster is used");
+		return out;
+	}
+	if (!sample_check_weights(*this, w, opt)) return out;
+	SampleArea a;
+	std::string msg;
+	if (!sample_area(*this, ext, lonlat, a, msg)) {
+		setError(msg);
+		return out;
 	}
 
-	std::default_random_engine gen1(seed);
+	out.resize(3);
+	if (!(size >= 1)) return out;
+	const size_t n = replace ? size : std::min(size, a.ncell());
+	std::mt19937_64 gen(seed);
+	std::vector<CellSampler> samplers;
+	std::vector<double> strata;
+	std::unordered_map<double, size_t> index;
+	double last = NAN;
+	size_t k = 0;
+	// the number of cells to keep for each stratum
+	size_t keep = n;
+	auto add = [&](double cell, double v, double wt) {
+		if (v != last) {
+			auto it = index.emplace(v, strata.size());
+			k = it.first->second;
+			if (it.second) {
+				strata.push_back(v);
+				samplers.push_back(CellSampler(replace));
+				if (!each) keep = n / strata.size() + 1;
+			}
+			last = v;
+		}
+		samplers[k].add(cell, wt, keep, gen);
+	};
+	SpatRaster x = *this;
+	if (!sample_scan(x, w, true, a, opt, add)) {
+		setError(x.getError());
+		return std::vector<std::vector<double>>();
+	}
 
-	size_t szz=size;
-	std::set<double> add_set;
+	const size_t ns = strata.size();
+	if (ns == 0) return out;
+	std::vector<size_t> sizes(ns, n);
 	if (!each) {
-		std::vector<std::vector<double>> u = unique(false, NAN, true, opt);
-		size_t nuv = u[0].size();
-		szz = floor(size / nuv);
-		size_t d = size - szz * nuv;
-		if (d > 0) {
-			std::shuffle(u[0].begin(), u[0].end(), gen1);
-			u[0].erase(u[0].begin()+d, u[0].end());
-			add_set = std::set<double>(u[0].begin(), u[0].end());
-		} 
-	} 
-
-	SpatReadGuard rg(*this);
-	if (!rg.start()) {
-		return(out);
+		// the remainder goes to randomly selected strata
+		std::fill(sizes.begin(), sizes.end(), n / ns);
+		std::vector<size_t> id(ns);
+		std::iota(id.begin(), id.end(), 0);
+		std::shuffle(id.begin(), id.end(), gen);
+		for (size_t i=0; i<(n % ns); i++) sizes[id[i]]++;
 	}
-
-	opt.ncopies *= 2;
-	BlockSize bs = getBlockSize(opt);
-	std::vector<double> vals, vcell, vwght, outvals, outcell;
-
-	for (size_t i=0; i<bs.n; i++) {
-		std::vector<double> v;
-		readBlock(v, bs, i);
-		std::vector<double> cells(v.size());
-		std::iota(cells.begin(), cells.end(), bs.row[i] * ncol());
-		std::vector<std::size_t> pm = sort_order_nan_a(v);
-		permute(v, pm);
-		permute(cells, pm);
-		std::map<double, size_t> tab = table(v);
-		std::vector<std::vector<double>> tv = table2vector2(tab);
-		size_t start = 0;
-		for (size_t j=0; j<tv[0].size(); j++) {
-			size_t size_j = add_set.count(tv[0][j]) ? szz + 1 : szz;
-			if (size_j == 0) continue;
-			std::vector<size_t> z;
-			z.resize(tv[1][j]);
-			std::iota(z.begin(), z.end(), 0);
-			if (tv[1][j] > size_j) {
-				std::shuffle(z.begin(), z.end(), gen1);
-				z.erase(z.begin()+size_j, z.end());
-			}
-			double weight_j = tv[1][j] / z.size();
-			for (size_t k=0; k<z.size(); k++) {
-				vals.push_back(tv[0][j]);
-				vwght.push_back(weight_j);
-				vcell.push_back(cells[start+z[k]]);
-			}
-			start += tv[1][j];		
-		}
+	std::vector<size_t> ord(ns);
+	std::iota(ord.begin(), ord.end(), 0);
+	std::sort(ord.begin(), ord.end(), [&](size_t i, size_t j) { return strata[i] < strata[j]; });
+	for (size_t i : ord) {
+		if (sizes[i] == 0) continue;
+		std::vector<double> cells = samplers[i].get(sizes[i]);
+		out[0].insert(out[0].end(), cells.begin(), cells.end());
+		out[1].insert(out[1].end(), cells.size(), strata[i]);
+		if (cells.size() < sizes[i]) out[2].push_back(strata[i]);
 	}
-	rg.stop();
-
-	if (bs.n == 1) {
-		out.push_back(vcell);
-		out.push_back(vals);
-	} else {
-		std::vector<std::size_t> pm = sort_order_a(vals);
-		permute(vals, pm);
-		permute(vwght, pm);
-		permute(vcell, pm);
-		std::map<double, size_t> tab = table(vals);
-		std::vector<std::vector<double>> tv = table2vector2(tab);
-		size_t start = 0;
-
-		std::mt19937 gen2(seed);
-		for (size_t j=0; j<tv[0].size(); j++) {
-			size_t size_j = add_set.count(tv[0][j]) ? szz + 1 : szz;
-			if (size_j == 0) continue;
-			size_t end = start + tv[1][j];
-			std::vector<size_t> z;
-			z.resize(tv[1][j]);
-			std::iota(z.begin(), z.end(), 0);
-			if (tv[1][j] > size_j) {
-				std::discrete_distribution<int> dist(vwght.begin()+start, vwght.begin()+end);
-				std::vector<size_t> Z;
-				if (replace) {
-					Z.resize(size_j);
-					for(auto & i: Z) i = dist(gen2);
-				} else {
-					std::unordered_set<size_t> z;
-					while (z.size() < size_j) {
-						z.insert(dist(gen2));
-					}
-					Z = std::vector<size_t>(z.begin(), z.end());
-				}
-				for (size_t k=0; k<Z.size(); k++) {
-					outvals.push_back(tv[0][j]);
-					outcell.push_back(vcell[Z[k]+start]);
-				}
-			} else {
-				outvals.insert(outvals.end(), vals.begin()+start, vals.begin()+end);
-				outcell.insert(outcell.end(), vcell.begin()+start, vcell.begin()+end);				
-			}
-			start = end;		
-		}
-		out.push_back(outcell);
-		out.push_back(outvals);
-	}
-	return(out);
+	return out;
 }
 
 
+std::vector<std::vector<double>> SpatRaster::sampleStratifiedCells(double size, bool each, bool replace, unsigned seed, SpatOptions &opt) {
+	std::vector<std::vector<double>> out = sampleStratified(size, each, replace, could_be_lonlat(), SpatRaster(), {}, seed, opt);
+	if (out.size() > 2) out.resize(2);
+	return out;
+}
+
+
+// Up to "n" randomly selected points for each cell that has points. If "chess" is "white" or "black",
+// only alternate cells are used. Returns the index of the points, ordered by cell of first occurrence
+std::vector<double> SpatRaster::samplePointsByCell(std::vector<double> x, std::vector<double> y, double n, std::string chess, unsigned seed) {
+
+	std::vector<double> out;
+	if (x.size() != y.size()) {
+		setError("x and y must have the same length");
+		return out;
+	}
+	if (!(chess.empty() || (chess == "white") || (chess == "black"))) {
+		setError("chess should be '', 'white', or 'black'");
+		return out;
+	}
+	std::vector<double> cell = cellFromXY(x, y, NAN);
+	std::unordered_map<double, size_t> index;
+	std::vector<CellSampler> samplers;
+	std::mt19937_64 gen(seed);
+	for (size_t i=0; i<cell.size(); i++) {
+		if (std::isnan(cell[i])) continue;
+		if (!chess.empty()) {
+			size_t c = cell[i];
+			bool white = ((c / ncol() + c % ncol()) % 2) == 0;
+			if (white != (chess == "white")) continue;
+		}
+		auto it = index.emplace(cell[i], samplers.size());
+		if (it.second) samplers.push_back(CellSampler(false));
+		samplers[it.first->second].add(i, 1, n, gen);
+	}
+	for (CellSampler &s : samplers) {
+		std::vector<double> p = s.get(n);
+		out.insert(out.end(), p.begin(), p.end());
+	}
+	return out;
+}
+
+
+// A regular sample with exactly "size" points. The number of points in each row differs by at most one. 
+// With at most "maxrow" rows, and "maxcol" points in each row 
+std::vector<std::vector<double>> SpatExtent::sampleRegularExact(double size, double maxrow, double maxcol) {
+	std::vector<std::vector<double>> out(2);
+	size = std::floor(std::min(size, maxrow * maxcol));
+	double h = ymax - ymin;
+	double w = xmax - xmin;
+	if (!((size >= 1) && (h >= 0) && (w >= 0))) return out;
+	double nr = w > 0 ? std::round(std::sqrt(size * h / w)) : size;
+	nr = std::min(std::max(nr, std::max(1.0, std::ceil(size / maxcol))), std::min(size, maxrow));
+	out[0].reserve(size);
+	out[1].reserve(size);
+	double done = 0;
+	for (size_t i=0; i<nr; i++) {
+		double end = std::round((i+1) * size / nr);
+		size_t n = end - done;
+		double y = ymax - (i + 0.5) * h / nr;
+		for (size_t j=0; j<n; j++) {
+			out[0].push_back(xmin + (j + 0.5) * w / n);
+			out[1].push_back(y);
+		}
+		done = end;
+	}
+	return out;
+}
 
 
 void get_nx_ny(double size, size_t &nx, size_t &ny) {
@@ -755,32 +1095,6 @@ std::vector<std::vector<double>> SpatExtent::sampleRegular(size_t size, bool lon
 
 	return out;
 }
-
-
-/*
-std::vector<size_t> SpatRaster::sampleCells(double size, std::string method, bool replace, unsigned seed) {
-
-	std::default_random_engine gen(seed);
-	std::vector<size_t> out;
-	if ((size >= ncell()) & (!replace)) {
-		out.resize(ncell());
-		std::iota(out.begin(), out.end(), 0);
-		if (method == "random") {
-			std::shuffle(out.begin(), out.end(), gen);
-		}
-		return out;
-	}
-
-	if (method == "random") {
-
-	} else if (method == "regular") {
-
-	} else { //method == "stratified"
-
-	} // else "Cluster"
-	return out;
-}
-*/
 
 namespace {
 

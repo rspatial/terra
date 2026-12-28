@@ -1016,7 +1016,9 @@ class SpatRaster {
 		std::vector<double> readSample(size_t src, size_t srows, size_t scols);
 		SpatRaster rotate(bool left, SpatOptions &opt);
 
-		std::vector<size_t> sampleCells(double size, std::string method, bool replace, unsigned seed);
+		std::vector<double> sampleCells(double size, bool replace, bool narm, bool lonlat, SpatRaster w, std::vector<double> ext, unsigned seed, SpatOptions &opt);
+		std::vector<std::vector<double>> sampleStratified(double size, bool each, bool replace, bool lonlat, SpatRaster w, std::vector<double> ext, unsigned seed, SpatOptions &opt);
+		std::vector<double> samplePointsByCell(std::vector<double> x, std::vector<double> y, double n, std::string chess, unsigned seed);
 		SpatRaster sampleRegularRaster(double size, bool overview);
 		SpatRaster sampleRowColRaster(size_t nr, size_t nc, bool warn);
 		SpatRaster sampleRandomRaster(double size, bool replace, unsigned seed);

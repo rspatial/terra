@@ -288,6 +288,7 @@ RCPP_MODULE(spat){
 		.method("union", &SpatExtent::unite, "union")
 		.method("sampleRandom", &SpatExtent::sampleRandom)
 		.method("sampleRegular", &SpatExtent::sampleRegular)
+		.method("sampleRegularExact", &SpatExtent::sampleRegularExact)
 		.method("sample", &SpatExtent::test_sample)
 		.method("show", &SpatExtent::show)
 	;
@@ -1126,7 +1127,9 @@ RCPP_MODULE(spat){
 
 		.method("reverse", &SpatRaster::reverse)
 		.method("rotate", &SpatRaster::rotate)
-		//.method("sampleCells", &SpatRaster::sampleCells, "sampleCells")
+		.method("sampleCells", &SpatRaster::sampleCells)
+		.method("sampleStratified", &SpatRaster::sampleStratified)
+		.method("samplePointsByCell", &SpatRaster::samplePointsByCell)
 
 		.method("sampleStratifiedCells", &SpatRaster::sampleStratifiedCells)
 		.method("sampleRegularRaster", &SpatRaster::sampleRegularRaster)
