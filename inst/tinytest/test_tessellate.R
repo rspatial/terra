@@ -105,4 +105,19 @@ g_eq <- tessellate(ext(-30, 30, -10, 10), n = 10, type="polyhedron", geo=TRUE)
 expect_true(nrow(g_eq) > 0)
 expect_true(nrow(g_eq) < nrow(g10))
 
+# no gaps or overlap with global flat-top hexagons
+x <- tessellate(ext(-180,180,-90,90), 1.1e6, type="hexagons", geo=TRUE, flat_top=TRUE)
+set.seed(1)
+p <- vect(cbind(runif(1000, -180, 180), runif(1000, -50, 50)), crs="+proj=longlat")
+crs(x) <- crs(p)
+expect_true(all(tabulate(relate(p, x, "within", pairs=TRUE)[,1], 1000) == 1))
 
+## tessellate
+e <- ext(0, 100, 0, 80)
+x <- tessellate(e, size=20, type="rect", geo=FALSE)
+expect_equal(nrow(x), 20)
+expect_equal(as.vector(ext(x)), as.vector(e))
+x <- tessellate(rast(e, res=1, crs="EPSG:32631"), size=30, type="rect", align="cube")
+expect_equal(nrow(x), 12)
+expect_true(all(abs(expanse(x, transform=FALSE) - 900) < 1e-6))
+expect_equal(crs(x, describe=TRUE)$code, "32631")

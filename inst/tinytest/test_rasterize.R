@@ -98,3 +98,26 @@ ell <- function(dx, dy) {
 	((dx * cos(a) + dy * sin(a)) / 2)^2 + ((dy * cos(a) - dx * sin(a)) / .7)^2 <= 1
 }
 expect_equivalent(values(rasterizeWin(pt, r, win="ellipse", pars=c(2, .7, 40), fun="mean"))[,1], brute(ell, mean))
+
+## rasterize
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+x <- rasterize(cbind(c(.5,1.5,2.5), 0.5), r, values=cbind(1:3, 4:6), fun="first")
+expect_equivalent(as.matrix(x[16:18]), cbind(1:3, 4:6))
+pp <- vect(cbind(c(.5,1.5,2.5), 0.5), crs="local")
+expect_equal(rasterize(pp, r, field=5:7)[16:18][,1], 5:7)
+expect_equal(rasterize(pp, r, field=9)[16:18][,1], rep(9, 3))
+off <- vect(cbind(50, 50), atts=data.frame(a="x", b=1), crs="local")
+expect_equal(unique(values(rasterize(off, r, "a", background=0))[,1]), 0)
+x <- rasterize(cbind(c(.5,1.5,2.5), 0.5), r, values=1:3, by=c("b", "a", "b"))
+expect_equal(names(x), c("a", "b"))
+expect_equal(as.vector(x[["a"]][17][1,1]), 2)
+
+## rasterizeWin
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+d <- data.frame(x=c(.5, 3.5), y=c(3.5, .5), z=1:2)
+x <- rasterizeWin(d, r, fun="distto", pars=c(2,2,0))
+expect_inherits(x, "SpatRaster")
+expect_equal(x[1][1,1], 0)
+x <- rasterizeWin(d, r, win="buffer", fun="sum", pars=0.2)
+expect_equal(which(!is.na(values(x))), c(1, 19))
+expect_equal(as.vector(values(x))[c(1,19)], c(1,2))

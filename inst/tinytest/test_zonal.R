@@ -62,3 +62,39 @@ for (f in c("median", "sd", "var")) {
 zc <- z
 levels(zc) <- data.frame(id=0:2, cls=c("a", "b", "c"))
 expect_equal(unname(values(zonal(r, zc, "median", as.raster=TRUE))), unname(values(zonal(r, z, "median", as.raster=TRUE))))
+
+## zonal with categories and other arguments
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+a <- setValues(r, 1:20)
+f <- tempfile(fileext=".tif")
+zn <- setValues(r, rep(1:2, each=10))
+levels(zn) <- data.frame(id=1:2, name=c("county A", "area B"))
+gr <- setValues(r, rep(1:2, 10))
+levels(gr) <- data.frame(id=1:2, grp=c("x", "y"))
+x <- zonal(a, c(zn, gr), "mean", wide=FALSE)
+y <- zonal(a, c(zn, gr), function(i, ...) mean(i, ...), wide=FALSE)
+expect_equal(colnames(x), c("layer", "name", "grp", "value"))
+expect_equal(x[order(x$name, x$grp), "value"], y[order(y$name, y$grp), "value"])
+y <- zonal(a, c(zn, gr), function(i, ...) mean(i, ...))
+expect_equal(y$name, c("county A", "area B"))
+nz <- zonal(c(a, a*2), zn, "mean", wide=FALSE)
+expect_equal(colnames(nz), c("layer", "name", "value"))
+expect_equal(nz$layer, c(1,1,2,2))
+x <- zonal(a, zn, "mean", as.raster=TRUE, filename=f, overwrite=TRUE)
+expect_equal(unique(values(x)[,1]), c(5.5, 15.5))
+an <- a
+an[2] <- NA
+expect_equal(zonal(an, zn, "min")[,2], c(NA, 11))
+expect_equal(zonal(an, zn, "max")[,2], c(NA, 20))
+expect_equal(zonal(an, zn, "max", na.rm=TRUE)[,2], c(10, 20))
+
+pol <- as.polygons(rast(nrows=1, ncols=2, xmin=0, xmax=2, ymin=0, ymax=1, crs="local"))
+pol$id <- 1:2
+pts <- vect(rbind(c(.5,.5), c(1,.5), c(1.5,.5)), atts=data.frame(v=1:3), crs="local")
+expect_equal(zonal(pts, pol, sum)$v, c(3, 5))
+half <- vect("POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))", crs="local")
+half <- rbind(half, shift(half, 1))
+values(half) <- data.frame(v=1:2, w=3:4)
+one <- as.polygons(ext(0.5, 2, 0, 1), crs="local")
+x <- zonal(half, one, weighted=TRUE)
+expect_equal(unlist(x[1, 2:3], use.names=FALSE), c((.5*1+2)/1.5, (.5*3+4)/1.5), tolerance=1e-6)

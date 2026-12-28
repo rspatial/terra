@@ -107,3 +107,14 @@ projected <- project(sel, bx[[1]], method="near", by_util=TRUE)
 expect_equal(unname(values(projected)), unname(values(sel)))
 unlink(files)
 
+# by_util: pipeline, units, and areas outside of the input
+r <- rast(system.file("ex/elev.tif", package="terra"))
+units(r) <- "m"
+pp <- "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=utm +zone=32 +ellps=WGS84 +step +proj=affine +xoff=5000"
+tmp <- project(rast(r), "EPSG:32632", res=2000)
+a <- project(r, tmp, pipeline=pp)
+b <- project(r, tmp, pipeline=pp, by_util=TRUE)
+expect_true(global(abs(a-b), "mean", na.rm=TRUE)[[1]] < 1)
+far <- shift(tmp, 5e5)
+expect_true(all(is.na(values(project(r, far, by_util=TRUE)))))
+expect_equal(units(b), "m")

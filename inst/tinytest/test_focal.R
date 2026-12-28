@@ -112,3 +112,39 @@ a <- focalPairs(r[[1:2]], 3, "pearson", na.rm=TRUE)
 expect_equivalent(unlist(a[i]), cor(v[,1], v[,2]), tolerance=1e-8)
 u <- focalPairs(r[[1:2]], 3, function(x, y, ...) cor(x, y, use="complete.obs"))
 expect_equivalent(unlist(u[i]), cor(v[,1], v[,2]), tolerance=1e-8)
+
+# focal3D with weights that are not symmetric
+r <- rast(nrows=5, ncols=5, nlyrs=3, xmin=0, xmax=5, ymin=0, ymax=5, crs="EPSG:32633", vals=1:75)
+w <- array(0, c(3,3,3))
+w[1,2,2] <- 1  # the cell above
+x <- focal3D(r, w, fun=sum, na.rm=TRUE)
+expect_equivalent(unlist(x[13]), 33) # cell 8 of layer 2
+
+## focal with blocks, names, and small rasters
+terraOptions(progress=0)
+set.seed(1)
+x <- rast(nrows=20, ncols=20, nlyrs=2, vals=sample(800))
+names(x) <- c("a", "b")
+x[5] <- NA
+w <- matrix(c(NA,1,NA,1,1,1,NA,1,NA), 3)
+terraOptions(steps=4)
+y <- focal(x, w, function(i) sum(i, na.rm=TRUE), na.policy="omit")
+z <- focalCpp(x, 3, function(x, ni, nw) colSums(matrix(x, nrow=nw)))
+terraOptions(steps=0)
+expect_equivalent(values(y), values(focal(x, w, "sum", na.rm=TRUE, na.policy="omit")))
+expect_equivalent(values(z), values(focal(x, 3, "sum")))
+y <- focal(x, 3, function(i) c(u=1, v=2, w=3))
+expect_equal(names(y), c("a_u", "a_v", "a_w", "b_u", "b_v", "b_w"))
+x <- rast(nrows=8, ncols=1, vals=1:8)
+expect_equal(dim(focal(x, 3, function(i) mean(i, na.rm=TRUE))), c(8, 1, 1))
+
+x <- rast(nrows=4, ncols=4, nlyrs=4, vals=1:64)
+y <- focal3D(x, c(1,1,3), mean, expand=TRUE)
+expect_equivalent(unlist(y[1]), c(19/3, 17, 33, 131/3))
+
+for (fun in list(focalReg, function(x, ...) focalPairs(x, fun="pearson", ...))) {
+	f <- tempfile(fileext=".tif")
+	y <- fun(x[[1:2]], w=3, filename=f)
+	y <- try(fun(x[[1:2]], w=3, filename=f, overwrite=TRUE), silent=TRUE)
+	expect_true(inherits(y, "SpatRaster"))
+}

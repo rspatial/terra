@@ -416,3 +416,39 @@ tb <- tb[tb$Freq > 0,]
 p <- as.polygons(z)
 e <- extract(ri, p, fun="table")
 expect_equal(sort(paste(e$ID-1, e$b, e$count)), sort(paste(tb$zone, tb$value, tb$Freq)))
+
+# search radius
+set.seed(1)
+r <- rast(nrows=6, ncols=8, xmin=0, xmax=8, ymin=0, ymax=6, crs="local", vals=1:48)
+r[sample(48, 40)] <- NA
+p <- cbind(runif(40, 0, 8), runif(40, 0, 6))
+cc <- which(!is.na(values(r)))
+d <- distance(xyFromCell(r, cellFromXY(r, p)), xyFromCell(r, cc), lonlat=FALSE)
+for (rad in c(1.5, 20)) {
+	e <- extract(r, vect(p, crs="local"), search_radius=rad)
+	expect_equal(!is.na(e[,2]), apply(d, 1, min) <= rad)
+}
+
+# multipoints
+r <- rast(nrows=10, ncols=10, nlyrs=2, xmin=0, xmax=10, ymin=0, ymax=10, crs="EPSG:32633", vals=1:200)
+names(r) <- c("u", "v")
+mp <- vect(c("MULTIPOINT((1.5 1.5),(2.5 3.5),(3.5 2.5))", "POINT(4.5 4.5)"), crs=crs(r))
+xy <- crds(mp)
+cells <- cellFromXY(r, xy)
+expect_equivalent(as.matrix(extract(r, mp)[,-1]), as.matrix(r[cells]))
+expect_equal(extract(r, mp, cells=TRUE)$cell, cells)
+expect_equal(extract(r, mp, layer=c("v", "u"))$value, c(r[cells[1:3]]$v, r[cells[4]]$u))
+
+# standard deviation of large values
+r <- rast(nrows=10, ncols=10, xmin=0, xmax=10, ymin=0, ymax=10, crs="EPSG:32633", vals=1e8 + rep(0:1, 50))
+v <- as.polygons(ext(0, 5, 0, 5), crs=crs(r))
+expect_equal(extract(r, v, fun="sd")[1,2], sd(rep(c(0,1,0,1,0), 5)), tolerance=1e-6)
+
+## extract table
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+k <- setValues(r, rep(1:4, 5))
+levels(k) <- data.frame(id=1:4, cover=c("a","b","c","a"))
+pol <- as.polygons(rast(nrows=1, ncols=2, xmin=0, xmax=2, ymin=0, ymax=1, crs="local"))
+pol$id <- 1:2
+x <- extract(k, pol, fun=table, ID=FALSE, bind=TRUE)
+expect_equal(ncol(x), 1 + length(unique(extract(k, pol, ID=FALSE)[,1])))

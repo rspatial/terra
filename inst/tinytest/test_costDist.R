@@ -99,3 +99,30 @@ expect_true(all(values(dn3[[2]])[16:25] == 25, na.rm=TRUE))
 
 ## NA cells stay NA in distance layer
 expect_true(all(is.na(values(dn3[[1]])[11:15])))
+
+## cost and grid distance: one block (in memory) or several blocks (iterative), and the poles
+terraOptions(progress=0)
+set.seed(1)
+for (e in list(c(-180,180,-90,90), c(-180,180,0,90), c(-180,180,-90,0), c(0,90,20,60))) {
+	x <- rast(nrows=18, ncols=36, ext=ext(e), crs="lonlat")
+	v <- runif(ncell(x))
+	v[sample(ncell(x), 160)] <- NA
+	v[c(50, 400)] <- 2
+	values(x) <- v
+	terraOptions(steps=0)
+	g1 <- gridDist(x, 2)
+	d1 <- costDist(x, 2)
+	n1 <- gridDist(subst(x, 2, NA, others=1), NA)
+	terraOptions(steps=5)
+	g2 <- gridDist(x, 2, maxiter=200)
+	d2 <- costDist(x, 2, maxiter=200)
+	n2 <- gridDist(subst(x, 2, NA, others=1), NA)
+	terraOptions(steps=0)
+	expect_equivalent(values(g1), values(g2), info=paste(e, collapse=","))
+	expect_equivalent(values(d1), values(d2), info=paste(e, collapse=","))
+	expect_equivalent(values(n1), values(n2), info=paste(e, collapse=","))
+}
+# over the pole, the distance is two half rows
+x <- rast(nrows=18, ncols=36, vals=1)
+x[1] <- 0
+expect_equal(gridDist(x)[1,19][[1]], distance(cbind(-175,85), cbind(5,85), lonlat=TRUE)[1], tolerance=0.001)

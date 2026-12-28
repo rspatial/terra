@@ -210,3 +210,155 @@ e <- f(r)
 expect_equal(values(chunk(r, f, n=40, buffer=2)), values(e), tolerance=1e-6)
 expect_equal(values(chunk(r, f, n=c(30, 50), buffer=c(2, 3))), values(e), tolerance=1e-6)
 expect_equal(as.vector(ext(chunk(r, f, n=40, buffer=2))), as.vector(ext(r)))
+
+## write with a scale: values are rounded, and a negative scale
+x <- writeRaster(rast(nrows=1, ncols=8, xmin=0, xmax=8, ymin=0, ymax=1, crs="EPSG:32633", vals=1:8)/10, tempfile(fileext=".tif"), scale=.1, datatype="INT2S")
+expect_equal(values(x)[,1], (1:8)/10)
+expect_equal(sort(values(as.polygons(x, digits=1))[,1]), (1:8)/10, tolerance=1e-6)
+
+r <- rast(nrows=2, ncols=2, nlyrs=3, vals=1:12)
+f <- tempfile(fileext=".tif")
+writeRaster(r, f, scale=-1, offset=2, datatype="INT2S")
+expect_equivalent(minmax(rast(f), TRUE), minmax(r))
+
+## colorize with gray scale
+r <- rast(nrows=20, ncols=20, nlyrs=3, xmin=0, xmax=20, ymin=0, ymax=20, crs="EPSG:32633", vals=cbind(rep(c(255,0), 200), rep(c(0,200), 200), rep(c(0,30), 200)))
+RGB(r) <- 1:3
+k <- colorize(r, "col", grays=TRUE)
+u <- coltab(k)[[1]]
+u <- as.matrix(u[match(unique(values(k)[,1]), u[,1]), 2:4])
+expect_true(all(u[,1] == u[,2] & u[,2] == u[,3]))
+expect_equal(length(unique(u[,1])), 2)
+
+## viewshed only uses the first layer
+r <- rast(system.file("ex/elev.tif", package="terra"))
+u <- project(r, project(rast(r), "EPSG:32632", res=2000))
+expect_equal(nlyr(suppressWarnings(viewshed(c(u, u), xyFromCell(u, cellFromRowCol(u, 30, 10)), 1, 1))), 1)
+
+## datatype when writing int and float layers, or large integers
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+f <- tempfile(fileext=".tif")
+a <- setValues(r, 1:20)
+b <- setValues(r, seq(-1.5, by=0.25, length.out=20))
+x <- writeRaster(c(a, b), f, overwrite=TRUE)
+expect_equivalent(values(x), values(c(a, b)))
+x <- writeRaster(c(a, a-10L), f, overwrite=TRUE)
+expect_equivalent(values(x), cbind(1:20, 1:20-10))
+big <- a * 1000000L
+x <- writeRaster(big * big, f, overwrite=TRUE)
+expect_equivalent(values(x)[,1], (1:20*1000000)^2)
+
+## sort
+v <- rbind(c(3,NA,1,2), c(4,3,2,1), c(NA,NA,5,1), c(NA,NA,NA,NA))
+s <- rast(nrows=2, ncols=2, nlyrs=4, xmin=0, xmax=1, ymin=0, ymax=1, crs="local", vals=as.vector(v))
+expect_equivalent(values(sort(s)), t(apply(v, 1, sort, na.last=TRUE)))
+expect_equivalent(values(sort(s, decreasing=TRUE)), t(apply(v, 1, sort, na.last=TRUE, decreasing=TRUE)))
+o <- values(sort(s, order=TRUE))
+expect_equivalent(o[1:2,], t(apply(v[1:2,], 1, order)))
+expect_equivalent(o[1:3,1], values(which.min(s))[1:3])
+
+## cover with multiple values
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+x <- c(setValues(r, rep(c(1,2,3,NA), 5)), setValues(r, 11:30))
+expect_equal(values(cover(x, values=c(1,NA)))[,1], ifelse(rep(1:4, 5) %in% c(1,4), 11:30, rep(1:4, 5)))
+
+## stretch
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+z <- setValues(rast(r, nlyrs=2), 1:40)
+f <- tempfile(fileext=".tif")
+st <- stretch(z, histeq=TRUE, bylayer=FALSE, scale=10)
+expect_equal(as.vector(values(st)), 1:40/4)
+st <- stretch(z, histeq=TRUE, bylayer=FALSE, scale=10, filename=f, overwrite=TRUE)
+expect_equal(as.vector(values(st)), 1:40/4, tolerance=1e-6)
+
+## app with a single column, and an error in lapp
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+z <- setValues(rast(r, nlyrs=2), 1:40)
+r1 <- rast(nrows=6, ncols=1, nlyrs=2, xmin=0, xmax=1, ymin=0, ymax=6, crs="local", vals=1:12)
+x <- app(r1, function(i) c(u=min(i), v=max(i), w=sum(i)))
+expect_equivalent(values(x), cbind(1:6, 7:12, 1:6 + 7:12))
+s2 <- sds(z, z*2)
+x <- app(s2, function(i) c(a=i[1], b=i[2]))
+expect_equivalent(as.vector(values(x)), c(1:40, 1:40*2))
+expect_error(suppressWarnings(lapp(r1, function(x, y) stop("no"))))
+
+## parallel
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+z <- setValues(rast(r, nlyrs=2), 1:40)
+s2 <- sds(z, z*2)
+if (at_home()) {
+	g <- function(x, y, k=1) cbind(x, y*k)
+	expect_equal(values(lapp(z, g, k=3, cores=2)), values(lapp(z, g, k=3)))
+	h <- function(x, y, k=1) cbind(x[,1], y[,2]*k)
+	expect_equal(values(lapp(s2, h, k=3, cores=2)), values(lapp(s2, h, k=3)))
+	g2 <- function(x, y) x+y
+	expect_equal(values(lapp(s2, g2, recycle=TRUE, cores=2)), values(lapp(s2, g2, recycle=TRUE)))
+	q <- function(x, k=1) range(x) * k
+	expect_equal(values(app(s2, q, k=2, cores=2)), values(app(s2, q, k=2)))
+	expect_equal(values(app(z, q, k=2, cores=2)), values(app(z, q, k=2)))
+}
+
+## readValues, identical
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+a <- setValues(r, 1:20)
+z <- setValues(rast(r, nlyrs=2), 1:40)
+s2 <- sds(z, z*2)
+readStart(s2)
+v <- readValues(s2, 1, 1, 3, 2)
+readStop(s2)
+expect_equivalent(v[[1]], c(3,4,23,24))
+n1 <- setValues(r, NA)
+expect_true(identical(n1, n1))
+expect_false(identical(a, a*2L))
+
+## bestMatch, order of the columns
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+a <- setValues(r, 1:20)
+s3 <- c(a, 21L-a)
+names(s3) <- c("A", "B")
+y <- cbind(B=c(20,1), A=c(1,20))
+expect_equal(as.vector(values(bestMatch(s3, y)))[c(1,20)], 1:2)
+
+## methods should not depend on the number of blocks that are used
+terraOptions(progress=0)
+big <- rast(nrows=23, ncols=7, nlyrs=3, xmin=0, xmax=7, ymin=0, ymax=23, crs="local", names=c("a", "b", "c"))
+set.seed(9)
+values(big) <- sample(1000, ncell(big)*3, replace=TRUE)
+f <- tempfile(fileext=".tif")
+bigf <- writeRaster(big, f)
+funs <- list(t=t, rev=rev, chess=function(x) init(x[[1]], "chess"), flip=flip,
+	wmin=function(x) where.min(x), wmax=function(x) where.max(x), anyNA=function(x) global(subst(x, 1:500, NA), "anyNA"))
+for (n in names(funs)) {
+	terraOptions(steps=1)
+	x <- funs[[n]](big)
+	terraOptions(steps=6)
+	y <- funs[[n]](bigf)
+	terraOptions(steps=0)
+	if (inherits(x, "SpatRaster")) { x <- values(x); y <- values(y) }
+	expect_equivalent(x, y, info=n)
+}
+
+## setting properties should not change the original object
+x <- rast(nrows=2, ncols=2, nlyrs=2, vals=1:8)
+y <- x
+units(y) <- "m"
+depth(y) <- 1:2
+expect_equal(units(x), c("", ""))
+expect_equal(depth(x), c(0, 0))
+
+## math
+x <- rast(nrows=2, ncols=2, nlyrs=2, vals=1:8)
+expect_equivalent(values(math(x, "cumsum")), values(cumsum(x)))
+expect_equivalent(values(math(x, "exp")), exp(values(x)))
+
+expect_true(same.crs("", NA_character_))
+
+## units when creating a raster
+expect_equal(units(rast(nrows=2, ncols=2, xmin=0, xmax=1, ymin=0, ymax=1, units="m")), "m")
+
+## impose. This accessed the first source of a SpatRaster without sources
+x <- rast(nrows=10, ncols=20, nlyrs=2, vals=1:400)
+y <- rast(nrows=5, ncols=10)
+z <- impose(sprc(x, crop(x, ext(-180,0,-90,90))), y)
+expect_equal(dim(z), c(5, 10, 4))
+expect_equivalent(values(z[[1:2]]), values(resample(x, y)))

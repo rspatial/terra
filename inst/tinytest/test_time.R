@@ -64,3 +64,13 @@ expect_equal(as.vector(unlist(f[1])), c(1, NA, 2, NA, NA, 3))
 m <- mergeTime(sds(s, s * 3), mean)
 expect_equal(time(m), time(s))
 expect_equal(as.vector(unlist(m[1])), c(2, 4, 6))
+
+## mergeTime and fillTime
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+a <- setValues(r, 1:20)
+t1 <- a
+time(t1) <- as.Date("2020-01-01")
+t2 <- a*3L
+time(t2) <- as.Date("2020-01-01")
+expect_equivalent(values(mergeTime(sds(t1, t2), mean)), values(a*2))
+expect_equal(nlyr(fillTime(t1)), 1)

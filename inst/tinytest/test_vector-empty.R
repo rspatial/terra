@@ -54,3 +54,25 @@ expect_equal(nrow(proxy_result), 0)
 expect_equal(names(proxy_result), c("id_1", "id_2"))
 
 unlink(outfile)
+
+# null geometries keep their place
+f <- tempfile(fileext=".geojson")
+writeLines('{"type":"FeatureCollection","features":[
+{"type":"Feature","properties":{"a":1},"geometry":null},
+{"type":"Feature","properties":{"a":2},"geometry":{"type":"Point","coordinates":[1.5,1.5]}},
+{"type":"Feature","properties":{"a":3},"geometry":{"type":"Point","coordinates":[2.5,1.5]}}]}', f)
+p <- vect(f)
+expect_equal(p$a, 1:3)
+expect_equal(nrow(p), 3)
+r <- rast(nrows=5, ncols=5, ext=ext(0,5,0,5), vals=1:25, crs="EPSG:4326")
+expect_equal(extract(r, p)[,2], c(NA, 17, 18))
+expect_equal(nrow(project(p, "EPSG:3857")), 3)
+
+# the first geometry is empty
+p <- vect(c("LINESTRING EMPTY", "LINESTRING(0 0,1 1)"))
+expect_equal(nrow(p), 2)
+expect_equivalent(as.vector(ext(p)), c(0, 1, 0, 1))
+f <- tempfile(fileext=".gpkg")
+suppressWarnings(writeVector(p, f))
+expect_equal(nrow(suppressWarnings(vect(f))), 2)
+expect_equal(nrow(vect("MULTILINESTRING((1 1, 2 2), EMPTY)")), 1)

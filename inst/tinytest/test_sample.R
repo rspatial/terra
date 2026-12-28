@@ -129,3 +129,45 @@ expect_equal(nrow(sdl), 12)
 xc <- crds(sdl)[, 1]
 expect_true(all(xc <= 180 & xc >= -180))
 expect_true(all(xc >= 170 | xc <= -175))
+
+## spatSample
+half <- vect("POLYGON ((0 0, 1 0, 1 1, 0 1, 0 0))", crs="local")
+half <- rbind(half, shift(half, 1))
+values(half) <- data.frame(v=1:2, w=3:4)
+p <- vect(cbind(1:5, 1:5), crs="local")
+set.seed(1)
+m <- setValues(rast(nrows=10, ncols=10, xmin=0, xmax=10, ymin=0, ymax=10, crs="local"), 1:100)
+x <- spatSample(m, 100, as.raster=TRUE)
+expect_equal(sort(as.vector(values(x))), 1:100)
+x <- spatSample(m, c(3,4), "regular", cells=TRUE)
+expect_equal(x[,1], x[,2])
+expect_equal(nrow(x), 12)
+expect_true(max(x[,1]) > 80)
+e <- ext(5, 10, 0, 5)
+incells <- cells(m, e)
+for (meth in c("random", "regular", "weights", "stratified", "spread")) {
+	x <- suppressWarnings(spatSample(m, 5, meth, cells=TRUE, ext=e))
+	expect_true(all(x[,1] %in% incells), info=meth)
+	expect_equal(as.numeric(x[,1]), as.numeric(x[,ncol(x)]), info=meth)
+}
+x <- spatSample(m, 5, "random", cells=TRUE, ext=e, na.rm=TRUE, exhaustive=TRUE)
+expect_true(all(x[,1] %in% incells))
+x <- spatSample(m, 6, "regular", cells=TRUE, ext=e, exact=TRUE)
+expect_true(all(x[,1] %in% incells))
+x <- spatSample(m, c(2,2), "regular", cells=TRUE, ext=e)
+expect_true(all(x[,1] %in% incells))
+mm <- c(m, m)
+x <- suppressWarnings(spatSample(mm, 5, ext=e))
+expect_equal(dim(x), c(5, 2))
+one <- m
+one[-50] <- NA
+expect_equal(spatSample(one, 1, cells=TRUE, na.rm=TRUE, exhaustive=TRUE)[,1], 50)
+half$n <- c("a", "b")
+x <- spatSample(half, c(2, 5), strata="n")
+expect_equal(as.vector(table(x$n)), c(2,5))
+expect_equal(nrow(spatSample(p[1], 1, strata=m)), 1)
+
+## the extent should not change
+e <- ext(-180, 180, -90, 90)
+x <- spatSample(e, 100, "regular", lonlat=TRUE)
+expect_equal(as.vector(e), c(xmin=-180, xmax=180, ymin=-90, ymax=90), tolerance=1e-12)

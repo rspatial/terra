@@ -46,3 +46,7 @@ if (requireNamespace("sf", quietly=TRUE)) {
 	expect_true(has.z(vs2))
 	expect_equivalent(crds(vs2)[,"z"], c(100, 200, 300))
 }
+
+## project keeps z
+z <- vect("POLYGON Z((0 0 1,1 0 2,1 1 3,0 0 1))", crs="EPSG:4326")
+expect_equivalent(geom(project(z, "EPSG:3857"))[, "z"], c(1, 2, 3, 1))

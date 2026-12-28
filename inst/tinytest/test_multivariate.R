@@ -52,3 +52,27 @@ expect_equivalent(layerCor(r, "cov", asSample=FALSE)$covariance, cov(v) * 71/72,
 w <- init(r[[1]], "row")
 cw <- cov.wt(v, values(w)[,1] / sum(values(w)), method="ML")$cov
 expect_equivalent(layerCor(r, "weighted.cov", w=w, asSample=FALSE)$weighted_covariance, cw, tolerance=1e-8)
+
+# layerCor, asSample does not affect the correlation
+set.seed(1)
+r <- rast(nrows=4, ncols=5, nlyrs=2, xmin=0, xmax=5, ymin=0, ymax=4, crs="EPSG:32633", vals=runif(40))
+expect_equal(layerCor(r, "pearson", asSample=FALSE)[[1]][1,2], cor(values(r))[1,2])
+expect_equal(layerCor(r, "pearson", asSample=TRUE)[[1]][1,2], cor(values(r))[1,2])
+
+## layerCor, compare with base R
+set.seed(3)
+cr <- rast(nrows=10, ncols=10, nlyrs=3, xmin=0, xmax=1, ymin=0, ymax=1, crs="local")
+m <- matrix(rnorm(300), ncol=3)
+m[,2] <- m[,2] + m[,1]
+m[c(1,5,9),1] <- NA
+m[c(5,20:30),3] <- NA
+values(cr) <- m
+for (use in c("complete.obs", "pairwise.complete.obs")) {
+	expect_equivalent(layerCor(cr, "cor", use=use)$correlation, cor(m, use=use), info=use)
+	expect_equivalent(layerCor(cr, "cov", use=use)$covariance, cov(m, use=use), info=use)
+}
+expect_true(is.na(layerCor(cr, "cor")$correlation[1,2]))
+mc <- mask(cr, anyNA(cr), maskvalue=TRUE)
+expect_equivalent(layerCor(mc, "cor", use="masked.complete")$correlation, cor(m, use="complete.obs"))
+expect_equivalent(layerCor(mc, "cov", use="masked.complete")$covariance, cov(m, use="complete.obs"))
+expect_equal(global(cr, "anyNA")[[1]], c(TRUE, FALSE, TRUE))

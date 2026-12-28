@@ -235,3 +235,36 @@ expect_equal(net_nedges(empty), 0)
 
 # --- netw() is idempotent on SpatNetwork ---
 expect_identical(netw(net), net)
+
+# net_weights<- does not change copies
+a <- vect(c("LINESTRING(0 0, 10 10)", "LINESTRING(0 10, 10 0)"), crs="local")
+n <- netw(a)
+m <- n
+net_weights(m) <- 1:4
+expect_equal(net_weights(n), rep(sqrt(50), 4))
+expect_equal(net_weights(m), 1:4)
+
+# snapping closes gaps
+v <- vect(c("LINESTRING(0 0, 5.09 0)", "LINESTRING(5.11 0, 10 0)"), crs="local")
+expect_equal(net_nnodes(netw(v, snap=0.2)), 2)
+expect_equal(net_nnodes(netw(v)), 4)
+
+# directed lines that have opposite directions cannot be merged
+v <- vect(c("LINESTRING(0 0, 5 0)", "LINESTRING(10 0, 5 0)"), crs="local")
+expect_equal(net_nedges(netw(v, directed=TRUE)), 2)
+v <- vect(c("LINESTRING(5 0, 0 0)", "LINESTRING(10 0, 5 0)"), crs="local")
+e <- net_edges(netw(v, directed=TRUE))
+expect_equal(nrow(e), 1)
+expect_equivalent(geom(e)[c(1, nrow(geom(e))), "x"], c(10, 0))
+
+# edges beyond the nodes
+v <- vect("LINESTRING(0 0, 5 9, 10 0)", crs="local")
+expect_equivalent(as.vector(ext(netw(v))), c(0, 10, 0, 9))
+
+# do not overwrite directories with other files
+d <- file.path(tempdir(), "notanetwork")
+dir.create(d)
+writeLines("a", file.path(d, "a.txt"))
+expect_error(suppressWarnings(writeNetwork(n, d, overwrite=TRUE)))
+expect_true(file.exists(file.path(d, "a.txt")))
+unlink(d, recursive=TRUE)

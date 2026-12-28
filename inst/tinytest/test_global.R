@@ -9,3 +9,8 @@ x <- unlist(sapply(f, function(s) global(r, s, na.rm=TRUE)))
 y <- unlist(sapply(f, function(s) global(r, s, na.rm=TRUE)))
 expect_equivalent(x,v)
 expect_equal(x, y)
+
+## median
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+a <- setValues(r, 1:20)
+expect_equal(global(a, "median")[[1]], 10.5)

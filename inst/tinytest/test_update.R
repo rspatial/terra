@@ -90,3 +90,24 @@ y7 <- rast(f7)
 expect_true(all(values(y7)[1:5, ] == 0))
 expect_equal(as.numeric(values(y7)[6, ]), 6)
 file.remove(f7)
+
+## update the right cells and layers
+f <- tempfile(fileext=".tif")
+r <- rast(nrows=2, ncols=2, nlyrs=3, vals=1:12, names=c("a","b","c"))
+x <- writeRaster(r, f)
+y <- x[[3]]
+update(y, cells=1, values=99)
+expect_equivalent(as.vector(values(rast(f))), c(1:8, 99, 10:12))
+y <- x[[3]]
+names(y) <- "zz"
+update(y, names=TRUE)
+expect_equal(names(rast(f)), c("a", "b", "zz"))
+
+x <- writeRaster(r, f, overwrite=TRUE, datatype="INT2S", scale=0.1, offset=5)
+update(rast(f), cells=1, values=7)
+expect_equivalent(values(rast(f))[1,1], 7)
+
+x <- writeRaster(r, f, overwrite=TRUE)
+window(x) <- ext(0, 180, -90, 90)
+update(x, cells=1, values=77)
+expect_equivalent(values(rast(f))[,1], c(1, 77, 3, 4))

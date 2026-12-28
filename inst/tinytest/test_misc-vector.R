@@ -134,3 +134,112 @@ expect_equal(nrow(combineGeoms(x, y, FALSE, FALSE, FALSE)), 6)
 expect_equal(nrow(combineGeoms(x[0], y)), 4)
 expect_equal(nrow(combineGeoms(x, y[0])), 2)
 expect_error(combineGeoms(x, as.lines(y)))
+
+## write and read attributes
+v <- vect(cbind(1:3, 1:3), crs="EPSG:4326")
+v$id <- 1:3
+v$d <- as.Date("2020-01-01") + 0:2
+v$x <- 4:6
+f <- tempfile(fileext=".gpkg")
+writeVector(v, f)
+x <- vect(f)
+expect_equal(x$d, v$d)
+expect_equal(x$x, v$x)
+
+# names that only differ in case
+w <- vect(cbind(1:2, 1:2))
+w$a <- 1:2
+w$A <- 3:4
+f <- tempfile(fileext=".gpkg")
+writeVector(w, f)
+expect_equivalent(unlist(values(vect(f))), 1:4)
+
+# delete the first layer
+f <- tempfile(fileext=".gpkg")
+writeVector(v, f, layer="one")
+writeVector(v, f, layer="two", insert=TRUE)
+suppressWarnings(vector_layers(f, delete="one"))
+expect_equal(vector_layers(f), "two")
+
+# insert into a file that is not a vector file
+f <- tempfile(fileext=".gpkg")
+writeLines("garbage", f)
+expect_error(suppressWarnings(writeVector(v, f, insert=TRUE, layer="q")))
+
+# all points of a multipoint
+m <- cbind(object=c(1,1,1,2), part=1, x=1:4, y=c(1,3,2,4), hole=0)
+v <- vect(m, "points")
+f <- tempfile(fileext=".gpkg")
+writeVector(v, f)
+expect_equal(nrow(crds(vect(f))), 4)
+expect_equal(nrow(disagg(v)), 4)
+
+## attributes when geometries disappear
+square <- function(x, y, d) {
+	sprintf("POLYGON((%s %s,%s %s,%s %s,%s %s,%s %s))", x, y, x+d, y, x+d, y+d, x, y+d, x, y)
+}
+v <- vect(c(square(0,0,1), square(10,10,10), square(30,30,1), square(40,40,10)), crs="EPSG:32633")
+v$id <- 1:4
+x <- simplifyGeom(v, 5, preserveTopology=FALSE)
+expect_equal(x$id, c(2, 4))
+expect_equivalent(as.vector(ext(x[1])), c(10, 20, 10, 20))
+x <- crop(v, ext(5, 35, 5, 35))
+expect_equal(x$id, 2:3)
+
+## holes
+h <- vect("POLYGON((0 0,4 0,4 4,0 4,0 0),(1 1,2 1,2 2,1 2,1 1))")
+expect_equal(nrow(disagg(h, segments=TRUE)), 8)
+
+## sort vector and data.frame
+d <- data.frame(a=c(1,2,1,2), b=c(1,1,2,2))
+expect_equal(sort(d, c("a", "b"), decreasing=TRUE)$b, c(2,1,2,1))
+expect_equal(sort(d[,1,drop=FALSE], "a")$a, c(1,1,2,2))
+p <- vect(cbind(1:4, 1:4), atts=d)
+expect_equal(sort(p, c("a", "b"), decreasing=TRUE)$b, c(2,1,2,1))
+
+## vector
+v1 <- vect(c("POLYGON ((0 0, 4 0, 4 4, 0 4, 0 0))", "POLYGON ((1 1, 2 1, 2 2, 1 2, 1 1))", "POLYGON ((6 0, 7 0, 7 1, 6 1, 6 0))"), crs="local")
+v1$id <- 1:3
+for (seq in c(TRUE, FALSE)) {
+	x <- erase(v1, sequential=seq)
+	expect_equal(nrow(x), length(expanse(x, transform=FALSE)))
+	expect_equal(nrow(x), nrow(values(x)))
+}
+x <- erase(v1, sequential=FALSE)
+expect_equal(x$id, c(1,3))
+
+sq <- function(x, y, s=1) sprintf("POLYGON ((%s %s, %s %s, %s %s, %s %s, %s %s))", x, y, x+s, y, x+s, y+s, x, y+s, x, y)
+crsm <- "+proj=utm +zone=1 +datum=WGS84"
+x <- vect(c(sq(0,0,10), sq(20,0,10), sq(40,0,10)), crs=crsm)
+x$n <- c("a", "b", "c")
+# overlaps with c; shares boundary with b; near a
+y <- vect(c(sq(41,5,8), sq(30,2,3), sq(-6,0,3)), crs=crsm)
+y$n <- c("d", "e", "f")
+for (er in c(TRUE, FALSE)) {
+	z1 <- combineGeoms(x, y, erase=er)
+	z1 <- z1[order(z1$n), ]
+	expect_equal(z1$n, c("a", "b", "c"))
+	expect_equal(expanse(z1, transform=FALSE), c(109, 109, 124), tolerance=1e-6)
+}
+
+l <- vect(c("LINESTRING (0 0, 10 0)", "LINESTRING (0 1, 10 1)", "LINESTRING (0 9, 10 9)", "LINESTRING (0 8, 10 8)"), crs="local")
+l$id <- 1:4
+f <- vect("LINESTRING (5 -1, 5 2)", crs="local")
+x <- split(l, f)
+expect_equal(as.vector(table(x$id)), c(2,2,1,1))
+expect_equal(sum(perim(x)), 40, tolerance=1e-6)
+
+expect_equal(nrow(union(v1[3,], ext(6.5, 8, 0, 1))), 3)
+
+p <- vect(cbind(1:5, 1:5), crs="local")
+pls <- vect(c(sq(0,0,1.5), sq(3.5,3.5,2)), crs="local")
+expect_equal(relate(pls, p, "T********"), relate(pls, p, "intersects"))
+
+## query with a combination of arguments
+f <- system.file("ex/lux.shp", package="terra")
+v <- vect(f)
+vp <- vect(f, proxy=TRUE)
+expect_equal(query(vp, start=3, n=2)$ID_2, v$ID_2[3:4])
+expect_equal(query(vp, start=2, n=2, where="ID_1 = 2")$ID_2, v$ID_2[v$ID_1==2][2:3])
+expect_equal(names(query(vp, vars=names(v))), names(v))
+expect_equal(rownames(quantile(v)), c("0%", "25%", "50%", "75%", "100%"))

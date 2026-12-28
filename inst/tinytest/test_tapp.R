@@ -40,3 +40,8 @@ d <- as.POSIXct("2003-12-30 22:00:00", tz="America/New_York") + (0:4) * 3600 * 2
 time(x) <- d
 a <- tapp(x, "days", "mean")
 expect_equal(nlyr(a), length(unique(format(d, "%Y-%m-%d"))))
+
+## a single column, more layers than the input
+r1 <- rast(nrows=6, ncols=1, nlyrs=2, xmin=0, xmax=1, ymin=0, ymax=6, crs="local", vals=1:12)
+x <- tapp(r1, c(1,1), function(i) c(min(i), max(i), sum(i)))
+expect_equivalent(values(x), cbind(1:6, 7:12, 1:6 + 7:12))

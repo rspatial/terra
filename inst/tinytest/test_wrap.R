@@ -38,3 +38,24 @@ x <- rast(xmin=165714.6671201805, xmax=265714.6671201805, ymin=5977701.747386626
 y <- unwrap(wrap(x))
 expect_identical(as.vector(ext(y)), as.vector(ext(x)))
 expect_identical(res(y), res(x))
+
+## wrap
+x <- rast(nrows=2, ncols=2, nlyrs=2, vals=1:8)
+names(x) <- c("d'Ivoire", "x\\y")
+expect_equal(names(unwrap(wrap(x))), names(x))
+fa <- tempfile(fileext=".tif")
+fb <- tempfile(fileext=".tif")
+a <- writeRaster(x, fa)
+b <- writeRaster(x+100, fb)
+w <- a
+window(w) <- ext(0, 180, 0, 90)
+for (y in list(c(x, a), c(a[[2]], b[[2:1]]), w)) {
+	expect_equivalent(values(unwrap(wrap(y, proxy=TRUE))), values(y))
+}
+for (y in list(c(a, b), b[[2]], c(x, b), w)) {
+	p <- tempfile()
+	dir.create(p)
+	expect_equivalent(values(unwrap(wrapCache(y, filename=tempfile(fileext=".tif")))), values(y))
+	expect_equivalent(values(unwrap(wrapCache(y, path=p))), values(y))
+	expect_equivalent(values(unwrap(wrapCache(y, path=p, overwrite=TRUE))), values(y))
+}

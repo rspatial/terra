@@ -24,3 +24,11 @@ s <- scale(r, center=c(1, 2), scale=10)
 expect_equal(attr(s, "scaled:center"), c(1, 2))
 expect_equal(attr(s, "scaled:scale"), 10)
 
+## arith: negative exponents of integer rasters
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+a <- setValues(r, 1:20)
+expect_equal(values(a^-1)[,1], (1:20)^-1)
+expect_equal(values(a^c(-1,2))[,1], (1:20)^-1)
+expect_equal(values(2^(a-10L))[,1], 2^(1:20-10))
+expect_equal(values(a^(a-10L))[,1], (1:20)^(1:20-10))
+expect_equal(values(a^2L)[,1], (1:20)^2)

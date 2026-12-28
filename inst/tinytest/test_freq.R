@@ -75,3 +75,10 @@ tb <- as.data.frame(table(value=values(ri)[,2], zone=values(z)[,1]))
 tb <- tb[tb$Freq > 0,]
 f <- f[f$layer == 2, ]
 expect_equal(sort(paste(f$zone, f$value, f$count)), sort(paste(tb$zone, tb$value, tb$Freq)))
+
+## freq and expanse, wide
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+zn <- setValues(r, rep(1:2, each=10))
+levels(zn) <- data.frame(id=1:2, name=c("county A", "area B"))
+expect_equal(colnames(freq(zn, wide=TRUE)), c("layer", "county A", "area B"))
+expect_true(all(c("county A", "area B") %in% colnames(expanse(zn, byValue=TRUE, wide=TRUE))))

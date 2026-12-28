@@ -219,3 +219,63 @@ if (requireNamespace("ncdf4", quietly=TRUE)) {
 	}
 	file.remove(f360)
 }
+
+## tests with small files
+same <- function(a, b, tol=1e-8) isTRUE(all.equal(as.vector(as.matrix(a)), as.vector(as.matrix(b)), tolerance=tol))
+if (requireNamespace("ncdf4", quietly=TRUE)) {
+
+	mknc <- function(units="days since 2000-01-01", time=1:2, cal="standard", x=1:4+.5, y=1:3+.5, transposed=FALSE, vals=NULL, scale=NULL, miss=NULL) {
+		f <- tempfile(fileext=".nc")
+		d <- list(ncdf4::ncdim_def("lon", "degrees_east", x), ncdf4::ncdim_def("lat", "degrees_north", y))
+		if (transposed) d <- d[2:1]
+		d <- c(d, list(ncdf4::ncdim_def("time", units, time, calendar=cal)))
+		a <- ncdf4::ncvar_def("a", "u", d, -99, prec="short")
+		nc <- ncdf4::nc_create(f, a)
+		if (is.null(vals)) vals <- 1:(length(x) * length(y) * length(time))
+		ncdf4::ncvar_put(nc, a, vals)
+		if (!is.null(scale)) ncdf4::ncatt_put(nc, a, "scale_factor", scale)
+		if (!is.null(miss)) ncdf4::ncatt_put(nc, a, "missing_value", miss, prec="short")
+		ncdf4::nc_close(nc)
+		f
+	}
+
+	for (md in c(TRUE, FALSE)) {
+		## time
+		tm <- function(...) time(rast(mknc(...), md=md))
+		psx <- function(x) as.POSIXct(x, tz="UTC")
+		expect_equal(tm("days since 2000-01-01 12:00:00", 0:1), as.Date("2000-01-01") + 0:1)
+		expect_equal(as.numeric(tm("days since 2000-01-01 12:00:00", c(.25, 1.5))), as.numeric(psx(c("2000-01-01 18:00:00", "2000-01-03 00:00:00"))))
+		expect_equal(as.numeric(tm("days since 2000-01-01", c(1/3, 2/3))), as.numeric(psx(c("2000-01-01 08:00:00", "2000-01-01 16:00:00"))))
+		expect_equal(as.numeric(tm("hours since 2000-01-01", c(1/3, 48.1))), as.numeric(psx(c("2000-01-01 00:20:00", "2000-01-03 00:06:00"))))
+		expect_equal(tm("day since 2000-01-01", 0:1), as.Date("2000-01-01") + 0:1)
+		expect_equal(as.numeric(tm("h since 2000-01-01", 0:1)), as.numeric(psx(c("2000-01-01 00:00:00", "2000-01-01 01:00:00"))))
+
+		## scale, offset, and NA flag
+		f <- mknc(scale=0.1)
+		x <- rast(f, md=md)
+		r <- rast(f, md=md, raw=TRUE)
+		expect_equivalent(values(r), round(values(x) * 10))
+		y <- x
+		scoff(y) <- cbind(c(10, 100), 1)
+		expect_equivalent(values(y), t(t(values(r)) * c(10, 100) + 1))
+		expect_true(same(extract(y, 1:12), values(y)))
+		y <- rast(mknc(), md=md)
+		NAflag(y) <- 10
+		expect_equal(sum(is.na(values(y))), 1)
+		expect_true(is.na(extract(y, 2)[1,1]))
+	}
+
+	## missing_value and _FillValue refer to the values before scaling
+	x <- rast(mknc(scale=0.1, miss=-50, vals=c(-99, -50, -500, 4:24)), md=TRUE)
+	expect_equal(values(x)[9:12, 1], c(NaN, NaN, -50, 0.4))
+	expect_equal(extract(x, 9:12)[,1], c(NA, NA, -50, 0.4))
+
+	## one column or row
+	expect_equivalent(as.vector(ext(rast(mknc(x=1.5), md=TRUE))), c(1, 2, 1, 4))
+	expect_equivalent(as.vector(ext(rast(mknc(y=1.5), md=TRUE))), c(1, 5, 1, 2))
+
+	## (lat, lon) order
+	x <- rast(mknc(transposed=TRUE), md=TRUE)
+	expect_equivalent(as.vector(ext(x)), c(1, 5, 1, 4))
+	expect_equivalent(as.matrix(x[[1]], wide=TRUE), matrix(1:12, nrow=3)[3:1, ])
+}

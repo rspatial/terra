@@ -77,3 +77,37 @@ expect_false(any(is.factor(r_num)))
 expect_equal(names(r_num), "val1")
 expect_equivalent(as.vector(values(r_num)), as.vector(values(r)))
 
+## write logical categories
+r <- rast(nrows=2, ncols=2, nlyrs=3, vals=1:12)
+levels(r) <- list(data.frame(id=1:12, ok=rep(c(TRUE,FALSE), 6)), NULL, NULL)
+x <- suppressWarnings(writeRaster(r[[1]], tempfile(fileext=".tif")))
+expect_equal(as.logical(cats(x)[[1]][,2]), rep(c(TRUE,FALSE), 6))
+
+## categories
+r <- rast(nrows=4, ncols=5, xmin=0, xmax=5, ymin=0, ymax=4, crs="local")
+a <- setValues(r, 1:20)
+k <- setValues(r, rep(1:4, 5))
+levels(k) <- data.frame(id=1:4, cover=c("a","b","c","a"))
+x <- subst(k, c("b", "c"), c("new", "new"))
+expect_equal(as.character(values(x, dataframe=TRUE)[1:4,1]), c("a", "new", "new", "a"))
+k3 <- categories(k, 1, data.frame(id=1:4, cover=c("a","b","c","d"), nr=c(5,6,7,8), lab=c("w","x","y","z")), active=3)
+x <- subst(k3, "x", "q")
+expect_equal(as.character(values(x, dataframe=TRUE)[1:4,1]), c("w", "q", "y", "z"))
+
+x <- simplifyLevels(k)
+expect_equal(levels(x)[[1]][,1], 1:3)
+expect_equal(as.vector(values(x))[1:4], c(1,2,3,1))
+expect_equal(levels(simplifyLevels(x)), levels(x))
+k0 <- setValues(r, rep(c(10,20,30,40), 5))
+levels(k0) <- data.frame(id=c(10,20,30,40), cover=c("a","b","a","c"))
+expect_equal(levels(simplifyLevels(k0))[[1]][,1], c(10,20,40))
+
+activeCat(k3) <- 2
+expect_equal(as.vector(values(as.numeric(k3)))[1:4], 5:8)
+activeCat(k3) <- 3
+kc <- categories(k, 1, data.frame(id=1:4, cover=c("a","b",NA,"d")))
+expect_equal(as.vector(values(as.numeric(kc, 1)))[1:4], c(1,2,NA,3))
+
+x <- catalyze(c(a, k3, k))
+expect_equal(nlyr(x), 5)
+expect_equivalent(as.matrix(values(x)[1:4,]), cbind(1:4, 1:4, 5:8, 1:4, c(1,2,3,1)))
