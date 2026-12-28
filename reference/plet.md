@@ -117,7 +117,7 @@ polys(x, y, field="", col, lwd=2, lty=NULL,
 - main:
 
   character. Title for the legend. The length should be 1 if `x` is a
-  SpatVector and length nlyr(x) if `x` is a SpatVector
+  SpatVector and length nlyr(x) if `x` is a SpatRaster
 
 - shared:
 

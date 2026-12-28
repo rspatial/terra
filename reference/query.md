@@ -75,7 +75,7 @@ v <- vect(f, proxy=TRUE)
 v
 #>  class       : SpatVectorProxy
 #>  geometry    : polygons
-#>  dimensions  : 1, 6  (geometries, attributes)
+#>  dimensions  : 12, 6  (geometries, attributes)
 #>  extent      : 5.74414, 6.528252, 49.44781, 50.18162  (xmin, xmax, ymin, ymax)
 #>  source      : lux.shp
 #>  coord. ref. : lon/lat WGS 84 (EPSG:4326)

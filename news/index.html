@@ -69,13 +69,15 @@
 <h3 id="enhancements-1-9-69">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-69"></a></h3>
 <ul><li>the <code>360_day</code> and <code>noleap</code> (<code>365_day</code>) calendars of NetCDF files are now kept, such that dates like February 30 are not lost. The calendar is used by <code>tapp</code> (weeks are not defined for <code>360_day</code> and give an error), <code>fillTime</code>, <code>mergeTime</code> and <code>approximate</code>, and it is written by <code>writeCDF</code>, <code>writeRaster</code> and <code>wrap</code>. <code>time(x)</code> returns standard dates, with a warning if a date does not exist in the standard calendar; <code>time(x, "text")</code> returns the original dates. <code>timeInfo</code> has a new variable “calendar”, and <code>time&lt;-</code> has a new argument “calendar”</li>
 <li>
-<code>hull</code> now has default <code>param=NULL</code> and warns if <code>param</code> is not set for the “concave_*” methods. It still uses <code>param=1</code> in that case, but for “concave_ratio” that returns the convex hull <a href="https://github.com/rspatial/terra/issues/2221" class="external-link">#2221</a> by Márcia Barbosa and Krzysztof Dyba</li>
+<code>hull</code> now has default <code>param=NULL</code> and warns if <code>param</code> is not set for the “concave_” methods. It still uses <code>param=1</code> in that case, but for “concave_ratio” that returns the convex hull <a href="https://github.com/rspatial/terra/issues/2221" class="external-link">#2221</a> by Márcia Barbosa and Krzysztof Dyba</li>
 <li>the documentation of <code>rast</code> now describes the default <code>md=NULL</code> and that <code>md=FALSE</code> restores the layer order of the classic GDAL driver for GRIB files <a href="https://github.com/rspatial/terra/issues/2260" class="external-link">#2260</a> by Pascal Oettli</li>
 <li>
 <code><a href="../reference/svc.html">svc()</a></code> now accepts a list of WKB raw vectors so mixed types can be kept in a collection</li>
 <li>comparison operators now accept logical values, e.g. <code>x == TRUE</code>. As in base R, <code>TRUE</code> is compared as 1</li>
 <li>
 <code>distance&lt;SpatRaster&gt;</code> and <code>distance&lt;SpatRaster,SpatVector&gt;</code> (points) are now much faster for lon/lat data.</li>
+<li>
+<code>zonal</code> with <code>fun="modal"</code> now returns the lowest value if there are ties, instead of a random one</li>
 </ul></div>
 </div>
     <div class="section level2">

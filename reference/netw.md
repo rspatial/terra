@@ -137,13 +137,13 @@ edge – so a long road that was digitized as many short segments shows up
 as one edge per stretch between real junctions.
 
 Per-edge attribute forwarding: each output edge is associated with the
-first input feature whose geometry covers the edge midpoint (within
-`snap`, or a small fraction of the bounding box if `snap == 0`). The
-1-based row index of that input feature is stored as the `source_id`
-column on `net_edges()`, and the corresponding row of the input
-`data.frame` is copied into the edge attribute table. When `merge=TRUE`,
-an edge can span multiple source features that happened to be collinear
-and connected; only one source's attributes are forwarded in that case.
+input feature that is nearest to the edge midpoint (within `snap`, or a
+small fraction of the bounding box if `snap == 0`). The 1-based row
+index of that input feature is stored as the `source_id` column on
+`net_edges()`, and the corresponding row of the input `data.frame` is
+copied into the edge attribute table. When `merge=TRUE`, an edge can
+span multiple source features that happened to be collinear and
+connected; only one source's attributes are forwarded in that case.
 
 `net_nodes()` returns a `SpatVector` of points, one per node, with a
 `degree` column (number of incident edges). For directed networks,

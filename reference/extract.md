@@ -136,9 +136,7 @@ extract(x, y, count=FALSE)
   The value of this nearest cell, the distance to the original cell, and
   the new cell number are returned. The radius should be expressed in
   meters if the data have lon/lat coordinates or in the distance unit of
-  the crs in other cases (typically also meters). For lon/lat data, the
-  mean latitude of the points is used to compute the distances, so this
-  may be imprecise for data with a large latitudinal range
+  the crs in other cases (typically also meters).
 
 - wide:
 

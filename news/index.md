@@ -55,8 +55,8 @@
   calendar; `time(x, "text")` returns the original dates. `timeInfo` has
   a new variable “calendar”, and `time<-` has a new argument “calendar”
 - `hull` now has default `param=NULL` and warns if `param` is not set
-  for the “concave\_\*” methods. It still uses `param=1` in that case,
-  but for “concave_ratio” that returns the convex hull
+  for the “concave\_” methods. It still uses `param=1` in that case, but
+  for “concave_ratio” that returns the convex hull
   [\#2221](https://github.com/rspatial/terra/issues/2221) by Márcia
   Barbosa and Krzysztof Dyba
 - the documentation of `rast` now describes the default `md=NULL` and
@@ -70,6 +70,8 @@
   in base R, `TRUE` is compared as 1
 - `distance<SpatRaster>` and `distance<SpatRaster,SpatVector>` (points)
   are now much faster for lon/lat data.
+- `zonal` with `fun="modal"` now returns the lowest value if there are
+  ties, instead of a random one
 
 ## version 1.9-67
 
