@@ -25,7 +25,7 @@ Or sort the records of SpatVector (or data.frame) by specifying the column numbe
 \arguments{
   \item{x}{SpatRaster}
   \item{decreasing}{logical. If \code{TRUE}, sorting is in decreasing order}
-  \item{order}{logical. If \code{TRUE} the sorting order is returned instead of the sorted values}
+  \item{order}{logical. If \code{TRUE} the sorting order (layer numbers) is returned instead of the sorted values. Cells that are \code{NA} come last}
   \item{filename}{character. Output filename}
   \item{...}{additional arguments for writing files as in \code{\link{writeRaster}}}
   \item{v}{character or numeric indicating the column(s) to sort on}
