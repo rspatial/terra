@@ -58,7 +58,7 @@
 
 	if (ncol(RGB) == 4) {
 		alpha <- RGB[,4]
-		RGB <- RGB[,-4]
+		RGB <- RGB[,-4,drop=FALSE]
 	} else {
 		# out$alpha is canonical 0..255; rescale to match maxColorValue=scale
 		# so a fully-opaque alpha (255) means full opacity regardless of

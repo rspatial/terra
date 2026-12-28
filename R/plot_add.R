@@ -264,7 +264,7 @@ plot_main <- function(x) {
 			}
 			if (isTRUE(x$halo.main)) {
 				.halo(x$loc.sub[1], x$loc.sub[2], x$sub, pos=pos, offset=x$line.sub, cex=x$cex.sub, 
-					font=x$font.sub, col=x$col.sub, xpd=TRUE, hc=x$halo.sub.hc, hw=x$halo.sub.hw)
+					font=x$font.sub, col=x$col.sub, xpd=TRUE, hc=x$halo.main.hc, hw=x$halo.main.hw)
 			} else {
 				text(x$loc.sub[1], x$loc.sub[2], x$sub, pos=pos, offset=x$line.sub, cex=x$cex.sub, 
 					font=x$font.sub, col=x$col.sub, xpd=TRUE)

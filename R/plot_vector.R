@@ -261,13 +261,8 @@ setMethod("dots", signature(x="SpatVector"),
 	if (n == 0) error("plot", "no values")
 	if (!is.numeric(out$v)) {
 		out$v <- as.integer(as.factor(out$v))
-		z <- stats::na.omit(out$v)
-		n <- length(z)
+		out$range <- range(out$v, na.rm=TRUE)
 	}
-	#out$range <- range(z)
-	
-	interval <- (out$range[2]-out$range[1])/(length(out$cols)-1)
-	breaks <- out$range[1] + interval * (0:(length(out$cols)-1))
 	
 	out$legend_type <- "continuous"
 	if (is.null(out$levels)) {
@@ -284,7 +279,8 @@ setMethod("dots", signature(x="SpatVector"),
 
 #	if (is.null(out$leg$loc)) out$leg$loc <- "right"
 
-	brks <- seq(out$range[1], out$range[2], length.out = length(out$cols))
+	# an interval for each color
+	brks <- seq(out$range[1], out$range[2], length.out = length(out$cols) + 1)
 	grps <- cut(out$v, breaks = brks, include.lowest = TRUE)
 	out$main_cols <- out$cols[grps]
 	out$leg$border <- rep_len(out$leg$border, length(out$cols))
@@ -377,10 +373,10 @@ setMethod("dots", signature(x="SpatVector"),
 		if (!any(is.na(out$mar))) { graphics::par(mar=out$mar) }
 		plot(out$lim[1:2], out$lim[3:4], type="n", xlab="", ylab="", asp=out$asp, xaxs="i", yaxs="i", axes=FALSE, main="")
 		if (!is.null(out$background)) {
-			graphics::rect(out$lim[1], out$lim[3], out$lim[2], out$lim[4], col=out$background, border=x$box)
+			graphics::rect(out$lim[1], out$lim[3], out$lim[2], out$lim[4], col=out$background, border=out$box)
 		}
 	} else {
-		x$zebra <- FALSE
+		out$zebra <- FALSE
 	}
 	if (isTRUE(out$blank)) return(out)
 	
@@ -521,6 +517,30 @@ setMethod("dots", signature(x="SpatVector"),
 		e[4] = e[4] + 0.5
 	}
 	
+	# get the values before geometries are removed because of "ext"
+	v <- NULL
+	if (!is.null(values)) {
+		if (inherits(values, "data.frame")) {
+			if (ncol(values) == 2) {
+				xname = names(values)[1]
+				if (xname %in% names(x)) {
+					i <- match(x[[xname,drop=TRUE]], values[[1]])
+					v <- values[[2]][i]
+				} else {
+					error("plot", paste(xname, "is not a name in x"))
+				}
+			} else {
+				v <- values[[1]]
+			}
+		} else {
+			v <- as.vector(values)
+		}
+		v <- rep_len(v, nrow(x))
+		v <- data.frame(id=1:nrow(x), v=v)
+		x <- x[, 0]
+		x$v <- v$id
+	}
+
 	out$lim <- out$ext <- e
 	if ((!is.null(ext)) || (!is.null(xlim)) || (!is.null(ylim))) {
 		if (!is.null(ext)) {
@@ -615,25 +635,11 @@ setMethod("dots", signature(x="SpatVector"),
 	out$breaks <- breaks
 	out$breakby <- breakby
 	out$background <- background
-	if (is.null(values)) {
-		v <- unlist(x[, y, drop=TRUE], use.names=FALSE)
+	if (!is.null(v)) {
+		# from argument "values"
+		v <- v[["v"]][match(x[["v", drop=TRUE]], v[["id"]])]
 	} else {
-		if (inherits(values, "data.frame")) {
-			if (ncol(values) == 2) {
-				xname = names(values)[1]
-				if (xname %in% names(x)) {
-					i <- match(x[[xname,drop=TRUE]], values[[1]])
-					v <- values[[2]][i]
-				} else {
-					error("plot", paste(xname, "is not a name in x"))
-				}
-			} else {
-				values <- values[[1]]
-			}
-		} else {
-			v <- as.vector(values)
-		}
-		v <- rep_len(v, nrow(x))
+		v <- unlist(x[, y, drop=TRUE], use.names=FALSE)
 	}
 	if (is.factor(v)) v <- as.character(v)
 	if (is.numeric(v)) {
@@ -644,13 +650,13 @@ setMethod("dots", signature(x="SpatVector"),
 	if (!is.null(range)) {
 		range <- sort(range)
 		if (out$fill_range) {
-			i <- v < range[1]
-			if (any(i)) {
+			i <- which(v < range[1])
+			if (length(i) > 0) {
 				v[i] <- range[1]
 				out$range_filled[1] <- TRUE
 			}
-			i <- v > range[2]
-			if (any(i)) {
+			i <- which(v > range[2])
+			if (length(i) > 0) {
 				v[i] <- range[2]
 				out$range_filled[2] <- TRUE
 			}
@@ -713,7 +719,17 @@ setMethod("dots", signature(x="SpatVector"),
 	}
 	if (!is.null(alpha)) {
 		alpha <- clamp(alpha[1], 0, 1)
-		cols <- grDevices::rgb(t(grDevices::col2rgb(cols)), alpha=alpha*255, maxColorValue=255)
+		add_alpha <- function(cols) {
+			nms <- names(cols)
+			cols <- grDevices::rgb(t(grDevices::col2rgb(cols)), alpha=alpha*255, maxColorValue=255)
+			names(cols) <- nms
+			cols
+		}
+		if (NCOL(cols) > 1) {
+			cols[, ncol(cols)] <- add_alpha(cols[, ncol(cols), drop=TRUE])
+		} else if (!is.function(cols)) {
+			cols <- add_alpha(cols)
+		}
 	} else {
 		alpha <- 1
 	}
@@ -769,7 +785,7 @@ function(x, y, col=NULL, type=NULL, mar=NULL, legend=TRUE, axes=!add, plg=list()
 		y <- trimws(y)
 		if (any(is.na(match(y, c("", names(x)))))) {
 			i <- is.na(match(y, names(x)))
-			error("plot", paste(paste(y[i], collapse=",")), " is not a name in x")
+			error("plot", paste(y[i], collapse=","), " is not a name in x")
 		}
 		nrnc <- c(1,1)
 		if (length(y) > 1) {
@@ -863,7 +879,8 @@ setMethod("plot", signature(x="SpatVectorCollection", y="missing"),
 
 		if (nl==1) {
 			if (missing(main)) main = ""
-			out <- plot(x[1], main=main[1], mar=mar, ...)
+			if (is.list(col)) col <- col[[1]]
+			out <- plot(x[1], main=main[1], mar=mar, col=col, ...)
 			return(invisible(out))
 		}
 
@@ -887,7 +904,7 @@ setMethod("plot", signature(x="SpatVectorCollection", y="missing"),
 			}
 		} else {
 			for (i in 1:nl) {
-				plot(x[i], main=main[i], mar=mar, ...)
+				plot(x[i], main=main[i], mar=mar, col=col, ...)
 			}
 		}
 	}

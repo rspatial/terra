@@ -288,7 +288,8 @@ function(x, w=3, fun=mean, ..., na.policy="all", fillvalue=NA, pad=FALSE, padval
 		if (length(dim(w)) != 3) {
 			error("focal3D", "the weights array must have three dimensions")
 		}
-		m <- as.vector(w)
+		# focal values are ordered by row
+		m <- as.vector(aperm(w, c(2, 1, 3)))
 		w <- dim(w)
 	} else {
 		w <- rep_len(w, 3)

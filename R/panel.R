@@ -23,6 +23,7 @@ setMethod("panel", signature(x="SpatRaster"),
 		nl <- max(1, min(nlyr(x), maxnl))
 
 		if (nl==1) {
+			if (missing(main)) main <- ""
 			out <- plot(x, 1, maxcell=maxcell, main=main[1], ...)
 			return(invisible(out))
 		}
@@ -86,7 +87,9 @@ setMethod("panel", signature(x="SpatRaster"),
 				}
 			}
 			if (type == "classes") {
-				levs <- data.frame(ID=1:length(r), sort(r))
+				r <- sort(r)
+				levs <- data.frame(ID=1:length(r), r)
+				x <- subst(x, r, 1:length(r), others=NA)
 				colnames(levs)[2] <- names(x)[1]
 				x <- categories(x, 0, levs)
 				categorical <- TRUE

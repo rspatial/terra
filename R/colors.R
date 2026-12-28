@@ -31,6 +31,7 @@ setMethod ("coltab<-" , "SpatRaster",
 				layer <- i-1
 				if (is.null(value[[i]])) {
 					x@pntr$removeColors(layer)
+					next
 				}
 				if (inherits(value[[i]], "character")) {
 					value[[i]] <- data.frame(t(grDevices::col2rgb(value[[i]], alpha=TRUE)), stringsAsFactors=FALSE)

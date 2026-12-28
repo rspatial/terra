@@ -134,15 +134,8 @@
 	}
 	if (inherits(x$leg[["x"]], "SpatExtent")) {
 		e <- as.vector(x$leg$x)
-		x$leg$x <- e[1]
-		x$leg$y <- c(e[3:4])
-		if (is.null(x$leg$horiz)) {
-			if (diff(p[1:2]) > diff(p[3:4])) {
-				x$leg$horiz <- TRUE
-			} else {
-				x$leg$horiz <- TRUE
-			}
-		}
+		x$leg$x <- e[1:2]
+		x$leg$y <- e[3:4]
 	}
 		
 	loc <- x$leg[["x"]]
@@ -232,7 +225,7 @@
 			}
 		}
 		p <- c(X[1:2], Y[1:2])
-		if (any(is.na(p))) stop("plot", "legend coordinates cannot be NA")
+		if (any(is.na(p))) error("plot", "legend coordinates cannot be NA")
 	}
 
 	x$leg$ext <- p

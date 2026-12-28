@@ -51,7 +51,7 @@
 		ln2 <- names(y)
 	} else {
 		ln2 <- ylab
-		if (length(ln1) == 1) {
+		if (length(ln2) == 1) {
 			ln2 <- rep(ln2, nly)
 		}
 	}
@@ -112,9 +112,15 @@
 
 		old.par <- graphics::par(no.readonly = TRUE)
 		on.exit(graphics::par(old.par))
-		px <- trunc(sqrt(nl))
-		py <- ceiling(nl / px)
-		graphics::par(mfrow=c(px, py), mar=c(3, 3, 1, 1))
+		if (missing(nr) && missing(nc)) {
+			nr <- trunc(sqrt(nl))
+			nc <- ceiling(nl / nr)
+		} else {
+			nrnc <- .get_nrnc(nr, nc, nl)
+			nr <- nrnc[1]
+			nc <- nrnc[2]
+		}
+		graphics::par(mfrow=c(nr, nc), mar=c(3, 3, 1, 1))
 
 		if (smooth) {
 			for (i in 1:nl) {
@@ -154,20 +160,6 @@
 setMethod("plot", signature(x="SpatRaster", y="SpatRaster"),
 	function(x, y, maxcell=100000, warn=TRUE, nc, nr, maxnl=16, smooth=FALSE, gridded=FALSE, ncol=25, nrow=25, ...) {
 
-		nl <- max(nlyr(x), nlyr(y))
-		if (missing(nc)) {
-			nc <- ceiling(sqrt(nl))
-		} else {
-			nc <- max(1, min(nl, round(nc)))
-		}
-		if (missing(nr)) {
-			nr <- ceiling(nl / nc)
-		} else {
-			nr <- max(1, min(nl, round(nr)))
-			nc <- ceiling(nl / nr)
-		}
-
-
 		.scatterPlotRaster(x, y, maxcell=maxcell, warn=warn, nc=nc, nr=nr, maxnl=maxnl, gridded=gridded, smooth=smooth, ncol=ncol, nrow=nrow, ...)
 	}
 )
@@ -195,8 +187,8 @@ setMethod("plot", signature(x="SpatRaster", y="SpatRaster"),
 	colnames(xy) <- c("x", "y")
 	out <- rasterize(vect(xy), out, fun=function(x, ...) length(x), background=NA)
 	if (!is.null(xlim) | !is.null(ylim)) {
-		if (is.null(xlim)) xlim <- c(xmin(x), xmax(x))
-		if (is.null(ylim)) ylim <- c(ymin(x), ymax(x))
+		if (is.null(xlim)) xlim <- rx
+		if (is.null(ylim)) ylim <- ry
 		e <- ext(xlim, ylim)
 		out <- extend(crop(out, e), e, fill=0)
 	}

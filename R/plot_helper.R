@@ -9,13 +9,7 @@
 		out$breaks <- .get_breaks(Z, out$breaks, out$breakby, out$range)
 	}
 
-	if (!is.null(out$leg$digits)) {
-#		out$leg$legend <- substr(formatC(levs, digits=digits, format = "f", flag="#"), 1, digits+1)
-		fz <- cut(as.numeric(Z), out$breaks, include.lowest=TRUE, right=FALSE, dig.lab=out$leg$digits)
-	} else {
-		fz <- cut(as.numeric(Z), out$breaks, include.lowest=TRUE, right=FALSE)
-	}
-
+	fz <- cut(as.numeric(Z), out$breaks, include.lowest=TRUE, right=FALSE)
 
 	out$vcut <- as.integer(fz)
 	levs <- levels(fz)
@@ -36,11 +30,13 @@
 	if (!is.null(out$leg$legend)) {
 		stopifnot(length(out$leg$legend) == nlevs)
 	} else {
-		levs <- gsub("]", "", gsub(")", "", gsub("\\[", "", levs)))
-		levs <- paste(levs, collapse=",")
-		m <- matrix(as.numeric(unlist(strsplit(levs, ","))), ncol=2, byrow=TRUE)
 		if (!is.null(out$leg$digits)) {
-			m <- prettyNumbs(m, out$leg$digits)
+			b <- prettyNumbs(sort(out$breaks), out$leg$digits)
+			m <- cbind(b[-length(b)], b[-1])
+		} else {
+			levs <- gsub("]", "", gsub(")", "", gsub("\\[", "", levs)))
+			levs <- paste(levs, collapse=",")
+			m <- matrix(as.numeric(unlist(strsplit(levs, ","))), ncol=2, byrow=TRUE)
 		}
 		m <- apply(m, 1, function(i) paste(i, collapse=" - "))
 		m <- gsub("-Inf -", "<=", m)
@@ -94,9 +90,8 @@
 
 
 prettyNumbs <- function(x, digits) {
-	x <- formatC(x, digits=digits, format = "f", flag="#")
-	x <- substr(x, 1, digits+1)
-	gsub("\\.$", "", x)
+	# digits is the number of digits after the decimal point 
+	formatC(x, digits=digits, format = "f")
 }
 
 
@@ -118,7 +113,11 @@ hexcols <- function(out) {
 			grDevices::rgb(t(grDevices::col2rgb(cols, alpha=TRUE)), alpha=alpha, maxColorValue=255)
 		} else {
 			i <- !grepl("^#", cols)
-			cols[i] <- grDevices::rgb(t(grDevices::col2rgb(cols[i], alpha=FALSE)), maxColorValue=255)	
+			rgba <- grDevices::col2rgb(cols[i], alpha=TRUE)
+			cols[i] <- grDevices::rgb(t(rgba), maxColorValue=255)
+			# keep transparent colors
+			j <- rgba[4,] < 255
+			cols[i][j] <- grDevices::rgb(t(rgba[,j,drop=FALSE]), alpha=rgba[4,j], maxColorValue=255)
 			cols
 		}
 	}

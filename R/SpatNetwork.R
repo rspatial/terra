@@ -345,6 +345,7 @@ setMethod("net_weights", signature(x="SpatNetwork"),
 
 setReplaceMethod("net_weights", signature(x="SpatNetwork"),
 	function(x, value) {
+		x@pntr <- x@pntr$deepcopy()
 		if (is.null(value)) {
 			x@pntr$clearWeights()
 		} else {
@@ -426,6 +427,10 @@ setMethod("writeNetwork", signature(x="SpatNetwork", filename="character"),
 			error("writeNetwork", "'filename' must be a non-empty path")
 		}
 		filetype <- as.character(filetype)[1]
+		if (filetype != "GNMDatabase") {
+			filename <- path.expand(filename)
+			if (nchar(filename) > 1) filename <- sub("[/\\\\]+$", "", filename)
+		}
 		if (!(filetype %in% c("GNMFile", "GNMDatabase"))) {
 			error("writeNetwork",
 			      paste0("unknown filetype '", filetype,
@@ -440,7 +445,14 @@ setMethod("writeNetwork", signature(x="SpatNetwork", filename="character"),
 				             "set overwrite=TRUE to replace it"))
 			}
 			# GNM refuses to write into an existing path; remove first.
-			unlink(filename, recursive = TRUE, force = TRUE)
+			# But do not remove a directory with other files.
+			if (dir.exists(filename)) {
+				ff <- list.files(filename, all.files=TRUE, no..=TRUE)
+				if ((length(ff) > 0) && !any(grepl("^_gnm_", ff))) {
+					error("writeNetwork", paste0("'", filename, "' is a directory that is not a network; it is not overwritten"))
+				}
+			}
+			unlink(filename, recursive = TRUE, force = TRUE, expand = FALSE)
 		}
 
 		ok <- x@pntr$write_gnm(filename, filetype, options)
@@ -455,6 +467,8 @@ setMethod("writeNetwork", signature(x="SpatNetwork", filename="character"),
 	if (!nzchar(filename)) {
 		error("netw", "'filename' must be a non-empty path")
 	}
+	filename <- path.expand(filename)
+	if (nchar(filename) > 1) filename <- sub("[/\\\\]+$", "", filename)
 	if (!file.exists(filename)) {
 		error("netw", paste0("'", filename, "' does not exist"))
 	}

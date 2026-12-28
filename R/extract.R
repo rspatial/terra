@@ -348,9 +348,17 @@ function(x, y, fun=NULL, method="simple", cells=FALSE, xy=FALSE, ID=TRUE, weight
 		cn <- c("ID", names(x))
 	} else {
 
+		yy <- y[,0]
+		if (geo == "points") {
+			g <- geom(y)[,1]
+			if (length(g) > nrow(y)) { # multipoint
+				layer <- layer[g]
+				yy <- disagg(yy)
+			}
+		}
 		lyrs <- unique(layer)
 		# values only here; if cells/xy are TRUE these are attached below.
-		if ((geo == "points") && ((nrow(y) * length(lyrs)) <= 2^26)) {
+		if ((geo == "points") && ((length(layer) * length(lyrs)) <= 2^26)) {
 			# extract all used layers with a single call and then select the
 			# requested layer for each point. Much faster than one call per layer,
 			# especially for files with compressed chunks (#2145)
@@ -362,7 +370,6 @@ function(x, y, fun=NULL, method="simple", cells=FALSE, xy=FALSE, ID=TRUE, weight
 			xlyr <- xlyr[[1]]
 		} else {
 			e <- rep(NA, length(layer))
-			yy <- y[,0]
 			for (lyr in lyrs) {
 				xlyr <- x[[lyr]]
 				i <- which(layer == lyr)

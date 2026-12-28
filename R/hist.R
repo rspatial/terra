@@ -27,13 +27,15 @@ setMethod("hist", signature(x="SpatRaster"),
 		}
 
 		if (missing(main)) {
-			main=names(x)
+			main <- names(x)[y]
+		} else {
+			main <- rep_len(main, nl)
 		}
 
 		if (nl > 1)	{
 			res <- list()
 			if (nl > maxnl) {
-				warn(paste("hist", "only the first", maxnl, "layers are used (see argument maxnl)"))
+				warn("hist", paste("only the first", maxnl, "layers are used (see argument maxnl)"))
 				nl <- maxnl
 				y <- y[1:maxnl]
 			}
@@ -48,13 +50,12 @@ setMethod("hist", signature(x="SpatRaster"),
 				graphics::par(mfrow=c(nr, nc))
 			}
 			for (i in 1:length(y)) {
-				res[[i]] = .hist1(x[[ y[i] ]], maxcell=maxcell, main=main[y[i]], plot=plot, ...)
+				res[[i]] = .hist1(x[[ y[i] ]], maxcell=maxcell, main=main[i], plot=plot, ...)
 			}
 
 		} else if (nl==1) {
 			if (nlyr(x) > 1) {
 				x <- x[[y]]
-				main <- main[y]
 			}
 			res <- .hist1(x, maxcell=maxcell, main=main, plot=plot, ...)
 		}

@@ -102,7 +102,7 @@ add_N <- function(x, y, asp, label, type=0, user="", angle=0, cex=1, srt=0, xpd=
 #	xoff <- (rxs - xs) / 2
 #	yoff <- rys + 0.05 * graphics::strheight(label,cex=cex)
 	xoff = 0.1 * rxs
-	yoff = 0.8 * rys *  max(0.5, abs(cos(angle)))
+	yoff = 0.8 * rys *  max(0.5, abs(cos(b)))
 
     if (type == 4) {
         .halo(x+xoff, y-0.2*yoff, label, cex = cex, srt = srt, xpd = xpd, ...)
@@ -152,8 +152,8 @@ north <- function(xy=NULL, type=1, label="N", angle=0, d, head=0.1, xpd=TRUE, ..
 			p2 <- xy + c(0,d)
 		}
 
-		lwd <- list(...)$lwd + 2
-		if (is.null(lwd)) lwd <- 3
+		lwd <- list(...)$lwd
+		lwd <- if (is.null(lwd)) 3 else lwd + 2
 		graphics::arrows(p1[1], p1[2], p2[1], p2[2], length=head, lwd=lwd, col="white", xpd=xpd)
 		graphics::arrows(p1[1], p1[2], p2[1], p2[2], length=head, xpd=xpd, ...)
 		if (label != "") {

@@ -6,12 +6,11 @@
 
 setMethod("zoom", signature(x="SpatRaster"),
 	function(x, e=draw(), maxcell=100000, layer=1, new=FALSE, ...) {
+		if (!has.RGB(x)) {
+			x <- x[[layer[1]]]
+		}
 		if (grDevices::dev.cur() == 1) {
-			if (!is.null(RGB(x))) {
-				plot(x, maxcell=maxcell, ...)
-			} else {
-				plot(x, layer, maxcell=maxcell, ...)
-			}
+			plot(x, maxcell=maxcell, ...)
 		}
 		if (is.function(e)) {
 		# force to start with drawing before creating a new graphics device

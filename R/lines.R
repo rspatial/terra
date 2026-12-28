@@ -39,7 +39,7 @@ setMethod("lines", signature(x="SpatVector"),
 		gtype <- geomtype(x)
 		if (!is.null(y)) {
 			if (!inherits(y, "SpatVector")) {
-				plot(as.lines(x), y, add=TRUE, col=col, lwd=lwd, ly=lty, alpha=alpha, legend=legend, ...)
+				plot(as.lines(x), y, add=TRUE, col=col, lwd=lwd, lty=lty, alpha=alpha, legend=legend, ...)
 			} else {
 				stopifnot(inherits(y, "SpatVector"))
 				if (missing(col)) col <- "black"
@@ -126,7 +126,7 @@ setMethod("points", signature(x="SpatVector"),
 				pch <- rep_len(pch, n)
 				g <- geom(x, df=TRUE)
 				if (isTRUE(jitter > 0)) {
-					g[,3:4] <- jitter(g[,3:4], factor = jitter)
+					g[,3:4] <- jitter(as.matrix(g[,3:4]), factor = jitter)
 				}			
 				if (nrow(g) > g[nrow(g), 1]) {
 					g <- split(g[,3:4], g[,1])
@@ -152,6 +152,7 @@ setMethod("polys", signature(x="SpatVector"),
 		}
 		if (!is.null(y)) {
 			plot(x, y, add=TRUE, col=col, border=border, lwd=lwd, lty=lty, alpha=alpha, legend=legend, ...)
+			return(invisible(NULL))
 		} else if (missing(col)) {
 			col <- NULL
 		} else {

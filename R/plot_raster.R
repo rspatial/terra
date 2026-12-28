@@ -251,6 +251,8 @@
 		} else {	
 			out$levels <- out$levels[!is.na(ilevels)]
 			m <- stats::na.omit(match(out$cats[[1]][ilevels], out$coltab[,1]))
+			# categories without a color are not drawn
+			ilevels <- ilevels[(!is.na(ilevels)) & (out$cats[[1]][ilevels] %in% out$coltab[,1])]
 			if (is.null(out$leg$legend)) out$leg$legend <- stats::na.omit(out$cats[ilevels, 2])
 			out$coltab <- out$coltab[m, ,drop=FALSE]
 		}
@@ -676,6 +678,9 @@
 		oldWin <- ext(x)
 		w <- intersect(ext(x), ext(out$ext))		
 		window(x) <- out$ext <- w
+		if (inherits(alpha, "SpatRaster") && (!is.null(w))) {
+			alpha <- crop(alpha, w)
+		}
 	} 
 	
 	if (buffer) {
@@ -692,9 +697,8 @@
 	if (is.null(out$axs$line.lab)) out$axs$line.lab <- line.lab
 
 	out$draw_grid <- isTRUE(grid)
-	out$leg$digits <- decimals
-
 	out$leg <- as.list(plg)
+	if (is.null(out$leg$digits)) out$leg$digits <- decimals
 	out$all_levels <- isTRUE(all_levels)
 
 	if (is.null(asp)) {
@@ -839,6 +843,7 @@
 	if (draw) {
 		if (inherits(alpha, "SpatRaster")) {
 			alpha <- clamp(as.vector(alpha[[1]])*255, 0, 255)
+			alpha[is.na(alpha)] <- 0
 			out$r <- matrix(grDevices::rgb(t(grDevices::col2rgb(out$r)), alpha=alpha, maxColorValue=255),
 			nrow=nrow(out$r), byrow=TRUE)
 		}
@@ -1044,6 +1049,13 @@ setMethod("plotRGB", signature(x="SpatRaster"),
 )
 
 
+# the layer to plot, or the first layer if there is no such layer
+.plot_layer <- function(x, y) {
+	stopifnot(is.character(y) || is.numeric(y))
+	if (is.character(y)) y <- match(y, names(x))
+	if (y %in% 1:nlyr(x)) y else 1
+}
+
 setMethod("plot", signature(x="SpatRasterCollection", y="ANY"),
 	function(x, y, main, mar=NULL, nc, nr, maxnl=16, maxcell=500000, plg=list(), pax=list(), ...)  {
 
@@ -1051,7 +1063,8 @@ setMethod("plot", signature(x="SpatRasterCollection", y="ANY"),
 
 		if (nl==1) {
 			if (missing(main)) main = ""
-			out <- plot(x, 1, maxcell=maxcell, main=main[1], mar=mar, add=add, plg=plg, pax=pax, ...)
+			lyr <- if (missing(y)) 1 else .plot_layer(x[1], y[1])
+			out <- plot(x[1], lyr, maxcell=maxcell, main=main[1], mar=mar, plg=plg, pax=pax, ...)
 			return(invisible(out))
 		}
 
@@ -1071,18 +1084,11 @@ setMethod("plot", signature(x="SpatRasterCollection", y="ANY"),
 		}
 		plg$title <- suppressWarnings(rep(plg$title, length.out=nl))
 
-		if (!missing(y)) {
-			stopifnot(is.character(y) || is.numeric(y))
-			y <- rep(y, length.out=nl)
+		if (missing(y)) y <- 1
+		y <- rep(y, length.out=nl)
+		for (i in 1:nl) {
 			plg$leg_i <- i
-			if (is.numeric(y[i]) && !(y[i] %in% 1:nlyr(x[i]))) y[i] <- 1
-			if (is.character(y[i]) && !(y[i] %in% 1:nlyr(x[i]))) y[i] <- 1
-			plot(x[i], y[i], main=main[i], mar=mar, maxcell=maxcell, plg=plg, pax=pax, ...)
-		} else {
-			for (i in 1:nl) {
-				plg$leg_i <- i
-				plot(x[i], 1, main=main[i], mar=mar, maxcell=maxcell, plg=plg, pax=pax, ...)
-			}
+			plot(x[i], .plot_layer(x[i], y[i]), main=main[i], mar=mar, maxcell=maxcell, plg=plg, pax=pax, ...)
 		}
 	}
 )
@@ -1094,7 +1100,8 @@ setMethod("plot", signature(x="SpatRasterDataset", y="ANY"),
 
 		if (nl==1) {
 			if (missing(main)) main = ""
-			out <- plot(x, 1, maxcell=maxcell, main=main[1], mar=mar, add=add, plg=plg, pax=pax, ...)
+			lyr <- if (missing(y)) 1 else .plot_layer(x[1], y[1])
+			out <- plot(x[1], lyr, maxcell=maxcell, main=main[1], mar=mar, plg=plg, pax=pax, ...)
 			return(invisible(out))
 		}
 
@@ -1114,18 +1121,11 @@ setMethod("plot", signature(x="SpatRasterDataset", y="ANY"),
 		}
 		plg$title <- suppressWarnings(rep(plg$title, length.out=nl))
 
-		if (!missing(y)) {
-			stopifnot(is.character(y) || is.numeric(y))
-			y <- rep(y, length.out=nl)
+		if (missing(y)) y <- 1
+		y <- rep(y, length.out=nl)
+		for (i in 1:nl) {
 			plg$leg_i <- i
-			if (is.numeric(y[i]) && !(y[i] %in% 1:nlyr(x[i]))) y[i] <- 1
-			if (is.character(y[i]) && !(y[i] %in% 1:nlyr(x[i]))) y[i] <- 1
-			plot(x[i], y[i], main=main[i], mar=mar, maxcell=maxcell, plg=plg, pax=pax, ...)
-		} else {
-			for (i in 1:nl) {
-				plg$leg_i <- i
-				plot(x[i], 1, main=main[i], mar=mar, maxcell=maxcell, plg=plg, pax=pax, ...)
-			}
+			plot(x[i], .plot_layer(x[i], y[i]), main=main[i], mar=mar, maxcell=maxcell, plg=plg, pax=pax, ...)
 		}
 	}
 )

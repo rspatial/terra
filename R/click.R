@@ -143,9 +143,10 @@ setMethod("click", signature(x="SpatVector"),
 			}
 			names(e)[1] <- "ID"
 			if (show) {
-				rownames(e) <- i
+				# there can be multiple (overlapping) geometries
+				rownames(e) <- if (nrow(e) == 1) i else paste(i, 1:nrow(e), sep=".")
 				if (!id) {
-					print(e[,-1])
+					print(e[,-1,drop=FALSE])
 				} else {
 					print(e)
 				}

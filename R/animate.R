@@ -65,7 +65,7 @@ function(x, pause=0.25, main, n=1, vars=NULL, range=NULL, add=NULL, ...) {
 
 		for (reps in 1:n) {
 			for (i in 1:length(vars)) {
-				plot(x, vars[i], main=main[i], ...)
+				plot(x, vars[i], main=main[i], range=range, ...)
 				grDevices::dev.flush()
 				grDevices::dev.hold()
 				Sys.sleep(pause)

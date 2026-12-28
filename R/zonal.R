@@ -34,7 +34,7 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 		nz <- 1
 		if (nlz == 1) {
 			group <- FALSE
-		} else if ((!as.raster) && (nlz == 2)) {
+		} else if ((!as.raster) && (nlz == 2) && is.null(w)) {
 			grast <- z[[2]]
 			z <- z[[1]]
 			group <- TRUE

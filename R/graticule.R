@@ -175,7 +175,7 @@ grat_labels <- function(x, retro, atlon, atlat, labloc, cex, col, offlon, offlat
 			a <- vect(g[match(unique(g[,1]), g[,1]), 3:4])
 			a$labs <- rev(labs)
 			if (!is.null(atlat)) {
-				a <- a[atlat, ]
+				a <- a[length(labs) + 1 - atlat, ]
 			}
 			pos <- c(2,0,4)[s]			
 			if (pos == 0) pos <- NULL
@@ -216,7 +216,7 @@ grat_labels <- function(x, retro, atlon, atlat, labloc, cex, col, offlon, offlat
 			a <- vect(g[match(unique(g[,1]), g[,1]), 3:4])
 			a$labs <- rev(labs)
 			if (!is.null(atlon)) {
-				a <- a[atlon, ]
+				a <- a[length(labs) + 1 - atlon, ]
 			}
 			pos <- c(1,0,3)[s]
 			if (pos == 0) pos <- NULL

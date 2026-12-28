@@ -264,25 +264,27 @@ setMethod("plet", signature(x="SpatVector"),
 			if (split) { 
 				u <- unique(v)
 				cols <- .getCols(length(u), col)
+				if ((length(label)==1) && isTRUE(label)) {
+					alllab <- v
+				} else {
+					alllab <- getLabel(x, label)
+				}
 				for (i in seq_along(u)) {
-					s <- xy[v == u[i], ]
+					k <- which(v %in% u[i])
+					s <- xy[k, ]
 					pop <- lab <- NULL
-					if (isTRUE(popup[1])) pop <- popUp(x[v == u[i], ])
-					if ((length(label)==1) && isTRUE(label)) {
-						lab <- u
-					} else {
-						lab <- getLabel(x, label)
-					}
+					if (isTRUE(popup[1])) pop <- popUp(x[k, ])
+					if (!is.null(alllab)) lab <- rep_len(alllab, length(v))[k]
 					
 					if (g == "polygons") {
-						map <- leaflet::addPolygons(map, data=s, label=lab[i], group=u[i], 
+						map <- leaflet::addPolygons(map, data=s, label=lab, group=u[i], 
 							fillColor=cols[i],  fillOpacity=alpha[1], opacity=alpha[2], popup=pop, 
 							col=border, weight=lwd, dashArray=lty, ...)
 					} else if (g == "lines") {
-						map <- leaflet::addPolylines(map, data=s, label=lab[i], group=u[i], 
+						map <- leaflet::addPolylines(map, data=s, label=lab, group=u[i], 
 							col=cols[i], opacity=alpha[1], popup=pop, weight=lwd, dashArray=lty, ...)
 					} else {
-						map <- leaflet::addCircleMarkers(map, data=s, label=lab[i], group=u[i], 
+						map <- leaflet::addCircleMarkers(map, data=s, label=lab, group=u[i], 
 							col=cols[i], fillOpacity=alpha[1], opacity=alpha[2], popup=pop, 
 							radius=cex, weight=lwd, dashArray=lty, ...)
 					}
@@ -385,6 +387,16 @@ setMethod("plet", signature(x="SpatVectorCollection"),
 		border <- rep_len(border, n) 
 		cex <- rep_len(cex, n) 
 
+		if (is.numeric(y)) {
+			# convert numbers to names
+			y <- round(rep_len(y, min(n, length(y))))
+			y <- sapply(seq_along(y), function(i) {
+				if (y[i] < 1) return("")
+				stopifnot(y[i] <= ncol(x[i]))
+				names(x[i])[y[i]]
+			})
+		}
+		main <- rep_len(main, n)
 		y <- c(y, rep("", n))[1:n]
 
 		for (i in 1:n) {
@@ -397,7 +409,7 @@ setMethod("plet", signature(x="SpatVectorCollection"),
 			if (popup[i]) {
 				pop <- popUp(v)
 			} 
-			lab <- getLabel(x, label)
+			lab <- getLabel(v, label[i])
 			if (y[i] == "") { # no legend
 				icols <- .getCols(nrow(v), cols[[i]])
 				if (g == "polygons") {
@@ -414,16 +426,10 @@ setMethod("plet", signature(x="SpatVectorCollection"),
 			} else {
 		
 				field <- y[i]
-				if (is.numeric(field)) {
-					field <- round(field)
-					stopifnot((field > 0) && (field <= ncol(x[i])))
-					field <- names(x[i])[field]
-				}
 				stopifnot(field %in% names(x[i]))
 				xy <- x[i][field]
 				vals <- values(xy)[,1]
 
-				main <- rep_len(main, n) 
 				legend <- rep_len(legend, n) 
 				if (!is.null(type)) type <- rep_len(type, n)
 				if (!is.null(breaks)) breaks <- rep_len(breaks, n)
@@ -457,7 +463,11 @@ setMethod("plet", signature(x="SpatVectorCollection"),
 					leg <- .get_leg(vals, type=type, dig.lab=3, cols=cols[[i]], breaks=breaks[i], breakby=breakby[i], sort=sort[i], reverse=reverse[i], ...)
 					pop <- lab <- NULL
 					if (isTRUE(popup[i])) pop <- popUp(x[i])
-					if (isTRUE(label[i])) lab <- vals
+					if (isTRUE(label[i])) {
+						lab <- vals
+					} else {
+						lab <- getLabel(v, label[i])
+					}
 					if (g == "polygons") {
 						map <- leaflet::addPolygons(map, data=v, weight=lwd[i], dashArray=lty[i], 
 							label=lab, group=nms[i], fillColor=leg$main_cols, opacity=alpha[2], fillOpacity=alpha[1], col=border[i], popup=pop, ...)
@@ -471,10 +481,9 @@ setMethod("plet", signature(x="SpatVectorCollection"),
 					}
 					if ((!is.null(legend[i])) && (!is.null(leg))) {
 						if (leg$legend_type != "") {
-							main <- gsub("\n", "</br>", main[i])
-							op = ifelse(g == "polygons", alpha[i], max(0.5, 1))
+							op = ifelse(g == "polygons", alpha[1], 1)
 							map <- leaflet::addLegend(map, position=legend[i], colors=leg$leg$fill, 
-									labels=as.character(leg$leg$legend), opacity=op, title=main[i])
+									labels=as.character(leg$leg$legend), opacity=op, title=gsub("\n", "</br>", main[i]))
 						}
 					}
 				}
@@ -502,12 +511,12 @@ setMethod("polys", signature(x="leaflet"),
 			alpha[1] <- fill
 		}
 
-		label <- getLabel(x, label)
-
 		alpha <- pmax(0, pmin(1, rep_len(alpha, 2)))
 
 		if (inherits(y, "SpatVector")) {
 			if (nrow(y) == 0) return(x)
+			label <- getLabel(y, label)
+			popup <- if (isTRUE(popup[1])) popUp(y) else NULL
 			y <- makelonlat(y)
 			if (geomtype(y) != "polygons") {
 				error("polys", "SpatVector y must have polygons geometry")
@@ -547,9 +556,10 @@ setMethod("polys", signature(x="leaflet"),
 			if (!is.null(label)) label <- rep_len(label, n)
 
 			for (i in 1:length(nms)) {
-				x <- leaflet::addPolygons(x, data=y[i], weight=lwd[i], dashArray=lty[i], fillColor=cols[i], 
-					fillOpacity=alpha[1], col=border[i], opacity=alpha[2], popup=popup[i], 
-					label=label[i], group=nms[i], ...)			
+				yi <- makelonlat(y[i])
+				x <- leaflet::addPolygons(x, data=yi, weight=lwd[i], dashArray=lty[i], fillColor=cols[i], 
+					fillOpacity=alpha[1], col=border[i], opacity=alpha[2], popup=if (isTRUE(popup[i])) popUp(yi), 
+					label=getLabel(yi, label[i]), group=nms[i], ...)			
 			}
 			collapse=FALSE
 			leaflet::addLayersControl(x, overlayGroups = nms, options = leaflet::layersControlOptions(collapsed=collapse))
@@ -564,15 +574,10 @@ setMethod("lines", signature(x="leaflet"),
 	function(x, y, field="", col, lwd=2, lty=NULL, alpha=1, label=NULL, popup=FALSE, legend="bottomright", ...)  {
 
 		alpha <- max(0, min(1, alpha))
-		if (popup) {
-			popup=popUp(y)
-		} else {
-			popup <- NULL
-		}		
-		label <- getLabel(x, label)
-
 		if (inherits(y, "SpatVector")) {
 			if (nrow(y) == 0) return(x)
+			popup <- if (isTRUE(popup[1])) popUp(y) else NULL
+			label <- getLabel(y, label)
 			y <- makelonlat(y)
 			if (!(geomtype(y) %in% c("lines", "polygons"))) {
 				error("lines", "SpatVector y must have either lines or polygons geometry")
@@ -606,9 +611,13 @@ setMethod("lines", signature(x="leaflet"),
 			lwd <- rep_len(lwd, n) 
 			if (is.null(lty)) lty <- ""
 			lty <- rep_len(lty, n) 
+			popup <- rep_len(popup, n) 
+			if (!is.null(label)) label <- rep_len(label, n)
 			for (i in 1:length(nms)) {
-				x <- leaflet::addPolylines(x, data=y[i], weight=lwd[i], dashArray=lty[i], 
-						opacity=alpha, col=cols[i], group=nms[i], ...)
+				yi <- makelonlat(y[i])
+				x <- leaflet::addPolylines(x, data=yi, weight=lwd[i], dashArray=lty[i], 
+						opacity=alpha, col=cols[i], popup=if (isTRUE(popup[i])) popUp(yi), 
+						label=getLabel(yi, label[i]), group=nms[i], ...)
 			}
 			collapse=FALSE
 			leaflet::addLayersControl(x, overlayGroups = nms, options = leaflet::layersControlOptions(collapsed=collapse))
@@ -649,7 +658,7 @@ setMethod("points", signature(x="leaflet"),
 		cols <- .getCols(nrow(y), col)
 		borders <- .getCols(nrow(y), border)
 		alpha <- pmax(0, pmin(1, rep_len(alpha, 2)))
-		label <- getLabel(x, label)
+		label <- getLabel(y, label)
 
 		map <- leaflet::addCircleMarkers(x, data=y, radius=cex, popup=popup, label=label, 
 			opacity=alpha[2], fillColor=cols, fillOpacity=alpha[1], col=borders, weight=lwd, 
@@ -820,13 +829,21 @@ setMethod("plet", signature(x="SpatRaster"),
 		#	legend <- NULL		
 		#}
 		
+		if (length(main) != length(y)) {
+			main <- rep_len(main, nlyr(x))[if (is.character(y)) match(y, names(x)) else y]
+		}
+		if (!panel) {
+			x <- x[[y]]
+			y <- 1:nlyr(x)
+		}
+
 		e <- ext(x)
 		if (is.lonlat(x) && ((e$ymin < -85) || (e$ymax > 85))) {
 			yr1 <- e$ymax - e$ymin
 			e$ymin <- max(e$ymin, -85)
 			e$ymax <- min(e$ymax, 85)
 			yr2 <- e$ymax - e$ymin
-			x <- spatSample(x[[y]], (yr1/yr2) * maxcell, "regular", as.raster=TRUE, warn=FALSE)
+			x <- spatSample(x, (yr1/yr2) * maxcell, "regular", as.raster=TRUE, warn=FALSE)
 			x <- crop(x, e) 
 		}
 		
@@ -835,10 +852,9 @@ setMethod("plet", signature(x="SpatRaster"),
 			p <- make.panel(x, maxcell) #, add)
 			x <- p[[1]]
 			p <- p[[2]]
-			add <- p[[3]]
 			main <- ""
 		} else {
-			x <- spatSample(x[[y]], maxcell, "regular", as.raster=TRUE, warn=FALSE)
+			x <- spatSample(x, maxcell, "regular", as.raster=TRUE, warn=FALSE)
 		}
 
 		if (is.null(map)) {
@@ -881,9 +897,6 @@ setMethod("plet", signature(x="SpatRaster"),
 		}
 
 		main <- gsub("\n", "</br>", main)
-		if (length(main) != length(y)) {
-			main <- rep_len(main, length(x))[y]
-		}
 
 		if (hasRGB) {
 			if (!is.null(stretch)) {
@@ -901,7 +914,9 @@ setMethod("plet", signature(x="SpatRaster"),
 			col <- leg$cols
 		}
 		
-		if (nlyr(x) == 1) {
+		if (hasRGB) {
+			map <- leaflet::addRasterImage(map, x, opacity=alpha, project=notmerc)
+		} else if (nlyr(x) == 1) {
 			if (leg$type == "continuous") {
 				if (!all(hasMinMax(x))) setMinMax(x)
 				if ((inherits(col, "function")) && (!is.null(attr(col, "colorType")))) {
@@ -975,7 +990,10 @@ setMethod("plet", signature(x="SpatRaster"),
 					} else {
 						if (is.null(range)) {
 							range <- minmax(x)
-						} else if (fill_range) {
+						} else if (is.null(dim(range))) {
+							range <- matrix(range, nrow=2, ncol=nlyr(x))
+						}
+						if (fill_range) {
 							x[[i]] <- clamp(x[[i]], range[1,i], range[2,i], values=TRUE)
 						}
 						pal <- leaflet::colorNumeric(col, range[,i], na.color=NA)

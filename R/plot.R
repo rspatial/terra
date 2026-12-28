@@ -116,10 +116,7 @@ setMethod("pairs", signature(x="SpatRaster"),
 	function(x, hist=TRUE, cor=TRUE, use="pairwise.complete.obs",  maxcells=100000, ...) {
 
 		if (nlyr(x) < 2) {
-			error("x must have at least two layers")
-		}
-		if (nlyr(x) < 2) {
-			error("x must have at least two layers")
+			error("pairs", "x must have at least two layers")
 		}
 
 		panelhist <- function(x,...)	{
@@ -202,9 +199,8 @@ setMethod("text", signature(x="SpatRaster"),
 		if (length(labels) != ncell(x)) {
 			labels <- labels[1]
 			if (is.character(labels)) {
-				i <- which(labels == names(x))
-				if (i == 0) {
-					i <- 1
+				if (!(labels %in% names(x))) {
+					error("text", paste(labels, "is not a layer name"))
 				}
 			}
 			x <- x[[labels]]
@@ -509,7 +505,7 @@ setMethod("boxplot", signature(x="SpatRaster"),
 			cn <- colnames(s)
 			if (is.null(cn)) cn <- c("", "")
 			colnames(s)[cn==""] <- c("layer1", "layer2")[cn==""]
-			f <- try(stats::as.formula(paste(cn[1], '~', cn[2])), silent=TRUE)
+			f <- try(stats::as.formula(paste0("`", cn[1], "` ~ `", cn[2], "`")), silent=TRUE)
 			if (inherits(f, "try-error")) {
 				colnames(s) <- c("layer1", "layer2")
 				f <- layer1 ~ layer2
@@ -580,7 +576,7 @@ map.pal <- function(name, n=50, ...) {
 		}
 	} else if (name == "random") {
 		if (n > 433) {
-			warning("map.pal", "you cannot get > 433 random colors; using n=433 instead")
+			warn("map.pal", "you cannot get > 433 random colors; using n=433 instead")
 			n <- 433
 		}
 		s <- sample(grDevices::colors()[grep('gr(a|e)y', grDevices::colors(), invert = TRUE)], n)

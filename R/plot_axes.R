@@ -18,7 +18,7 @@ zebra <- function(cex=1, x=NULL, y=NULL, width=NULL, col=c("black", "white")) {
 		#x = graphics::.grid.at(1L, NULL, log=FALSE, equilogs=TRUE, axp=par("xaxp"), usr2=par("usr")[1:2])
 	} 
 	if (is.null(y)) {
-		y <- g.grid.at(2L, NULL, axp=graphics::par("yaxp"), usr2=graphics::par("usr")[1:2])
+		y <- g.grid.at(2L, NULL, axp=graphics::par("yaxp"), usr2=graphics::par("usr")[3:4])
 		#y = graphics:::.grid.at(2L, NULL, log=FALSE, equilogs=TRUE, axp=par("yaxp"), usr2=par("usr")[1:2])
 	}
 	
@@ -67,15 +67,15 @@ retro_labels <- function(x, lat=TRUE) {
 		a <- abs(w)
 	}
 
-	if ((length(x) > 1) && (min(diff(x)) <= 1/120)) {
-		d <- floor(a)
-		m <- floor(60 * (a - d))
-		s <- round(3600 * (a - d - m/60))
+	# round first, to avoid labels with 60 minutes or 60 seconds
+	if ((length(x) > 1) && (min(abs(diff(x))) <= 1/120)) {
+		s <- round(3600 * a)
 	} else {
-		d <- floor(a)
-		m <- round(60 * (a - d))
-		s <- 0
+		s <- 60 * round(60 * a)
 	}
+	d <- s %/% 3600
+	m <- (s %% 3600) %/% 60
+	s <- s %% 60
 
 	i <- (s == 0) & (m == 0)
 	j <- (s == 0) & (m != 0)
@@ -203,12 +203,12 @@ retro_labels <- function(x, lat=TRUE) {
 			} else {
 				i <- (!is.na(xat)) & (xat >= usr[1]) & (xat <= usr[2])
 				y$at <- xat[i]
-				xlab <- xlab[i]
+				xlabi <- xlab[i]
 			}
 			if (is.null(xlab)) {
 				y$labels <- if (retro) retro_labels(y$at, lat=FALSE) else y$at
 			} else {
-				y$labels <- xlab
+				y$labels <- if (is.null(xat)) xlab else xlabi
 			}
 			y$pos <- ifelse(s==1, usr[3], usr[4])
 
@@ -229,12 +229,12 @@ retro_labels <- function(x, lat=TRUE) {
 			} else {
 				i <- (!is.na(yat)) & (yat >= usr[3]) & (yat <= usr[4])
 				y$at <- yat[i]
-				ylab <- ylab[i]
+				ylabi <- ylab[i]
 			}
 			if (is.null(ylab)) {
 				y$labels <- if (retro) retro_labels(y$at, lat=TRUE) else y$at
 			} else {
-				y$labels <- ylab
+				y$labels <- if (is.null(yat)) ylab else ylabi
 			}
 			y$pos <- ifelse(s==2, usr[1], usr[2])
 
