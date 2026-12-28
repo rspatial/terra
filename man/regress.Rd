@@ -38,7 +38,7 @@ Run a regression model for each cell of a SpatRaster. The independent variable c
 }}
 \item{formula}{regression formula. For the \code{numeric} and \code{SpatRaster} methods the default is \code{y ~ x}; you can add additional terms such as \code{I(x^2)}. For the \code{data.frame} method the default (when \code{formula=NULL}) is \code{y ~ .}, expanding to all columns of \code{x}; you can also pass a custom formula whose right-hand side references the column names of \code{x} (the left-hand side is ignored).}
 \item{na.rm}{logical. If \code{TRUE}, layers with \code{NA} response in a given cell are dropped before fitting. A cell whose remaining row count drops below the number of regression coefficients yields all \code{NA}s.}
-\item{cores}{positive integer. If \code{cores > 1}, a 'parallel' package cluster with that many cores is created and used. You can also supply a cluster object.}
+\item{cores}{positive integer. If \code{cores > 1}, a 'parallel' package cluster with that many cores is created and used. You can also supply a cluster object. This is only used if \code{x} is a SpatRaster and \code{formula} has other terms than \code{x} and powers such as \code{I(x^2)}}
 \item{filename}{character. Output filename}
 \item{overwrite}{logical. If \code{TRUE}, \code{filename} is overwritten}
 \item{...}{list with named options for writing files as in \code{\link{writeRaster}}}
