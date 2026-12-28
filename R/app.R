@@ -33,11 +33,11 @@ export_args <- function(cores, ..., caller="app") {
 	vals <- list(...)
 	if (length(vals) < 1) return(NULL)
 	nms <- names(vals)
-	if (any(nms == "")) {
+	if (is.null(nms) || any(nms == "")) {
 		error(caller, "additional arguments must be named when using multiple cores")
 	}
 	for (i in seq_along(vals)) {
-		assign(nms[i], force(vals[i])) 
+		assign(nms[i], vals[[i]])
 	}
 	parallel::clusterExport(cores, nms, envir=environment())
 }
@@ -114,7 +114,8 @@ function(x, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())  {
 		}
 	}
 	trans <- FALSE
-	if (NCOL(r) > 1) {
+	# is.matrix, because NCOL(r) is 1 if there is a single test cell
+	if (is.matrix(r) && ((ncol(r) > 1) || ((ntest == 1) && (nrow(r) > 1)))) {
 		#? if ((ncol(r) %% ntest) == 0) {
 		if (ncol(r) == ntest) {
 			nlyr(out) <- nrow(r)
@@ -190,78 +191,22 @@ function(x, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())  {
 
 
 
-.app_test_stack <- function(v, fun, ncols, ...) {
+.app_test_stack <- function(v, fun, ...) {
 # figure out the shape of the output
-	nms = ""
+	nms <- NULL
 	nr <- nrow(v[[1]])
 	v <- lapply(v, as.vector)
 	v <- do.call(cbind, v)
+	# if fun returns more than one value, apply returns a matrix with a column for each row of v
 	r <- apply(v, 1, fun, ...)
-	if (inherits(r, "try-error")) {
-		nl <- -1
-	}
-
-	trans <- FALSE
-	if (NCOL(r) > 1) {
-		#? if ((ncol(r) %% nc) == 0) {
-		if (ncol(r) == ncols) {
-			nl <- nrow(r)
-			trans <- TRUE
-		} else if (nrow(r) == ncols) {
-			nl <- ncol(r)
-		} else {
-			error("app", "cannot handle 'fun'")
-		}
-	} else if (length(r) >= nr) {
-		if ((length(r) %% nr) == 0) {
-			nl <- length(r) / nr
-		} else {
-			nl <- -1
-		}
+	trans <- is.matrix(r)
+	if ((!is.list(r)) && (length(r) >= nr) && ((length(r) %% nr) == 0)) {
+		nl <- length(r) / nr
 	} else {
 		nl <- -1
 	}
-	if (is.matrix(r)) {
-		nms <- colnames(r)
-	}
-	list(nl=nl, trans=trans, names=nms)
-}
-
-
-
-.app_test_stack <- function(v, fun, ncols, ...) {
-# figure out the shape of the output
-	nms = ""
-	nr <- nrow(v[[1]])
-	v <- lapply(v, as.vector)
-	v <- do.call(cbind, v)
-	r <- apply(v, 1, fun, ...)
-	if (inherits(r, "try-error")) {
-		nl <- -1
-	}
-
-	trans <- FALSE
-	if (NCOL(r) > 1) {
-		#? if ((ncol(r) %% nc) == 0) {
-		if (ncol(r) == ncols) {
-			nl <- nrow(r)
-			trans <- TRUE
-		} else if (nrow(r) == ncols) {
-			nl <- ncol(r)
-		} else {
-			error("app", "'fun' is not appropriate")
-		}
-	} else if (length(r) >= nr) {
-		if ((length(r) %% nr) == 0) {
-			nl <- length(r) / nr
-		} else {
-			nl <- -1
-		}
-	} else {
-		nl <- -1
-	}
-	if (is.matrix(r)) {
-		nms <- colnames(r)
+	if (trans && (nrow(r) == nl)) {
+		nms <- rownames(r)
 	}
 	list(nl=nl, trans=trans, names=nms)
 }
@@ -290,12 +235,10 @@ function(x, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())  {
 	on.exit(readStop(x))
 
 	v <- lapply(1:length(x), function(i) readValues(x[i], round(0.51*nrx), 1, 1, ncx, mat=TRUE))
-	test <- .app_test_stack(v, fun, ncx, ...)
-	if (test$nl < 1) error("app", "cannot find 'fun'")
+	test <- .app_test_stack(v, fun, ...)
+	if (test$nl < 1) error("app", "'fun' is not appropriate")
 	out <- rast(x[1], nlyrs=test$nl)
-	if (length(test$names == test$nl)) {
-		if (is.null(wopt$names)) wopt$names <- test$names
-	}
+	if (is.null(wopt$names)) wopt$names <- test$names
 
 	nc <- (nlyr(x[1]) * length(x)) / nlyr(out)
 	nc <- ifelse(nc > 1, ceiling(nc), 1) * 3
@@ -321,7 +264,7 @@ function(x, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())  {
 			icsz <- max(min(100, ceiling(b$nrows[i] / ncores)), b$nrows[i])
 			r <- parallel::parRapply(cores, v, fun, ..., chunk.size=icsz)
 			if (test$trans) {
-				r <- t(r)
+				r <- matrix(r, nrow=nrow(v), byrow=TRUE)
 			}
 			writeValues(out, r, b$row[i], b$nrows[i])
 

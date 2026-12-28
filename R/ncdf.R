@@ -15,7 +15,7 @@
 
 	ncols <- nc$var[[zvar]]$dim[[dims[1]]]$len
 	nrows <- nc$var[[zvar]]$dim[[dims[2]]]$len
-	if (!(ncol(x) == ncols) & (nrow(x) == nrows)) {
+	if (!((ncol(x) == ncols) && (nrow(x) == nrows))) {
 		warn("rast", "GDAL did not find an extent. Cells not equally spaced?")
 		return(x)
 	}
@@ -280,6 +280,7 @@ get_time_vars <- function(y) {
 				}
 				
 				zname <- depthName(y)
+				if (zname == "") zname <- "depth"
 				zunit <- depthUnit(y) 
 				if (zunit == "") zunit <- "unknown"
 				zdim <- ncdf4::ncdim_def(zname, zunit, udv, unlim=FALSE, create_dimvar=TRUE)
@@ -397,7 +398,7 @@ get_time_vars <- function(y) {
 	opt <- spatOptions()
 
 	bsteps <- blocks(rast(x[[1]], nlyr=sum(nlyr(x))), 4)
-	if (bsteps$n > opt$progress) {
+	if ((opt$progress > 0) && (bsteps$n > opt$progress)) {
 		progress <- TRUE
 		pb <- utils::txtProgressBar(0, bsteps$n) 
 		pcnt <- 0

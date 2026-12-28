@@ -1222,6 +1222,7 @@ RCPP_MODULE(spat){
 
 		.method("get_crs", &SpatRasterStack::getSRS)
 		.property("names", &SpatRasterStack::get_names, &SpatRasterStack::set_names)
+		.method("set_layernames", &SpatRasterStack::set_layernames)
 		.property("long_names", &SpatRasterStack::get_longnames, &SpatRasterStack::set_longnames)
 		.property("units", &SpatRasterStack::get_units, &SpatRasterStack::set_units)
 		.method("add", &SpatRasterStack::push_back)

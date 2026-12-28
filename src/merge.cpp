@@ -782,7 +782,12 @@ SpatRaster SpatRasterCollection::morph(SpatRaster &x, SpatOptions &opt) {
 			}
 			std::string method = call ? "near" : "bilinear";
 			SpatRaster temp = ds[i].warper(g, "", method, false, false, false, topt);
-			out.addSource(temp, false, topt);
+			if (temp.hasError()) {
+				out.setError(temp.getError());
+				return out;
+			}
+			// not addSource because "out" does not have a source at first
+			out.source.insert(out.source.end(), temp.source.begin(), temp.source.end());
 		}
 	}
 

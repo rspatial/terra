@@ -12,6 +12,12 @@ setMethod("fillTime", signature(x="SpatRaster"),
 		if (any(table(tm)>1)) {
 			error("fillTime", "duplicate time values")
 		}
+		if (length(tm) < 2) { # nothing to fill
+			if (filename != "") {
+				return(writeRaster(x, filename, ...))
+			}
+			return(x)
+		}
 		if (is.unsorted(tm)) {
 			warn("mergeTimelines", "sorting layers")
 			ord <- order(tm)
@@ -85,7 +91,7 @@ setMethod("mergeTime", signature(x="SpatRasterDataset"),
 		b <- (!is.na(z)) + 0
 		y <- apply(b, 1, function(i) paste(i, collapse=""))
 		r <- rep(1, length(y))
-		for (i in 2:length(y)) {
+		for (i in seq_along(y)[-1]) {
 			if (y[i] == y[i-1]) {
 				r[i] <- r[i-1]
 			} else {
@@ -94,12 +100,12 @@ setMethod("mergeTime", signature(x="SpatRasterDataset"),
 		}
 		u <- unique(r)
 		out <- list()
-		d <- apply(b, 2, cumsum) * b
+		d <- matrix(apply(b, 2, cumsum), ncol=ncol(b)) * b
 		for (i in u) {
 			zz <- z[r==i, ,drop=FALSE]
 			dd <- d[r==i, -1, drop=FALSE]
 			tim <- zz[,1]
-			s <- which(colSums(is.na(zz[,-1])) == 0)
+			s <- which(colSums(is.na(zz[,-1,drop=FALSE])) == 0)
 			if (length(s) == 1) {
 				out[[i]] <- x[s][[ dd[,s] ]]
 			} else {

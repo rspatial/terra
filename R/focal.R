@@ -115,7 +115,7 @@ function(x, w=3, fun="sum", ..., na.policy="all", fillvalue=NA, expand=FALSE, si
 			msz <- sum(k)
 		}
 
-		v <- focalValues(x, w, trunc(nrow(x)/2), 1)[ncol(x)/2, ,drop=FALSE]
+		v <- focalValues(x, w, max(1, trunc(nrow(x)/2)), 1)[max(1, trunc(ncol(x)/2)), ,drop=FALSE]
 		if (dow) {
 			if (any(is.na(m))) {
 				v <- v[,k,drop=FALSE] * mm
@@ -181,18 +181,17 @@ function(x, w=3, fun="sum", ..., na.policy="all", fillvalue=NA, expand=FALSE, si
 			transp <- TRUE
 			nms <- rownames(test)
 			if (nl > 1) {
-				nms <- paste0(rep(names(x), each=nl), "_", rep(nms, nl))
+				if (is.null(nms)) nms <- 1:length(test)
+				nms <- paste0(rep(names(x), each=length(nms)), "_", rep(nms, nl))
 			}
 		} else if (isTRUE(ncol(test) > 1)) {
 			nms <- colnames(test)
 			if (nl > 1) {
-				nms <- paste0(rep(names(x), each=nl), "_", rep(nms, nl))
+				if (is.null(nms)) nms <- 1:length(test)
+				nms <- paste0(rep(names(x), each=length(nms)), "_", rep(nms, nl))
 			}
 		} else {
 			nms <- names(x)
-			if (nl > 1) {
-				nms <- paste0(rep(names(x), each=nl), "_", rep(1:length(test), nl))
-			}
 		}
 		if (length(nms) == nlyr(out)) {
 			names(out) <- nms
@@ -246,11 +245,11 @@ function(x, w=3, fun="sum", ..., na.policy="all", fillvalue=NA, expand=FALSE, si
 					}
 					
 					if (na.only) {
-						k <- !is.na(mv)
+						kv <- !is.na(mv)
 					} else {
-						k <- is.na(mv)
+						kv <- is.na(mv)
 					}
-					v[k] <- mv[k]
+					v[kv] <- mv[kv]
 				}
 				if (nl > 1) {
 					if (outnl > 1) {
@@ -316,7 +315,7 @@ function(x, w=3, fun=mean, ..., na.policy="all", fillvalue=NA, pad=FALSE, padval
 
 	opt <- spatOptions()
 	halfway <- floor(w[3]/2)
-	v <- lapply(1:w[3], function(i) focalValues(x[[i]], w[1:2], trunc(nrow(x)/2), 1)[ncol(x)/2, ,drop=FALSE])
+	v <- lapply(1:w[3], function(i) focalValues(x[[i]], w[1:2], max(1, trunc(nrow(x)/2)), 1)[max(1, trunc(ncol(x)/2)), ,drop=FALSE])
 	v <- t(do.call(cbind, v))
 	if (dow) {
 		if (rna) {
@@ -368,7 +367,7 @@ function(x, w=3, fun=mean, ..., na.policy="all", fillvalue=NA, pad=FALSE, padval
 		if (expand) {
 			v <- list(matrix(x[[1]]@pntr$focalValues(w, fillvalue, b$row[i]-1, b$nrows[i], opt), ncol=nc))
 			v <- do.call(rbind, rep(v, halfway+1))
-			for (k in 2:(1+halfway)) {
+			for (k in seq_len(halfway)+1) {
 				v <- rbind(v,  matrix(x[[k]]@pntr$focalValues(w, fillvalue, b$row[i]-1, b$nrows[i], opt), ncol=nc))
 			}
 		} else if (pad) {
@@ -389,13 +388,14 @@ function(x, w=3, fun=mean, ..., na.policy="all", fillvalue=NA, pad=FALSE, padval
 		}
 		for (j in startlyr:endlyr) {
 			if (j > startlyr) {
-				v <- v[-c(1:nread), ]
+				v <- v[-c(1:nread), ,drop=FALSE]
 				k <- j + halfway
+				if (k > nl) last <- v[(nrow(v)-nread+1):nrow(v), ,drop=FALSE]
 				if (k > nl) {
 					if (pad) {
 						v <- rbind(v, matrix(padvalue, nrow=nread, ncol=ncol(v)))
 					} else {
-						v <- rbind(v, v[(nrow(v)-nread):nrow(v), ])
+						v <- rbind(v, last)
 					}
 				} else {
 					v <- rbind(v, matrix(x[[k]]@pntr$focalValues(w, fillvalue, b$row[i]-1, b$nrows[i], opt), ncol=ncol(v)))
@@ -403,7 +403,7 @@ function(x, w=3, fun=mean, ..., na.policy="all", fillvalue=NA, pad=FALSE, padval
 			}
 			if (dow) {
 				if (rna) {
-					vout <- apply(v[kna,] * m, 2, fun, ...)
+					vout <- apply(v[kna,,drop=FALSE] * m, 2, fun, ...)
 				} else {
 					vout <- apply(v * m, 2, fun, ...)
 				}
@@ -503,7 +503,7 @@ function(x, w=3, fun, ..., fillvalue=NA, silent=TRUE, filename="", overwrite=FAL
 			}
 			v <- fun(v, ..., ni=b$nrows[i]*nc, nw=msz)
 			if (nl > 1) {
-				if (outnl > 1) {
+				if (is.matrix(v)) {
 					vv <- rbind(vv, v)
 				} else {
 					vv <- c(vv, v)
@@ -683,10 +683,11 @@ function(x, w=3, fun="ols", ..., fillvalue=NA, filename="", overwrite=FALSE, wop
 	} else {
 		# need to test
 		X <- matrix(sample(msz * (nl-1), replace=TRUE), ncol=nl-1)
+		if (nl == 2) X <- as.vector(X)
 		if (weighted) {
-			out <- fun(1:msz, X, weights=weights, ...)
+			out <- fun(X, 1:msz, weights=weights, ...)
 		} else {
-			out <- fun(1:msz, X, ...)		
+			out <- fun(X, 1:msz, ...)
 		}
 		outnl <- length(out)
 		if (is.null(wopt$names) && (length(names(out)) == outnl)) {
@@ -695,7 +696,7 @@ function(x, w=3, fun="ols", ..., fillvalue=NA, filename="", overwrite=FALSE, wop
 	}
 	out <- rast(x, nlyr=outnl)
 	
-	b <- writeStart(out, filename, n=msz+2, sources=sources(x), wopt=wopt)
+	b <- writeStart(out, filename, overwrite, n=msz+2, sources=sources(x), wopt=wopt)
 	ry <- x[[1]]
 	rx <- x[[-1]]
 
@@ -725,7 +726,7 @@ function(x, w=3, fun="ols", ..., fillvalue=NA, filename="", overwrite=FALSE, wop
 			for (j in 1:(nl-1)) {
 				X[[j]] <- focalValues(rx[[j]], w, b$row[i], b$nrows[i], fillvalue)
 				if (hasnam) {
-					X[[j]] <- X[[j]][,k]
+					X[[j]] <- X[[j]][,k,drop=FALSE]
 				}
 			}
 			v <- list()
@@ -842,13 +843,12 @@ function(x, w=3, fun, ..., fillvalue=NA, filename="", overwrite=FALSE, wopt=list
 	}
 	if (is.null(wopt$names )) {
 		wopt$names <- colnames(test)
-		wopt$overwrite <- overwrite
 	}
 
 	outnl <- (nlyr(x) - 1) * length(test)
 	out <- rast(x, nlyr=outnl)
 
-	b <- writeStart(out, filename, n=msz+2, sources=sources(x), wopt=wopt)
+	b <- writeStart(out, filename, overwrite, n=msz+2, sources=sources(x), wopt=wopt)
 
 	for (i in 1:b$n) {
 		v <- list()

@@ -168,7 +168,7 @@ make_extract_index <- function(v, vmx, name="i") {
 	} else {
 		rc <- rowColFromCell(x, i)
 		e <- ext_from_rc(x, min(rc[,1]), max(rc[,1]), min(rc[,2]), max(rc[,2]))
-		x <- x[unique(lyrs)]
+		x <- x[[unique(lyrs)]]
 		crop(x, e)
 	}
 }
@@ -261,7 +261,7 @@ setMethod("[", c("SpatRaster", "ANY", "ANY", "ANY"),
 			if (inherits(i, "SpatVector")) {
 				return(.extract_spatvector(x, i, drop))
 			}
-			if (inherits(i, "SpatVector")) {
+			if (inherits(i, "SpatExtent")) {
 				return(.extract_spatextent(x, i, drop))
 			}
 

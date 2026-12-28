@@ -96,7 +96,7 @@ rasterize_points <- function(x, y, values, fun="last", background=NA, update=FAL
 					i <- na.omit(i)
 				}
 				if (length(i) > 0) {
-					i[i]
+					i[1]
 				} else {
 					NA
 				}
@@ -142,8 +142,16 @@ rasterize_points <- function(x, y, values, fun="last", background=NA, update=FAL
 	g <- cellFromXY(y, x)
 	i <- which(!is.na(g))
 	g <- g[i]
-	if (length(g) == 0) {
-		return(r)
+	if (length(g) == 0) { # no points on the raster
+		if (update) {
+			if (filename != "") {
+				return(writeRaster(y, filename, overwrite=overwrite, wopt=wopt))
+			}
+			return(deepcopy(y))
+		}
+		if (is.null(wopt$names)) wopt$names <- cnms
+		if (has_levels) levels(r) <- levs
+		return(init(r, background, filename=filename, overwrite=overwrite, wopt=wopt))
 	}
 	values <- values[i, ,drop=FALSE]
 
@@ -210,8 +218,8 @@ setMethod("rasterize", signature(x="matrix", y="SpatRaster"),
 			x <- lapply(split(data.frame(x), by), as.matrix)
 			values <- split(values, by)
 
-			out <- rast(lapply(1:length(x), function(i) rasterize(x[[i]], y, values[[i]], fun=fun, background=background, update=update)))
-			names(out) <- unique(by)
+			out <- rast(lapply(1:length(x), function(i) rasterize(x[[i]], y, values[[i]], fun=fun, ..., background=background, update=update)))
+			names(out) <- names(x)
 			if (filename != "") {
 				out <- writeRaster(out, filename, overwrite=overwrite, wopt=wopt)
 			}
@@ -285,7 +293,10 @@ setMethod("rasterize", signature(x="SpatVector", y="SpatRaster"),
 			# also allow for multiple columns to multiple layers
 			xy <- crds(x)
 			if (field[1] == "") {
-				values <- matrix(1, ncol=1, nrow=nrx)
+				values <- matrix(rep_len(values, nrx), ncol=1)
+				if (nrow(xy) != nrx) { # multi-points
+					values <- values[geom(x)[,1], ,drop=FALSE]
+				}
 			} else if (field[1] != "") {
 				values <- x[, field, drop=TRUE]
 				if (nrow(xy) != nrx) { # multi-points

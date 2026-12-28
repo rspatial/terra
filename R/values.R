@@ -95,7 +95,7 @@ function(x, row=1, nrows=nrow(x), col=1, ncols=ncol(x), mat=FALSE, dataframe=FAL
 
 setMethod("readValues", signature(x="SpatRasterDataset"),
 	function(x, row=1, nrows=nrow(x), col=1, ncols=ncol(x), mat=FALSE, dataframe=FALSE, ...) {
-		lapply(1:length(x), function(i) readValues(x[i], row, nrows, 1, ncols, mat=mat, dataframe=dataframe, ...))
+		lapply(1:length(x), function(i) readValues(x[i], row, nrows, col, ncols, mat=mat, dataframe=dataframe, ...))
 	}
 )
 
@@ -166,7 +166,7 @@ setMethod("setValues", signature("SpatRaster"),
 			d <- dim(values)
 			if (!all(d == c(ncell(x), nl))) {
 				ncx <- ncol(x)
-				if ((d[1] == nrow(x)) && ((d[2] %% nl*ncx) == 0)) { 
+				if ((d[1] == nrow(x)) && (((d[2] %% (nl*ncx)) == 0) || (d[2] == ncx))) { 
 					# raster-shaped matrix 
 					if (ncx < d[2]) {
 						values <- mtrans(values, ncx)
@@ -565,7 +565,8 @@ setMethod("identical", signature(x="SpatRaster", y="SpatRaster"),
 		a <- isTRUE(all.equal(x, y, maxcell=0))
 		if (a && hasValues(x))  {
 			v <- unique(unlist(unique(x - y) ))
-			a <- identical(v, 0)
+			# there are no values if all cells are NA
+			a <- all(v == 0)
 			if (a) {
 				v <- unique(unlist(unique(is.na(x) - is.na(y)) ))
 				a <- all(v == 0)
@@ -584,7 +585,7 @@ setMethod("identical", signature(x="SpatExtent", y="SpatExtent"),
 
 setMethod("identical", signature(x="SpatVector", y="SpatVector"),
 	function(x, y) {
-		all.equal(x, y)
+		isTRUE(all.equal(x, y))
 	}
 )
 

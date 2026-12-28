@@ -190,6 +190,10 @@ setReplaceMethod("[", c("SpatRasterDataset", "numeric", "missing"),
 		}
 		stopifnot(inherits(value, "SpatRaster"))
 		i <- sort(i)
+		if (length(x) > 0) {
+			# copy, to not change the original object 
+			x@pntr <- x@pntr$subset((1:length(x)) - 1)
+		}
 		for (j in i) {
 			if (j == (length(x)+1)) {
 				x@pntr$add(value@pntr, "", "", "", FALSE)
@@ -255,7 +259,7 @@ function(x, i, j, drop=TRUE) {
 
 setMethod("[", c("SpatRasterDataset", "logical", "missing"),
 function(x, i, j,drop=TRUE) {
-	i <- positive_indices(j, length(x))
+	i <- positive_indices(i, length(x))
 	x[i, drop=drop]
 })
 
@@ -404,6 +408,7 @@ function(x, i, j, ... ,drop=TRUE) {
 
 setMethod("add<-", signature("SpatRasterCollection", "SpatRaster"),
 	function(x, value) {
+		x@pntr <- x@pntr$deepcopy()
 		x@pntr$add(value@pntr, "")
 		messages(x, "add")
 	}
@@ -412,7 +417,10 @@ setMethod("add<-", signature("SpatRasterCollection", "SpatRaster"),
 
 setMethod("add<-", signature("SpatRasterDataset", "SpatRaster"),
 	function(x, value) {
-		x@pntr$add(value@pntr, "")
+		if (length(x) > 0) { # copy
+			x@pntr <- x@pntr$subset((1:length(x)) - 1)
+		}
+		x@pntr$add(value@pntr, varnames(value)[1], longnames(value)[1], units(value)[1], FALSE)
 		messages(x, "add")
 	}
 )

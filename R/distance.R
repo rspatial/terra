@@ -291,6 +291,7 @@ setMethod("bestMatch", signature(x="SpatRaster", y="matrix"),
 		if (!(all(colnames(y) %in% names(x)) && (all(names(x) %in% colnames(y))))) {
 			error("bestMatch", "names of x and y must match")
 		}
+		y <- y[, names(x), drop=FALSE]
 		
 		if (inherits(fun, "character")) {
 			fun <- match.arg(tolower(fun), c("abs", "squared"))
@@ -306,7 +307,7 @@ setMethod("bestMatch", signature(x="SpatRaster", y="matrix"),
 			levels(out) <- data.frame(ID=1:nrow(y), label=labels)
 		}
 		if (filename!="") {
-			out <- writeRaster(out, filename, wopt=wopt)
+			out <- writeRaster(out, filename, overwrite=overwrite, wopt=wopt)
 		}
 		out
 	}
@@ -316,7 +317,7 @@ setMethod("bestMatch", signature(x="SpatRaster", y="matrix"),
 setMethod("bestMatch", signature(x="SpatRaster", y="SpatVector"),
 	function(x, y, labels=NULL, fun="squared", ..., filename="", overwrite=FALSE, wopt=list()) {
 		y <- as.matrix(extract(x, y, fun="mean", ..., na.rm=TRUE, ID=FALSE))
-		bestMatch(x, y, labels=labels, fun=fun, filename=filename, ...)
+		bestMatch(x, y, labels=labels, fun=fun, filename=filename, overwrite=overwrite, wopt=wopt)
 	}
 )
 
@@ -326,13 +327,11 @@ setMethod("bestMatch", signature(x="SpatRaster", y="data.frame"),
 		if (!(all(names(y) %in% names(x)) && (all(names(x) %in% names(y))))) {
 			error("bestMatch", "names of x and y must match")
 		}
-#		y <- y[, names(x), drop=FALSE]
-		i <- unique(sapply(y, class))
-		if (any(i != "numeric")) {
+		if (!all(sapply(y, is.numeric))) {
 			error("bestMatch", "all values in y must be numeric")
 		}
 		y <- as.matrix(y)
-		bestMatch(x, y, labels=labels, fun=fun, filename=filename, ...)
+		bestMatch(x, y, labels=labels, fun=fun, ..., filename=filename, overwrite=overwrite, wopt=wopt)
 	}
 )
 
@@ -377,7 +376,7 @@ setMethod("distValues", signature(x="SpatRaster", y="matrix"),
 		out <- app(x, fun, y=t(y), ...)
 		
 		if (filename!="") {
-			out <- writeRaster(out, filename, wopt=wopt)
+			out <- writeRaster(out, filename, overwrite=overwrite, wopt=wopt)
 		}
 		out
 	}

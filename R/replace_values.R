@@ -230,11 +230,7 @@ make_replace_index <- function(v, vmx, nreps, name="i") {
 
 .replace_spatextent <- function(x, i, value) {
 	if (length(value) > 1) {
-		if (length(value) > nrow(i)) {
-			# could be by layer if NCOL>1?
-			error("`[`", "value is too long")
-		}
-		value <- rep_len(value, length.out=length(i))
+		return(.replace_cell(x, cells(x, i), NA, value))
 	}
 	rasterize(as.polygons(i), x, field=value, update=TRUE)
 }
@@ -243,6 +239,8 @@ make_replace_index <- function(v, vmx, nreps, name="i") {
 .replace_spatraster <- function(x, i, value) {
 	if (inherits(value, "SpatRaster")) {
 		x <- mask(x, i, maskvalues=TRUE)
+		# do not replace other cells that are NA in x
+		value <- mask(value, i, maskvalues=TRUE, inverse=TRUE)
 		cover(x, value)
 	} else {
 		if (NCOL(value) > 1) {

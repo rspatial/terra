@@ -646,6 +646,15 @@ void zonalmeangroup(const std::vector<double> &v,
 }
 
 
+// NaN if any value is NaN. When narm=true, these are not used with NaN values
+inline double zonalmin2(const double &a, const double &b) {
+	return std::isnan(a) ? a : (std::isnan(b) ? b : std::min(a, b));
+}
+
+inline double zonalmax2(const double &a, const double &b) {
+	return std::isnan(a) ? a : (std::isnan(b) ? b : std::max(a, b));
+}
+
 void zonalmin(const std::vector<double> &v,
 		const std::vector<double> &zv,
 		std::vector<std::map<double, double>> &m,
@@ -669,7 +678,7 @@ void zonalmin(const std::vector<double> &v,
 				m[i][z] = v[k];
 				cnt[i][z] = 1;
 			} else {
-				m[i][z] = std::min(v[k], m[i][z]);
+				m[i][z] = zonalmin2(m[i][z], v[k]);
 				cnt[i][z] = 1;
 			}
 		}
@@ -700,7 +709,7 @@ void zonalmingroup(const std::vector<double> &v,
 				m[i][g][z] = v[k];
 				cnt[i][g][z] = 1;
 			} else {
-				m[i][g][z] = std::min(v[k], m[i][g][z]);
+				m[i][g][z] = zonalmin2(m[i][g][z], v[k]);
 				cnt[i][g][z] = 1;
 			}
 		}
@@ -731,7 +740,7 @@ void zonalmax(const std::vector<double> &v,
 				m[i][z] = v[k];
 				cnt[i][z] = 1;
 			} else {
-				m[i][z] = std::max(v[k], m[i][z]);
+				m[i][z] = zonalmax2(m[i][z], v[k]);
 				cnt[i][z] = 1;
 			}
 		}
@@ -763,7 +772,7 @@ void zonalmaxgroup(const std::vector<double> &v,
 				m[i][g][z] = v[k];
 				cnt[i][g][z] = 1;
 			} else {
-				m[i][g][z] = std::max(v[k], m[i][g][z]);
+				m[i][g][z] = zonalmax2(m[i][g][z], v[k]);
 				cnt[i][g][z] = 1;
 			}
 		}

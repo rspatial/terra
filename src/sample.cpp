@@ -390,7 +390,6 @@ std::vector<std::vector<double>> SpatRaster::sampleRegularValues(double size, Sp
 std::vector<double> SpatRaster::sampleRowCol(size_t nr, size_t nc) {
 
 	std::vector<double> out;
-	if (!source[0].hasValues) return (out);
 	if ((nr == 0) || (nc ==0)) {
 		return(out);
 	}
@@ -405,11 +404,11 @@ std::vector<double> SpatRaster::sampleRowCol(size_t nr, size_t nc) {
 
 	std::vector<int64_t> rows, cols;
 
-	double d = nrow()/nr;
+	double d = (double)nrow() / (double)nr;
 	for (size_t i=0; i<nr; i++) {
 		rows.push_back((i + .5) * d);
 	}
-	d = ncol()/nc;
+	d = (double)ncol() / (double)nc;
 	for (size_t i=0; i<nc; i++) {
 		cols.push_back((i + .5) * d);
 	}
@@ -440,7 +439,7 @@ std::vector<std::vector<double>> SpatRaster::sampleRowColValues(size_t nr, size_
 
 std::vector<size_t> sample_replace(size_t size, size_t N, unsigned seed){
 	std::default_random_engine gen(seed);
-	std::uniform_int_distribution<> U(0, N-1);
+	std::uniform_int_distribution<size_t> U(0, N-1);
 	std::vector<size_t> sample;
 	sample.reserve(size);
 	for (size_t i=0; i<size; i++) {
@@ -496,69 +495,26 @@ std::vector<size_t> sample_no_replace(size_t size, size_t N, unsigned seed){
 
 
 std::vector<size_t> sample_no_replace_weights(size_t size, size_t N, std::vector<double> prob, unsigned seed){
-	size_t one = 1;
-	size = std::max(one, std::min(size, N));
+	// Efraimidis & Spirakis (2006). The items with the largest "log(U)/w" are the sample. 
+	// This is equivalent to sequential draws with probabilities proportional to the weights 
+	// of the remaining items. Items with zero (or invalid) weights cannot be drawn.
+	std::mt19937 gen(seed);
+	std::uniform_real_distribution<> U(std::numeric_limits<double>::min(), 1.0);
+	std::vector<std::pair<double, size_t>> keys;
+	keys.reserve(N);
+	for (size_t i=0; i<N; i++) {
+		if (prob[i] > 0) {
+			keys.push_back( {std::log(U(gen)) / prob[i], i} );
+		}
+	}
+	size = std::min(std::max((size_t)1, size), keys.size());
+	std::partial_sort(keys.begin(), keys.begin()+size, keys.end(), std::greater<std::pair<double, size_t>>());
 	std::vector<size_t> sample;
-	std::default_random_engine gen(seed);
-	if (size == N) {
-		sample.resize(size);
-		std::iota(sample.begin(), sample.end(), 0);
-		std::shuffle(sample.begin(), sample.end(), gen);
-		return sample;
+	sample.reserve(size);
+	for (size_t i=0; i<size; i++) {
+		sample.push_back(keys[i].second);
 	}
-
-	std::uniform_int_distribution<> U(0, std::numeric_limits<int>::max());
-	std::unordered_set<size_t> sampleset;
-
-	size_t isize = size;
-	if (size > (0.8 * N)) {
-		isize = N - size;
-		for (double &d : prob) d = 1-d;
-		size_t ssize = isize * (1.1 + isize / N);
-		size_t cnt=0;
-		while (sampleset.size() < isize) {
-			seed = U(gen);
-			std::vector<size_t> s = sample_replace_weights(ssize, N, prob, seed);
-			for (size_t i=0; i<s.size(); i++) {
-				sampleset.insert(s[i]);
-			}
-			cnt++;
-			if (cnt > 10) break;
-		}
-		std::vector<size_t> invsamp;
-		invsamp.insert(invsamp.begin(), sampleset.begin(), sampleset.end());
-		std::sort(invsamp.begin(), invsamp.end());
-		invsamp.push_back(N+1);
-		size_t j=0;
-		sample.reserve(size);
-		for (size_t i=0; i<N; i++) {
-			if (i != invsamp[j]) {
-				sample.push_back(i);
-			} else {
-				j++;
-			}
-		}
-		std::shuffle(sample.begin(), sample.end(), gen);
-
-	} else {
-		size_t ssize = size * (1.1 + size / N);
-		size_t cnt=0;
-		while (sampleset.size() < size) {
-			seed = U(gen);
-			std::vector<size_t> s = sample_replace_weights(ssize, N, prob, seed);
-			for (size_t i=0; i<s.size(); i++) {
-				sampleset.insert(s[i]);
-			}
-			cnt++;
-			if (cnt > 10) break;
-		}
-		sample.insert(sample.begin(), sampleset.begin(), sampleset.end());
-		if (sample.size() > size) {
-			sample.resize(size);
-		};
-	}
-
-	return(sample);
+	return sample;
 }
 
 
@@ -598,10 +554,11 @@ std::vector<std::vector<double>> SpatRaster::sampleRandomValues(double size, boo
 	double nc = ncell();
 	std::vector<size_t> cells;
 	std::vector<double> w;
-	if (replace) {
-		cells = sample((size_t)size, nc, false, w, seed);
-	} else {
-		cells = sample((size_t)size, nc, true, w, seed);
+	cells = sample((size_t)size, nc, replace, w, seed);
+	if (!replace) {
+		// the sampled cells may be ordered
+		std::mt19937 gen(seed);
+		std::shuffle(cells.begin(), cells.end(), gen);
 	}
 
 	std::vector<double> dcells(cells.begin(), cells.end());
@@ -699,6 +656,7 @@ std::vector<std::vector<double>> SpatExtent::sampleRandom(size_t size, bool lonl
 
 std::vector<std::vector<double>> SpatExtent::sampleRegular(size_t size, bool lonlat) {
 	std::vector<std::vector<double>> out(2);
+	double xmax = this->xmax; // may be adjusted below, without changing the extent
 	if (size == 0) return out;
 
 	double r1 = xmax - xmin;

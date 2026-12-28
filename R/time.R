@@ -429,17 +429,20 @@ setMethod("time<-", signature(x="SpatRasterDataset"),
 			if (length(x) != length(value)) {
 				error("time<-", "the list should have the same length as 'x'")
 			}
-			z <- lapply(1:length(x), function(i) { 
-				time(x[i], tstep=tstep[i]) <- value[[i]]
-			})
-			
+			for (i in seq_along(value)) {
+				r <- x[i]
+				time(r, tstep=tstep[i]) <- value[[i]]
+				x[i] <- r
+			}
 		} else {
 			if (length(unique(nlyr(x))) > 1) {
 				error("time<-", "not all SpatRasters have the same number of layers")
 			}
-			z <- lapply(1:length(x), function(i) { 
-				time(x[i], tstep=tstep[i]) <- value
-			})
+			for (i in 1:length(x)) {
+				r <- x[i]
+				time(r, tstep=tstep[i]) <- value
+				x[i] <- r
+			}
 		}
 		x
 	}
@@ -483,6 +486,7 @@ setMethod("depthUnit<-", signature(x="SpatRaster"),
 
 setMethod("depth<-", signature(x="SpatRaster"),
 	function(x, value)  {
+		x@pntr <- x@pntr$deepcopy()
 		if (is.null(value)) {
 			x@pntr$setDepth(0[0])
 			return(x)
@@ -523,6 +527,7 @@ setMethod("units<-", signature(x="SpatRaster"),
 		} else {
 			value <- as.character(value)
 		}
+		x@pntr <- x@pntr$deepcopy()
 		if (! x@pntr$set_units(value)) {
 			error("units<-", "cannot set these  values")
 		}
@@ -540,6 +545,7 @@ setMethod("units", signature(x="SpatRasterDataset"),
 setMethod("units<-", signature(x="SpatRasterDataset"),
 	function(x, value)  {
 		value <- as.character(value)
+		x@pntr <- x@pntr$deepcopy()
 		x@pntr$units <- value
 		return(x)
 	}

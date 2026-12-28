@@ -125,10 +125,11 @@ setMethod("as.character", signature(x="SpatRaster"),
 			crs <- paste0(", crs='", d$authority, ":", d$code, "'")
 		} else {
 			d <- crs(x)
-			crs <- ifelse(d=="", ", crs=''", paste0(", crs='", d, "'"))
+			crs <- ifelse(d=="", ", crs=''", paste0(", crs=", quoted(d)))
 			crs <- gsub("\n[ ]+", "", crs)
 		}
-		nms <- paste0(", names=c('", paste(names(x), collapse="', '"), "')")
+		quoted <- function(s) paste0("'", gsub("'", "\\'", gsub("\\", "\\\\", s, fixed=TRUE), fixed=TRUE), "'")
+		nms <- paste0(", names=c(", paste(quoted(names(x)), collapse=", "), ")")
 		paste0("rast(",
 				"ncols=", ncol(x),
 				", nrows=", nrow(x),
@@ -144,28 +145,43 @@ setMethod("as.character", signature(x="SpatRaster"),
 )
 #eval(parse(text=as.character(s)))
 
-writeSources <- function(x, fsource, ftarget, overwrite, ...) {
+# write or copy each source. Returns the filename for each source, and whether it was
+# written (such that it only has the layers used) or copied.
+writeSources <- function(x, ftarget, overwrite, ...) {
+	fsource <- sources(x)
 	fex <- file.exists(ftarget)
 	if (isFALSE(overwrite) && (any(fex))) {
 		error("wrap", "file(s) exist(s) and 'overwrite=FALSE'")
 	}
-	mem <- fsource == ""
-	for (i in 1:length(mem)) {
+	# not in memory, and not something like a NetCDF subdataset
+	docopy <- file.exists(fsource) & (!dir.exists(fsource))
+	for (i in 1:length(fsource)) {
 		r <- subsetSource(x, i)
-		if (mem[i]) {
-			writeRaster(r, ftarget[i], overwrite=TRUE, ...)
-		} else {
-			ff <- r@pntr$getAllFiles();
+		# the cells outside a window should not be used
+		if (any(window(r))) docopy[i] <- FALSE
+		if (fex[i] && (!isTRUE(overwrite))) next
+		if (docopy[i]) {
+			ff <- r@pntr$getAllFiles()
 			if (length(ff) > 1) {
 				target_noex <- tools::file_path_sans_ext(basename(ftarget[i]))
 				source_noex <- tools::file_path_sans_ext(basename(fsource[i]))
-				fftarget <- file.path(dirname(ftarget[i]), gsub(source_noex, target_noex, basename(ff)))
-				file.copy(ff, fftarget)
+				bff <- basename(ff)
+				j <- startsWith(bff, source_noex)
+				bff[j] <- paste0(target_noex, substring(bff[j], nchar(source_noex)+1))
+				fftarget <- file.path(dirname(ftarget[i]), bff)
 			} else {
-				file.copy(fsource[i], ftarget[i])
+				ff <- fsource[i]
+				fftarget <- ftarget[i]
 			}
+			j <- normalizePath(ff, mustWork=FALSE) != normalizePath(fftarget, mustWork=FALSE)
+			if (!all(file.copy(ff[j], fftarget[j], overwrite=TRUE))) {
+				error("wrap", paste("cannot copy", fsource[i]))
+			}
+		} else {
+			writeRaster(r, ftarget[i], overwrite=TRUE, ...)
 		}
 	}
+	docopy
 }
 
 
@@ -197,7 +213,8 @@ writeSources <- function(x, fsource, ftarget, overwrite, ...) {
 	.set_user_attributes(x, attr(packed, "user_attributes"))
 }
 
-finalizeWrap <- function(x, r, mem) {
+# single: there is one source for all layers
+finalizeWrap <- function(x, r, single) {
 
 	# Keep extent as doubles so wrap/unwrap does not round-trip them through
 	# as.character (15 significant digits). Old PackedSpatRaster objects without
@@ -230,11 +247,13 @@ finalizeWrap <- function(x, r, mem) {
 	v <- depth(x)
 	if (!all(v == 0)) {
 		r@attributes$depth <- v
+		r@attributes$depthname <- depthName(x)
+		r@attributes$depthunit <- depthUnit(x)
 	}
 	
 	v <- varnames(x)
 	if (!all(v == "")) {
-		if (mem) {
+		if (single) {
 			v <- unique(v)
 			if (length(v) == 1) {
 				r@attributes$varnames <- v		
@@ -246,7 +265,7 @@ finalizeWrap <- function(x, r, mem) {
 
 	v <- longnames(x)
 	if (!all(v == "")) {
-		if (mem) {
+		if (single) {
 			v <- unique(v)
 			if (length(v) == 1) {
 				r@attributes$longnames <- v		
@@ -259,45 +278,68 @@ finalizeWrap <- function(x, r, mem) {
 	.pack_user_attributes(x, r)
 }
 
+# the source and band for each layer after calling writeSources
+.cached_sources <- function(xs, filename, copied) {
+	xs$source <- filename[xs$sid]
+	for (i in which(!copied)) {
+		j <- which(xs$sid == i)
+		xs$bands[j] <- seq_along(j)
+	}
+	xs
+}
+
+
 setMethod("wrapCache", signature(x="SpatRaster"),
 	function(x, filename=NULL, path=NULL, overwrite=FALSE, ...) {
 		r <- methods::new("PackedSpatRaster")
 		r@definition <- as.character(x)
 
 		xs <- sources(x, TRUE, TRUE)
-		s <- xs$source
+		s <- sources(x)
+		single <- FALSE
 		if (!is.null(filename)) {
-			if ((length(filename) != 1) && (nrow(xs) != length(filename))) {
+			if ((length(filename) != 1) && (length(s) != length(filename))) {
 				error("wrap", "length(files) does not match the number of sources")
 			}
 			if (any(filename == "")) {
 				error("wrap", "filenames cannot be empty")
 			}
+			if (anyDuplicated(filename)) {
+				error("wrap", "filenames must be unique")
+			}
 			filename <- file.path(normalizePath(dirname(filename), mustWork=TRUE), basename(filename))
 			if (length(filename) == 1) {
-				if (is.logical(overwrite)) {
+				if (is.logical(overwrite) && (!is.na(overwrite))) {
 					writeRaster(x, filename, overwrite=overwrite, ...)
 				} else if (!file.exists(filename)) {
-					writeRaster(x, filename, overwrite=FALSE, ...)				
+					writeRaster(x, filename, overwrite=FALSE, ...)
 				}
+				# all layers are now in a single source
+				single <- TRUE
+				xs <- data.frame(sid=1, source=filename, bands=1:nlyr(x), nlyr=nlyr(x), stringsAsFactors=FALSE)
 			} else {
-				writeSources(x, s, filename, overwrite, ...)
+				xs <- .cached_sources(xs, filename, writeSources(x, filename, overwrite, ...))
 			}
-			xs$source <- filename 
 		} else if (!is.null(path)) {
 			path <- normalizePath(path, mustWork=TRUE)
-			fnames <- file.path(path, basename(s))
-			i <- s == ""
+			fnames <- basename(s)
+			i <- !file.exists(s)
 			if (any(i)) {
-				fnames[i] <- file.path(path, paste0(basename(tempfile()), "_", 1:sum(i), ".tif"))
+				fnames[i] <- paste0(basename(tempfile()), "_", 1:sum(i), ".tif")
 			}
-			writeSources(x, s, fnames, overwrite)
-			xs$source <- fnames 
+			# files in different folders can have the same name, and so can sources with a
+			# different window or band selection
+			i <- duplicated(fnames)
+			if (any(i)) {
+				fnames[i] <- paste0(which(i), "_", fnames[i])
+			}
+			fnames <- file.path(path, fnames)
+			xs <- .cached_sources(xs, fnames, writeSources(x, fnames, overwrite, ...))
 		} else {
 			error("wrapCache", "both path and files are NULL")
 		}
 		r@attributes$sources <- xs
-		finalizeWrap(x, r, FALSE)		
+		finalizeWrap(x, r, single)		
 	}
 )
 
@@ -335,17 +377,14 @@ setMethod("wrap", signature(x="SpatRaster"),
 		mem <- (can || all(s == ""))
 		if (mem) {
 			r@values <- values(x)
-		} else if (all(s != "")) {
+		} else if (all(s != "") && (!any(window(x)))) {
 			xs <- sources(x, TRUE, TRUE)
 			r@attributes$sources <- xs
 		} else {
 			fname <- paste0(tempfile(), ".tif")
-			if (!is.null(path)) {
-				path <- normalizePath(path, mustWork=TRUE)
-				fname <- file.path(path, basename(fname))
-			}
-			x <- writeRaster(x, fname)
+			writeRaster(x, fname)
 			r@attributes$filename <- fname
+			mem <- TRUE # a single source
 		}
 	
 		finalizeWrap(x, r, mem)
@@ -405,6 +444,8 @@ setMethod("unwrap", signature(x="PackedSpatRaster"),
 			if (any(nms %in% c("levels", "units", "depth"))) {
 				units(r) <- x@attributes$units	
 				depth(r) <- x@attributes$depth
+				if (!is.null(x@attributes$depthname)) depthName(r) <- x@attributes$depthname
+				if (!is.null(x@attributes$depthunit)) depthUnit(r) <- x@attributes$depthunit
 				if (!is.null(x@attributes$levels)) {
 					lyrnms <- names(r)
 					if (is.null(x@attributes$levindex)) x@attributes$levindex <- 1

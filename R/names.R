@@ -116,7 +116,7 @@ setMethod("names<-", signature(x="SpatRasterDataset"),
 				if (length(value) != length(x)) {
 					error("names<-", "the number of list elements does not match the number of datasets")				
 				}
-				for (i in seq_along(length(x))) x@pntr$set_layernames(enc2utf8(as.character(value[[i]])), i-1)
+				for (i in seq_along(value)) x@pntr$set_layernames(enc2utf8(as.character(value[[i]])), i-1)
 			}
 		} else {
 			x@pntr$names <- enc2utf8(as.character(value))

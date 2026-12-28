@@ -1310,8 +1310,10 @@ void tabulate_aggregates(const std::vector<double> &in, std::vector<double> &out
 				for (size_t c = cstart; c < cmax; c++) {
 					size_t j = cell + c;
 					if (!std::isnan(in[j])) {
-						long j = in[cell + c];
-						block_counts[j]++;
+						long k = in[j];
+						auto it = block_counts.find(k);
+						// ignore values that are not in the category table
+						if (it != block_counts.end()) it->second++;
 						anyval = true;
 					}
 				}
@@ -1336,7 +1338,8 @@ void tabulate_aggregates(const std::vector<double> &in, std::vector<double> &out
 						break;
 					}
 					long k = in[j];
-					block_counts[k]++;
+					auto it = block_counts.find(k);
+					if (it != block_counts.end()) it->second++;
 				}
 			}
 			if (!nafound) {
@@ -2369,7 +2372,8 @@ SpatRaster SpatRaster::transpose(SpatOptions &opt) {
 		readValues(v, 0, nr, out.bs.row[i], nc);
 		std::vector<double> vv(v.size());
 		for (size_t lyr=0; lyr<nlyr(); lyr++) {
-			size_t off = lyr*ncell();
+			// the offset for this block; not for all cells
+			size_t off = lyr * nr * nc;
 			for (size_t r = 0; r < nr; r++) {
 				size_t rnc = off + r * nc;
 				for (size_t c = 0; c < nc; c++) {
@@ -3931,7 +3935,7 @@ SpatRaster SpatRaster::init(std::string value, bool mask, bool plusone, SpatOpti
 				vv.insert(vv.end(), b.begin(), b.end());
 			} else {
 				vv = b;
-				vv.insert(vv.end(), b.begin(), b.end());
+				vv.insert(vv.end(), a.begin(), a.end());
 			}
 			recycle(vv, out.bs.nrows[i] * nc);
 			if (!init_write_masked(*this, out, vv, i, mask, nc)) {
@@ -4392,21 +4396,11 @@ SpatRaster SpatRaster::cover(std::vector<double> values, SpatOptions &opt) {
 			std::vector<double> v;
 			readValues(v, out.bs.row[i], out.bs.nrows[i], 0, ncol());
 			for (size_t j=0; j < off[1]; j++) {
-				if (hasNA) {
-					for (size_t k=1; k < nl; k++) {
-						if (std::isnan(v[j])) {
-							v[j] = v[j+off[k]];
-							continue;
-						}
-					}
-				}
-				for (size_t j=0; j<values.size(); j++) {
-					for (size_t k=1; k < nl; k++) {
-						if (v[j] == values[j]) {
-							v[j] = v[j+off[k]];
-							continue;
-						}
-					}
+				for (size_t k=1; k < nl; k++) {
+					bool replace = std::isnan(v[j]) ? hasNA : 
+						(std::find(values.begin(), values.end(), v[j]) != values.end());
+					if (!replace) break;
+					v[j] = v[j+off[k]];
 				}
 			}
 			std::vector<double> w = {v.begin(), v.begin()+off[1]};
@@ -4697,11 +4691,12 @@ SpatRaster SpatRaster::reverse(SpatOptions &opt) {
 	size_t nl = nlyr();
 
 	for (size_t i=0; i < out.bs.n; i++) {
-		size_t ii = out.bs.n - 1 - i;
+		// the blocks may not all have the same number of rows
+		size_t startrow = nrow() - out.bs.row[i] - out.bs.nrows[i];
 		std::vector<double> a, b;
-		readBlock(a, out.bs, ii);
+		readValues(a, startrow, out.bs.nrows[i], 0, nc);
 		b.reserve(a.size());
-		size_t lyrrows = nl * out.bs.nrows[ii];
+		size_t lyrrows = nl * out.bs.nrows[i];
 		for (size_t j=0; j < lyrrows; j++) {
 			size_t start = (lyrrows - 1 - j) * nc;
 			size_t end = start + nc;
@@ -5119,7 +5114,7 @@ SpatDataFrame SpatRaster::globalTF(std::string fun, SpatOptions &opt) {
 		size_t off = bs.nrows[i] * ncol() ;
 		if (fun == "anyNA") {
 			for (size_t lyr=0; lyr<nl; lyr++) {
-				if (stats[lyr]) break;
+				if (stats[lyr]) continue;
 				size_t offset = lyr * off;
 				for (size_t j=offset; j<(offset+off); j++) {
 					if (std::isnan(v[j])) {
@@ -5130,7 +5125,7 @@ SpatDataFrame SpatRaster::globalTF(std::string fun, SpatOptions &opt) {
 			}
 		} else {
 			for (size_t lyr=0; lyr<nl; lyr++) {
-				if (stats[lyr]) break;
+				if (stats[lyr]) continue;
 				size_t offset = lyr * off;
 				for (size_t j=offset; j<(offset+off); j++) {
 					if (!std::isnan(v[j])) {
@@ -5162,17 +5157,23 @@ std::vector<std::vector<double>> SpatRaster::layerCor(std::string fun, std::stri
 		return(out);
 	}
 
-	if (use == "complete.observations") {
+	// "use" is one of "everything", "complete.obs", "pairwise.complete.obs", "masked.complete" 
+	if (use == "complete.obs") {
 		SpatOptions sopt(opt);
-		SpatRaster x = anynan(true, sopt);
-		x = mask(x, false, NAN, NAN, sopt);
-		return x.layerCor(fun, "", asSample, opt);
+		SpatRaster m = anynan(false, sopt);
+		SpatRaster x = mask(m, false, 1, NAN, sopt);
+		if (x.hasError()) {
+			setError(x.getError());
+			return out;
+		}
+		out = x.layerCor(fun, "masked.complete", asSample, opt);
+		if (x.hasError()) {
+			setError(x.getError());
+		}
+		return out;
 	}
 
-	bool narm = true;
-	if (use == "all.observations") {
-		narm = false;
-	}
+	bool narm = use != "everything";
 
 	if (fun == "cor") { // pearson
 		std::vector<double> means(nl*nl, NAN);
@@ -5204,7 +5205,7 @@ std::vector<std::vector<double>> SpatRaster::layerCor(std::string fun, std::stri
 				for (size_t k=0; k<bs.n; k++) {
 					xi.readBlock(vi, bs, k);
 					xj.readBlock(vj, bs, k);
-					if (use == "pairwise.complete.observations") {
+					if (use == "pairwise.complete.obs") {
 						for (size_t m=0; m<vi.size(); m++) {
 							if (std::isnan(vi[m]) || std::isnan(vj[m])) {
 								vi[m] = NAN;
@@ -6951,12 +6952,12 @@ SpatRaster SpatRaster::sort(bool decreasing, bool order, SpatOptions &opt) {
 					v[k] = a[j+knc[k]];
 				}
 				if (decreasing) {
-					ord = sort_order_d(v);
+					ord = sort_order_nan_d(v);
 				} else {
-					ord = sort_order_a(v);
+					ord = sort_order_nan_a(v);
 				}
 				for (size_t k=0; k<v.size(); k++) {
-					a[j+knc[k]] = ord[k];
+					a[j+knc[k]] = ord[k] + 1;
 				}
 			}
 			if (!out.writeBlock(a, i)) return out;
@@ -6970,10 +6971,12 @@ SpatRaster SpatRaster::sort(bool decreasing, bool order, SpatOptions &opt) {
 				for (size_t k=0; k<nl; k++) {
 					v[k] = a[j+k*nc];
 				}
+				// NAs go last. They cannot be compared
+				auto vend = std::partition(v.begin(), v.end(), [](double d){ return !std::isnan(d); });
 				if (decreasing) {
-					std::sort(v.rbegin(), v.rend());
+					std::sort(v.begin(), vend, std::greater<double>());
 				} else {
-					std::sort(v.begin(), v.end());
+					std::sort(v.begin(), vend);
 				}
 				for (size_t k=0; k<v.size(); k++) {
 					a[j+k*nc] = v[k];

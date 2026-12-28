@@ -63,7 +63,7 @@ bool SpatRaster::writeValuesMemRect(std::vector<double> &vals, size_t startrow, 
 	size_t chunk = nrows * ncols;
 
 	for (size_t i=0; i<nlyr(); i++) {
-		unsigned off = i*chunk;
+		size_t off = i*chunk;
 		for (size_t r=0; r<nrows; r++) {
 			size_t start1 = r * ncols + off;
 			size_t start2 = (startrow+r)*ncol() + i*nc + startcol;
@@ -570,7 +570,7 @@ void SpatRaster::setRange(SpatOptions &opt, bool force) {
 
 	for (size_t i=0; i<nsrc(); i++) {
 		if (source[i].getHasRange(0) && (!force)) continue;
-		if (source[i].memory) {
+		if (source[i].memory && (!source[i].hasWindow)) {
 			source[i].setRange();
 		} else {
 			SpatRaster r(source[i]);

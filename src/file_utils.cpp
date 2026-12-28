@@ -160,7 +160,7 @@ std::string get_vsi_container(const std::string& path) {
 	std::string prefix;
 	if (path.size() > 8 && path.substr(0, 8) == "/vsizip/") {
 		prefix = "/vsizip/";
-	} else if (path.size() > 10 && path.substr(0, 10) == "/vsigzip/") {
+	} else if (path.size() > 9 && path.substr(0, 9) == "/vsigzip/") {
 		prefix = "/vsigzip/";
 	} else {
 		return "";

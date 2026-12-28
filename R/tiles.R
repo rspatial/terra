@@ -27,7 +27,7 @@ setMethod("makeTiles", signature(x="SpatRaster"),
 			ff
 		} else if (value == "raster") {
 			filename <- gsub("_\\.", "s.", filename)
-			vrt(ff, filename=filename)
+			vrt(ff, filename=filename, overwrite=overwrite)
 		} else {
 			sprc(ff)
 		}

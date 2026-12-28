@@ -10,8 +10,7 @@
 	if (!usenames) colnames(v) <- NULL
 	vtst <- try(do.call(fun, c(v, list(...))), silent=FALSE)
 	if (inherits(vtst, "try-error")) {
-		nl <- -1
-		msg <- "cannot use 'fun'"
+		error("lapp", "cannot use 'fun'")
 	}
 	if (length(vtst) >= nr) {
 		if ((length(vtst) %% nr) == 0) {
@@ -39,6 +38,17 @@
 		nms <- colnames(vtst)
 	}
 	list(nl=nl, names=nms)
+}
+
+
+# combine the values returned by the nodes. Each element of v has the values for 
+# a chunk of rows. If there are multiple output layers, they need to be "row-bound"
+.lapp_combine <- function(v, n) {
+	nl <- length(unlist(v, use.names=FALSE)) / n
+	if ((nl <= 1) || ((nl %% 1) != 0)) {
+		return(unlist(v, use.names=FALSE))
+	}
+	do.call(rbind, lapply(v, function(i) matrix(as.vector(i), ncol=nl)))
 }
 
 
@@ -78,7 +88,7 @@ function(x, fun, ..., usenames=FALSE, cores=1, filename="", overwrite=FALSE, wop
 	test <- .lapp_test(v, fun, usenames, ...)
 	if (test$nl < 1) error("lapp", "cannot use 'fun'. The number of values returned is not divisible by the number of input cells")
 	out <- rast(x, nlyrs=test$nl)
-	if (length(test$names == test$nl)) {
+	if (length(test$names) == test$nl) {
 		if (is.null(wopt$names)) wopt$names <- test$names
 	}
 	b <- writeStart(out, filename, overwrite, sources=sources(x), wopt=wopt)
@@ -87,13 +97,13 @@ function(x, fun, ..., usenames=FALSE, cores=1, filename="", overwrite=FALSE, wop
 	if (doclust) {
 		ncores <- length(cores)
 		export_args(cores, ..., caller="lapp")		
-		cfun <- function(i, ...)  do.call(fun, i, ...)
+		cfun <- function(i, ...)  do.call(fun, c(i, list(...)))
 		parallel::clusterExport(cores, "cfun", environment())
 		for (i in 1:b$n) {
 			v <- readValues(x, b$row[i], b$nrows[i], 1, ncx, dataframe=TRUE)
 			if (!usenames) colnames(v) <- NULL
 			v <- split(v, rep(1:ncores, each=ceiling(nrow(v) / ncores))[1:nrow(v)])
-			v <- unlist(parallel::parLapply(cores, v, cfun, ...))
+			v <- .lapp_combine(parallel::parLapply(cores, unname(v), cfun, ...), b$nrows[i] * ncx)
 			if (length(v) != (expected * b$nrows[i])) {
 				out <- writeStop(out)
 				error("lapp", "output length of fun is not correct")
@@ -131,8 +141,7 @@ function(x, fun, ..., usenames=FALSE, cores=1, filename="", overwrite=FALSE, wop
 #	vtst2 <- try(apply(v, fun, ...), silent=TRUE)
 
 	if (inherits(vtst, "try-error")) {
-		nl <- -1
-		msg <- "cannot use 'fun'"
+		return(list(nl=-1, names="", msg="cannot use 'fun'"))
 	}
 	if (length(vtst) >= nr) {
 		if ((length(vtst) %% nr) == 0) {
@@ -232,7 +241,7 @@ function(x, fun, ..., usenames=FALSE, recycle=FALSE, cores=1, filename="", overw
 	if (test$nl < 1) {
 		oldtst <- test
 		test <- .lapp_test_stack_mapp(v, fun, recycle, ...)
-		if (test$nl == 0) {
+		if (test$nl < 1) {
 			error("lapp", paste0(oldtst$msg, "\n", test$msg))
 		}
 		mapp <- TRUE
@@ -241,7 +250,7 @@ function(x, fun, ..., usenames=FALSE, recycle=FALSE, cores=1, filename="", overw
 	
 	out <- rast(x[1])
 	nlyr(out) <- test$nl
-	if (length(test$names == test$nl)) {
+	if (length(test$names) == test$nl) {
 		if (is.null(wopt$names)) wopt$names <- test$names
 	}
 	nltot <- sum(nlyr(x)) + nlyr(out)
@@ -279,7 +288,7 @@ function(x, fun, ..., usenames=FALSE, recycle=FALSE, cores=1, filename="", overw
 		if (doclust) {
 			ncores <- length(cores)
 			export_args(cores, ..., caller="lapp")		
-			cfun <- function(i, ...)  do.call(fun, i, ...)
+			cfun <- function(i, ...)  do.call(fun, c(i, list(...)))
 			parallel::clusterExport(cores, "cfun", environment())
 
 			for (i in 1:b$n) {
@@ -289,14 +298,16 @@ function(x, fun, ..., usenames=FALSE, recycle=FALSE, cores=1, filename="", overw
 				if (recycle) {
 					repl <- max(sapply(v, function(j) prod(dim(j))))
 					v <- lapply(v, function(j) rep_len(as.vector(j), repl))
+					n <- repl
 					j <- split(1:length(v[[1]]), rep(1:ncores, each=ceiling(length(v[[1]]) / ncores))[1:length(v[[1]])])
-					v <- parallel::parLapply(cores, 1:ncores, function(x, ...) cfun(lapply(v, function(d) d[j[[x]]]), ...))
+					v <- parallel::parLapply(cores, seq_along(j), function(x, ...) cfun(lapply(v, function(d) d[j[[x]]]), ...), ...)
 				} else {
+					n <- nrow(v[[1]])
 					j <- split(1:nrow(v[[1]]), rep(1:ncores, each=ceiling(nrow(v[[1]]) / ncores))[1:nrow(v[[1]])])
-					v <- parallel::parLapply(cores, 1:ncores, function(x, ...) cfun(lapply(v, function(d) d[j[[x]], , drop=FALSE]), ...))
+					v <- parallel::parLapply(cores, seq_along(j), function(x, ...) cfun(lapply(v, function(d) d[j[[x]], , drop=FALSE]), ...), ...)
 				}
 
-				v <- unlist(v)
+				v <- .lapp_combine(v, n)
 				if (length(v) != (b$nrows[i] * test$nl * ncx)) {
 					out <- writeStop(out)
 					error("lapp", "output length of fun is not correct")

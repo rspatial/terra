@@ -31,6 +31,7 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 		grast <- rast()
 		nlz <- nlyr(z)
 		znms <- names(z)
+		nz <- 1
 		if (nlz == 1) {
 			group <- FALSE
 		} else if ((!as.raster) && (nlz == 2)) {
@@ -65,7 +66,6 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 			}
 			sdf <- messages(sdf, "zonal")
 			out <- .getSpatDF(sdf)
-			nz <- 1
 			if (group) {
 				out$layer <- out$layer + 1
 				out <- replace_with_label(z, out, 2)
@@ -110,10 +110,13 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 			nl <- nlyr(x)
 			nms <- names(x)
 			if (group) {
-				gzx <- c(grast, z, x)
-				v <- as.data.frame(gzx, na.rm=FALSE)
+				v <- as.data.frame(c(z, grast, x), na.rm=FALSE)
 				out <- stats::aggregate(v[,-c(1:2)], v[,1:2], fun, ...)
-				colnames(out)[-c(1:2)] <- nms			
+				for (i in 1:2) {
+					if (is.factor(out[[i]])) out[[i]] <- as.character(out[[i]])
+				}
+				colnames(out) <- make.unique(c(znms, nms))
+				nz <- 2
 			} else {
 				for (i in 1:nl) {
 					xz <- c(x[[i]], z)
@@ -133,7 +136,7 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 				wopt$names <- names(x)
 			}
 			levels(z) <- NULL
-			out <- subst(z, out[,1], out[,-1], filename=filename, wopt=wopt)
+			return(subst(z, out[,1], out[,-1], filename=filename, overwrite=overwrite, wopt=wopt))
 		}		
 		if (wide) {
 			if (group) {
@@ -175,11 +178,12 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 				}
 			}
 		} else { #if (nz == 1){
-			nls <- as.character(1:nlyr(x))
-			colnames(out)[-1] <- nls
-			if (colnames(out)[1] == "layer") colnames(out)[1] <- "zone"
-			out <- stats::reshape(out, direction="long", varying=nls, timevar="layer",v.names="value")
-			out <- out[, c(2,1,3)]
+			ids <- out[, 1:nz, drop=FALSE]
+			colnames(ids)[colnames(ids) == "layer"] <- "zone"
+			out <- lapply(1:nlyr(x), function(i) {
+				data.frame(layer=rep(i, nrow(out)), ids, value=out[[nz+i]], check.names=FALSE)
+			})
+			out <- do.call(rbind, out)
 			rownames(out) <- NULL
 		}
 		out
@@ -188,7 +192,7 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatRaster"),
 
 
 setMethod("zonal", signature(x="SpatRaster", z="SpatVector"),
-	function(x, z, fun="mean", na.rm=FALSE, w=NULL, weights=FALSE, exact=FALSE, touches=FALSE, small=TRUE, as.raster=FALSE, as.polygons=FALSE, wide=TRUE, filename="", wopt=list())  {
+	function(x, z, fun="mean", na.rm=FALSE, w=NULL, weights=FALSE, exact=FALSE, touches=FALSE, small=TRUE, as.raster=FALSE, as.polygons=FALSE, wide=TRUE, filename="", overwrite=FALSE, wopt=list())  {
 		opt <- spatOptions()
 		txtfun <- .makeTextFun(fun)
 		if (!inherits(txtfun, "character")) {
@@ -219,7 +223,7 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatVector"),
 					v <- v[!is.na(v$value), ]
 					if (nrow(v) == 0) return(v)					
 					v <- stats::reshape(v, direction="wide", idvar=nms[1], timevar=nms[2])
-					names(v) <- gsub("count.", "", names(v))
+					names(v) <- sub("^count\\.", "", names(v))
 					v[is.na(v)] <- 0
 					rownames(v) <- NULL
 					uz <- uz[!(uz %in% v$zone)]
@@ -255,7 +259,7 @@ setMethod("zonal", signature(x="SpatRaster", z="SpatVector"),
 				wopt$names <- names(x)
 			}
 			x <- rasterize(z, x, 1:nrow(z))
-			subst(x, 1:nrow(out), out, filename=filename, wopt=wopt)
+			subst(x, 1:nrow(out), out, filename=filename, overwrite=overwrite, wopt=wopt)
 		} else if (as.polygons) {
 			cbind(z, out)	
 		} else {
@@ -279,12 +283,12 @@ setMethod("zonal", signature(x="SpatVector", z="SpatVector"),
 		}
 		x <- x[,isn]
 		if (geomtype(x) == "points") {
-			r <- !relate(x, z, "disjoint", pairs=FALSE)
-			i <- apply(r, 1, function(i) if(any(i)) which(i) else (NA))
-			if (length(i) == 0) {
+			# a point can be related to multiple polygons
+			i <- relate(x, z, "intersects", pairs=TRUE)
+			if (NROW(i) == 0) {
 				error("zonal", "there are no points in x that overlap with the polygons in z")
 			}
-			a <- aggregate(values(x), data.frame(zone=i), fun, ...)
+			a <- aggregate(values(x)[i[,1], , drop=FALSE], data.frame(zone=i[,2]), fun, ...)
 		} else {
 			if (as.polygons) {
 				zz <- z
@@ -300,21 +304,16 @@ setMethod("zonal", signature(x="SpatVector", z="SpatVector"),
 			v <- values(i)
 			if (weighted) {
 				if (geomtype(i) == "lines") {
-					v$w <- perim(i)
+					w <- perim(i)
 				} else {
-					v$w <- expanse(i)
+					w <- expanse(i)
 				}
-				s <- split(v, v$zone)
-				n <- ncol(v)-2
-				s <- lapply(s, function(d) {
-						out <- rep(NA, n)
-						for (i in 2:n) {
-							out[i-1] <- weighted.mean(d[[i]], w = d$w)
-						}
-						out
+				s <- split(1:nrow(v), v$zone)
+				s <- lapply(s, function(j) {
+						sapply(v[j, -1, drop=FALSE], function(d) stats::weighted.mean(d, w=w[j], ...))
 					})
 				a <- data.frame(as.integer(names(s)), do.call(rbind, s))
-				colnames(a) <- names(v)[-ncol(v)]
+				colnames(a) <- names(v)
 			} else {
 				a <- aggregate(v[,-1,drop=FALSE], v[,1,drop=FALSE], fun, ...)
 			}
@@ -381,6 +380,7 @@ setMethod("global", signature(x="SpatRaster"),
 			}
 		}
 
+		fun <- match.fun(fun)
 		nl <- nlyr(x)
 		res <- list()
 		if (is.finite(maxcell)) {
@@ -480,7 +480,7 @@ setMethod("freq", signature(x="SpatRaster"),
 					out$value <- "NA"
 				}
 				out <- stats::reshape(out, idvar=c(if (bylayer) "layer", "zone"), timevar="value", direction="wide")
-				colnames(out) <- gsub("count.", "", colnames(out))
+				colnames(out) <- sub("^count\\.", "", colnames(out))
 				out[is.na(out)] <- 0
 			}
 			return(out)
@@ -573,7 +573,7 @@ setMethod("freq", signature(x="SpatRaster"),
 			}
 			if (!bylayer) v$layer <- 1
 			v <- stats::reshape(v, idvar="layer", timevar="value", direction="wide")
-			colnames(v) <- gsub("count.", "", colnames(v))
+			colnames(v) <- sub("^count\\.", "", colnames(v))
 			v[is.na(v)] <- 0
 			if (!bylayer) v$layer <- NULL
 			if (is.null(value)) {
@@ -615,10 +615,10 @@ setMethod ("expanse", "SpatRaster",
 			if (wide) {
 				if (byValue) {
 					v <- stats::reshape(v, idvar=c("layer", "zone"), timevar="value", direction="wide")
-					colnames(v) <- gsub("area.", "", colnames(v))
+					colnames(v) <- sub("^area\\.", "", colnames(v))
 				} else {
 					v <- stats::reshape(v, idvar=c("layer"), timevar="zone", direction="wide")
-					colnames(v) <- gsub("area.", "", colnames(v))
+					colnames(v) <- sub("^area\\.", "", colnames(v))
 				}
 				v[is.na(v)] <- 0
 			}
@@ -637,7 +637,7 @@ setMethod ("expanse", "SpatRaster",
 			if (wide) {
 				if (byValue) {
 					v <- stats::reshape(v, idvar="layer", timevar="value", direction="wide")
-					colnames(v) <- gsub("area.", "", colnames(v))
+					colnames(v) <- sub("^area\\.", "", colnames(v))
 				}
 				v[is.na(v)] <- 0
 			}

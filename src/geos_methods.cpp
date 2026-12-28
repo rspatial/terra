@@ -1685,7 +1685,7 @@ std::vector<int> SpatVector::relate(SpatVector v, std::string relation, bool pre
 				}
 				for (size_t j = 0; j < tree_sel.size(); j++) {
 					if (GEOSRelatePattern_r(hGEOSCtxt, x[i].get(), y[tree_sel[j]].get(), relation.c_str())) {
-						out[i * nx + tree_sel[j]] = 1; //.push_back(tree_sel[j]);
+						out[i * ny + tree_sel[j]] = 1; //.push_back(tree_sel[j]);
 					}
 				}
 			}
@@ -2983,7 +2983,10 @@ SpatVector SpatVector::erase(bool sequential) {
 	out = coll.get(0);
 	out.srs = srs;
 	out.df = df;
-	out.df.remove_rows(rids);
+	// remove the geometries (and attributes) that were entirely erased
+	if (!rids.empty()) {
+		out = out.remove_rows(rids);
+	}
 	//SpatVector last = subset_rows(n-1);
 	//out = out.append(last, true);
 

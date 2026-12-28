@@ -23,19 +23,18 @@ setMethod("simplifyLevels", signature(x="SpatRaster"),
 
 		f <- function(r) {
 			v <- levels(r)[[1]]
+			if (!is.data.frame(v)) return(r) # not categorical
 			s <- split(v, v[,2])
 			i <- sapply(s, nrow) > 1
-			if (any(i)) {
-				s <- s[i]
-				s <- lapply(s, function(i) cbind(i[-1,1], i[1,1])) 
-				s <- do.call(rbind, s)
-			}	
-			y <- classify(x, s)
-			v <- v[-s[,1], ]
+			if (!any(i)) return(r)
+			s <- lapply(s[i], function(i) cbind(i[-1,1], i[1,1])) 
+			s <- do.call(rbind, s)
+			y <- classify(r, s)
+			v <- v[!(v[,1] %in% s[,1]), ]
 			levels(y) <- v
 			y
 		}
-		out <- rast(lapply(x, f))
+		out <- rast(lapply(1:nlyr(x), function(i) f(x[[i]])))
 		if (filename != "") {
 			out <- writeRaster(out, filename, overwrite=overwrite, ...)
 		}	
@@ -235,7 +234,7 @@ setMethod ("set.cats" , "SpatRaster",
 			}
 		}
 
-		index <- max(1, min(ncol(value), active))
+		index <- max(1, min(ncol(value)-1, active))
 		if (setname) {
 			nms <- names(x)
 			cn <- colnames(value)[index+1]
@@ -407,12 +406,14 @@ setMethod ("as.numeric", "SpatRaster",
 				}
 				return(x)
 			}
+			# activeCat does not count the first (ID) column
+			index <- index + 1
 		}
 		from <- g[,1]
 		to <- g[,index]
 		if (!is.numeric(to)) {
 			suppressWarnings(toto <- as.numeric(to))
-			if (sum(is.na(toto) > sum(is.na(to)))) {
+			if (sum(is.na(toto)) > sum(is.na(to))) {
 				to <- as.integer(as.factor(to))
 			} else {
 				to <- toto
@@ -463,6 +464,16 @@ catLayer <- function(x, index, ...) {
 
 setMethod("catalyze", "SpatRaster",
 	function(x, filename="", ...) {
+		if (nlyr(x) > 1) {
+			if (!any(is.factor(x))) return(x)
+			# the layers may have different categories, and they may not be categorical
+			x <- rast(lapply(1:nlyr(x), function(i) catalyze(x[[i]])))
+			if (filename != "") {
+				x <- writeRaster(x, filename, ...)
+			}
+			return(x)
+		}
+
 		g <- cats(x)
 		from_vals <- NULL
 		to_vals_list <- list()
@@ -470,7 +481,7 @@ setMethod("catalyze", "SpatRaster",
 
 		for (i in 1:nlyr(x)) {
 			gg <- g[[i]]
-			if (nrow(gg) > 0) {
+			if (isTRUE(nrow(gg) > 0)) {
 				nms <- colnames(gg)[-1]
 				from_vals <- as.numeric(gg[, 1])
 				for (j in 2:ncol(gg)) {

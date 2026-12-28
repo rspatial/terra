@@ -396,7 +396,7 @@ same.crs <- function(x, y) {
            } 
 	}
 	if (is.na(x)) x <- ""
-	if (is.na(y)) x <- ""
+	if (is.na(y)) y <- ""
 	if (!is.character(x)) {
 		x <- as.character(x)
 	}

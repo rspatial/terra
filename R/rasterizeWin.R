@@ -162,11 +162,13 @@ rastBufR <- function(x, y, win, pars, fun, nl, cvars, filename, wopt, ...) {
 	out <- rast(x, nlyr=1)
 	rb <- rast(out)
 	if (!is.lonlat(x)) {
-		ngb <- max(round(w/yres(x)), round(w/xres(x)))
-		if (ngb <= 5) {
-			m <- matrix(1, 2*round(w/yres(x))+1, 2*round(w/xres(x))+1)
-			rb <- rasterize(y, rb)
+		# only consider cells that have a point nearby; including points just outside of x
+		ngb <- floor(w / c(yres(x), xres(x))) + 1
+		if (max(ngb) <= 5) {
+			m <- matrix(1, 2*ngb[1]+1, 2*ngb[2]+1)
+			rb <- rasterize(y, extend(rb, ngb))
 			rb <- focal(rb, m, "sum", na.rm=TRUE)
+			rb <- crop(rb, out)
 		} 
 	}
 	out <- rast(x, nlyr=nl)
@@ -180,13 +182,24 @@ rastBufR <- function(x, y, win, pars, fun, nl, cvars, filename, wopt, ...) {
 		e$ymax <- yFromRow(out, b$row[i]) + hy
 		e$ymin <- yFromRow(out, b$row[i] + b$nrows[i] - 1) - hy
 		rbe <- crop(rb, e)
-		buf <- as.polygons(rbe, dissolve=FALSE)
-		buf <- buffer(buf, w)
-		r <- relate(buf, y, "intersects", pairs=TRUE)
+		if (hasValues(rbe)) {
+			# as.polygons drops the cells that are NA
+			bcells <- cells(rbe)
+		} else {
+			bcells <- 1:ncell(rbe)
+		}
+		if (length(bcells) > 0) {
+			buf <- as.polygons(rbe, dissolve=FALSE)
+			buf <- buffer(buf, w)
+			r <- relate(buf, y, "intersects", pairs=TRUE)
+			r[,1] <- bcells[r[,1]]
+		} else {
+			r <- matrix(0, 0, 2)
+		}
 		if ((pars[4] > 1) && (nrow(r) > 0)) {
 			a <- aggregate(r[,1], list(r[,1]), length)
 			a <- a[a[,2] >= pars[4], 1]
-			r <- r[r[,1] %in% a, ]
+			r <- r[r[,1] %in% a, , drop=FALSE]
 		} 
 		if (nrow(r) > 0) {
 			v <- matrix(pars[5], ncell(rbe), nl)
@@ -270,8 +283,8 @@ setMethod("rasterizeWin", signature(x="data.frame", y="SpatRaster"),
 					error("rasterizeWin", paste(fun, "not yet available for 'win=rectangle'"))
 				} else {
 					opt <- spatOptions(filename, wopt=wopt)
-					x@pntr <- x@pntr$rasterizeWindow(x[,1], x[,2], x[,3], algo, pars, opt)
-					return(messages(x, "rasterizeWin"))
+					y@pntr <- y@pntr$rasterizeWindow(x[,1], x[,2], x[,3], algo, pars, opt)
+					return(messages(y, "rasterizeWin"))
 				}
 			} 
 			rastWinR(x=y, y=x, win=win, pars=pars, fun=fun, nl=nl, cvars=cvars, filename=filename, wopt=wopt, ...)

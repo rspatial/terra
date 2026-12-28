@@ -1514,11 +1514,20 @@ inline double minNArm(const double &a, const double &b) {
 }
 */
 
+// distance in north-south direction between two rows. If the second row is beyond
+// a pole, the distance is to the other side of the pole (two half rows)
+double lat_step(double lat1, double lat2) {
+	if (std::abs(lat2) > 90) {
+		return 2 * distance_lonlat(0, lat1, 0, lat2 > 0 ? 90 : -90);
+	}
+	return distance_lonlat(0, lat1, 0, lat2);
+}
+
 inline void DxDxy(const double &lat, const size_t &row, const double &xres, double yres, const double &dir, const double &scale, double &dx,  double &dy, double &dxy) {
 	double rlat = lat + (double)row * yres * dir;
 	dx  = distance_lonlat(0, rlat, xres, rlat) / scale;
 	yres *= -dir;
-	dy  = distance_lonlat(0, rlat, 0, rlat+yres);
+	dy  = lat_step(rlat, rlat+yres);
 	dxy = distance_lonlat(0, rlat, xres, rlat+yres);
 	dy = std::isnan(dy) ? std::numeric_limits<double>::infinity() : dy / scale;
 	dxy = std::isnan(dxy) ? std::numeric_limits<double>::infinity() : dxy / scale;
@@ -1565,7 +1574,8 @@ void broom_dist_geo(std::vector<double> &dist, std::vector<double> &v, std::vect
 	}
 	if (spole) {
 		double minp = *std::min_element(dist.end()-nc, dist.end());
-		minp += dy;
+		double rlat = lat + (double)(nr-1) * res[1] * latdir;
+		minp += lat_step(rlat, rlat + res[1] * latdir) / scale;
 		size_t ds = dist.size();
 		for (size_t i=ds-nc; i<ds; i++) {
 			dist[i] = std::min(dist[i], minp);
@@ -1608,7 +1618,8 @@ void broom_dist_geo(std::vector<double> &dist, std::vector<double> &v, std::vect
 	}
 	if (spole) {
 		double minp = *std::min_element(dist.end()-nc, dist.end());
-		minp += dy;
+		double rlat = lat + (double)(nr-1) * res[1] * latdir;
+		minp += lat_step(rlat, rlat + res[1] * latdir) / scale;
 		size_t ds = dist.size();
 		for (size_t i=ds-nc; i<ds; i++) {
 			dist[i] = std::min(dist[i], minp);
@@ -1667,7 +1678,8 @@ void broom_dist_geo_global(std::vector<double> &dist, std::vector<double> &v, st
 
 	if (spole) {
 		double minp = *std::min_element(dist.end()-nc, dist.end());
-		minp += dy;
+		double rlat = lat + (double)(nr-1) * res[1] * latdir;
+		minp += lat_step(rlat, rlat + res[1] * latdir) / scale;
 		size_t ds = dist.size();
 		for (size_t i=ds-nc; i<ds; i++) {
 			dist[i] = std::min(dist[i], minp);
@@ -1717,7 +1729,8 @@ void broom_dist_geo_global(std::vector<double> &dist, std::vector<double> &v, st
 	}
 	if (spole) {
 		double minp = *std::min_element(dist.end()-nc, dist.end());
-		minp += dy;
+		double rlat = lat + (double)(nr-1) * res[1] * latdir;
+		minp += lat_step(rlat, rlat + res[1] * latdir) / scale;
 		size_t ds = dist.size();
 		for (size_t i=ds-nc; i<ds; i++) {
 			dist[i] = std::min(dist[i], minp);
@@ -1786,7 +1799,7 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 			}
 			for (size_t i = 0; i < first.bs.n; i++) {
 				readBlock(v, first.bs, i);
-				d.resize(v.size(), std::numeric_limits<double>::infinity());
+				d.assign(v.size(), std::numeric_limits<double>::infinity());
 				for (size_t j=0; j<d.size(); j++) {
 					if (!std::isnan(v[j])) d[j] = 0;
 				}
@@ -1821,8 +1834,9 @@ SpatRaster SpatRaster::gridDistance(double m, SpatOptions &opt) {
 				std::reverse(v.begin(), v.end());
 				std::reverse(d.begin(), d.end());
 				double lat = yFromRow(second.bs.row[i-1] + second.bs.nrows[i-1] - 1);
-				bool sp = (i==1) && spole; //! reverse order
-				bool np = (i==(int)second.bs.n) && npole;
+				// in reverse order, such that the first row is the southernmost row
+				bool np = (i==(int)second.bs.n) && spole;
+				bool sp = (i==1) && npole;
 				if (global) {
 					broom_dist_geo_global(d, v, above, res, second.bs.nrows[i-1], nc, lat, 1, m, np, sp);
 				} else {

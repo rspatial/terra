@@ -144,20 +144,14 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 	test <- apply(v, 1, FUN=fun, ...)
 	transpose = FALSE
 	nlout <- 1
-	if (NCOL(test) > 1) {
-		if (ncol(test) == testnc) {
-			transpose = TRUE
-			nlout <- nrow(test)
-			addnms <- rownames(test)
-			if (is.null(addnms)) {
-				addnms <- 1:nrow(test)
-			}
-		} else {
-			nlout <- ncol(test)
-			addnms <- colnames(test)
-			if (is.null(addnms)) {
-				addnms <- 1:ncol(test)
-			}
+	# apply returns a matrix with a column for each cell if fun returns multiple values 
+	# do not use NCOL as there may be a single test cell
+	if (is.matrix(test)) {
+		transpose = TRUE
+		nlout <- nrow(test)
+		addnms <- rownames(test)
+		if (is.null(addnms)) {
+			addnms <- 1:nrow(test)
 		}
 		nms <- paste(rep(nms, each=length(addnms)), rep(addnms, length(nms)), sep="_")
 	}
@@ -182,7 +176,7 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 	} else if (cores > 1) {
 		doclust <- TRUE
 		cores <- parallel::makeCluster(cores)
-		on.exit(parallel::stopCluster(cores))
+		on.exit(parallel::stopCluster(cores), add=TRUE)
 	}
 
 

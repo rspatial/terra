@@ -106,6 +106,10 @@ extract_table <- function(x, y, ID=FALSE, weights=FALSE, exact=FALSE, touches=FA
 	# use a loop to keep mem consumption low
 	out <- lapply(1:nrow(y), function(i) one_tab(i))
 	out <- do.call(rbind, out)
+	if (is.null(out)) {
+		if (wide) return(data.frame(ID=1:nrow(y)))
+		return(out)
+	}
 	rownames(out) <- NULL
 	if (wide && nlyr(x) == 1) {
 		nms <- names(out)
@@ -311,11 +315,10 @@ function(x, y, fun=NULL, method="simple", cells=FALSE, xy=FALSE, ID=TRUE, weight
 				if (nlyr(x) > 1) wide <- FALSE
 				e <- extract_table(x, y, ID=ID, weights=weights, exact=exact, touches=touches, small=small, wide=wide, ...)
 				if (wide) {
-					if (!ID) {
-						e <- e[,-1]
-					}
 					if (bind) {
-						e <- cbind(y, e[,-1])
+						e <- cbind(y, e[,-1,drop=FALSE])
+					} else if (!ID) {
+						e <- e[,-1,drop=FALSE]
 					}
 				}
 			} else {

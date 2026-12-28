@@ -1085,7 +1085,7 @@ char ** set_GDAL_options(std::string driver, double diskNeeded, bool writeRGB, b
 		if (compressed && parallel) {
 			bool numt = true;
 			for (size_t i=0; i<gdal_options.size(); i++) {
-				if (gdal_options[i].substr(0, 10) == "NUM_THREADS") {
+				if (gdal_options[i].substr(0, 11) == "NUM_THREADS") {
 					numt = false;
 					break;
 				}

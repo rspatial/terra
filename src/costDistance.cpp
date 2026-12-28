@@ -30,6 +30,8 @@
 #include <algorithm>
 
 
+double lat_step(double lat1, double lat2); // distRaster.cpp
+
 SpatRaster SpatRaster::costDistanceDijkstra(double target, double m, bool grid,
                                      bool nearest, SpatOptions &opt) {
 
@@ -112,7 +114,7 @@ SpatRaster SpatRaster::costDistanceDijkstra(double target, double m, bool grid,
 		for (size_t r = 0; r < nr; r++) {
 			double lat = yFromRow((int64_t)r);
 			rdx[r]  = distance_lonlat(0, lat, res[0], lat) / (mult * scale);
-			rdy[r]  = distance_lonlat(0, 0, 0, res[1])     / (mult * scale);
+			rdy[r]  = lat_step(lat, lat - res[1])         / (mult * scale);
 			rdxy[r] = distance_lonlat(0, lat, res[0], lat - res[1])
 			                                                / (mult * scale);
 		}
@@ -120,15 +122,22 @@ SpatRaster SpatRaster::costDistanceDijkstra(double target, double m, bool grid,
 
 	// pole step: cost of reaching the virtual pole from the nearest row
 	double pole_dy_n = 0, pole_dy_s = 0;
-	if (npole) pole_dy_n = grid ? rdy[0]      : rdy[0];
-	if (spole) pole_dy_s = grid ? rdy[nr - 1] : rdy[nr - 1];
+	// (half a row)
+	if (npole) {
+		double lat = yFromRow(0);
+		pole_dy_n = lat_step(lat, lat + res[1]) / (2 * scale);
+	}
+	if (spole) {
+		double lat = yFromRow(nr-1);
+		pole_dy_s = lat_step(lat, lat - res[1]) / (2 * scale);
+	}
 
 	// ── initialise distances and priority queue ──────────────────────────
 	const double INF = std::numeric_limits<double>::infinity();
 
 	// extra slots for virtual pole nodes
 	const size_t VPOLE_N = ncells;
-	const size_t VPOLE_S = ncells + 1;
+	const size_t VPOLE_S = ncells + (npole ? 1 : 0);
 	size_t nnodes = ncells + (npole ? 1 : 0) + (spole ? 1 : 0);
 
 	std::vector<double> dist(nnodes, INF);
@@ -221,7 +230,8 @@ SpatRaster SpatRaster::costDistanceDijkstra(double target, double m, bool grid,
 
 			bool is_diag  = (drow[d] != 0 && dcol[d] != 0);
 			bool is_horiz = (drow[d] == 0);
-			double step = is_diag ? rdxy[r] : (is_horiz ? rdx[r] : rdy[r]);
+			// rdy[r] and rdxy[r] are for a step between rows r and r+1
+			double step = is_diag ? rdxy[drow[d] < 0 ? r-1 : r] : (is_horiz ? rdx[r] : rdy[drow[d] < 0 ? r-1 : r]);
 
 			double edge_cost = grid ? step : (v[idx] + v[nidx]) * step;
 
@@ -308,10 +318,37 @@ inline void DxDxyCost(const double &lat, const size_t &row, double xres, double 
 	double rlat = lat + (double)row * yres * dir;
 	dx  = distance_lonlat(0, rlat, xres, rlat) / (mult * distscale);
 	yres *= -dir;
-	dy  = distance_lonlat(0, 0, 0, yres);
+	dy  = lat_step(rlat, rlat+yres);
 	dxy = distance_lonlat(0, rlat, xres, rlat+yres);
 	dy = std::isnan(dy) ? NAN : dy / (mult * distscale);
 	dxy = std::isnan(dxy) ? NAN : dxy / (mult * distscale);
+}
+
+
+// Shortest path over a pole, between the cells of the row that starts at "off" and
+// that touches the pole. For grid distance, "dy" is the distance between two rows
+// (two half rows). For cost distance it is half of that.
+static void cross_pole(std::vector<double> &dist, const std::vector<double> &v, std::vector<double> &id, size_t off, size_t nc, double dy, bool grid) {
+	double best = std::numeric_limits<double>::infinity();
+	size_t from = off;
+	for (size_t i=off; i<(off+nc); i++) {
+		if (std::isnan(v[i]) || std::isnan(dist[i])) continue;
+		double d = grid ? dist[i] + dy : dist[i] + v[i] * dy;
+		if (d < best) {
+			best = d;
+			from = i;
+		}
+	}
+	if (std::isinf(best)) return;
+	const double from_id = id.empty() ? NAN : id[from];
+	for (size_t i=off; i<(off+nc); i++) {
+		if (std::isnan(v[i])) continue;
+		double d = grid ? best : best + v[i] * dy;
+		if (std::isnan(dist[i]) || (d < dist[i])) {
+			dist[i] = d;
+			if (!id.empty()) id[i] = from_id;
+		}
+	}
 }
 
 
@@ -352,18 +389,7 @@ void cost_dist(std::vector<double> &dist, std::vector<double> &dabove, std::vect
 			} else { dist[i] = minCostDist(cd); }
 		}
 	}
-	if (npole) {
-		auto it = std::min_element(dist.begin(), dist.begin()+nc);
-		double minp = *it + dy;
-		if (track) {
-			size_t mi = std::distance(dist.begin(), it);
-			for (size_t i=0; i<nc; i++) {
-				if (minp < dist[i]) { dist[i] = minp; id[i] = id[mi]; }
-			}
-		} else {
-			for (size_t i=0; i<nc; i++) { dist[i] = std::min(dist[i], minp); }
-		}
-	}
+	if (npole) cross_pole(dist, v, id, 0, nc, dy, false);
 
 	for (size_t r=1; r<nr; r++) {
 		if (geo) DxDxyCost(lat, r, res[0], res[1], latdir, dx, dy, dxy, lindist);
@@ -393,23 +419,14 @@ void cost_dist(std::vector<double> &dist, std::vector<double> &dabove, std::vect
 		}
 	}
 	if (spole) {
-		auto it = std::min_element(dist.end()-nc, dist.end());
-		double minp = *it + dy;
-		if (track) {
-			size_t mi = std::distance(dist.begin(), it);
-			size_t ds = dist.size();
-			for (size_t i=ds-nc; i<ds; i++) {
-				if (minp < dist[i]) { dist[i] = minp; id[i] = id[mi]; }
-			}
-		} else {
-			size_t ds = dist.size();
-			for (size_t i=ds-nc; i<ds; i++) { dist[i] = std::min(dist[i], minp); }
-		}
+		double rlat = lat + (double)(nr-1) * res[1] * latdir;
+		double pdy = lat_step(rlat, rlat + res[1] * latdir) / (2 * lindist);
+		cross_pole(dist, v, id, dist.size()-nc, nc, pdy, false);
 	}
 
 	//right to left
 	if (geo) DxDxyCost(lat, 0, res[0], res[1], latdir, dx, dy, dxy, lindist);
-	if (global) {
+	if (global && (!std::isnan(v[nc-1]))) {
 		size_t i=(nc-1);
 		cd = {dist[i],
 			dist[0] + (v[0] + v[i]) * dx,
@@ -419,18 +436,7 @@ void cost_dist(std::vector<double> &dist, std::vector<double> &dabove, std::vect
 			dist[i] = minCostDistId(cd, cd_id, id[i]);
 		} else { dist[i] = minCostDist(cd); }
 	}
-	if (npole) {
-		auto it = std::min_element(dist.begin(), dist.begin()+nc);
-		double minp = *it + dy;
-		if (track) {
-			size_t mi = std::distance(dist.begin(), it);
-			for (size_t i=0; i<nc; i++) {
-				if (minp < dist[i]) { dist[i] = minp; id[i] = id[mi]; }
-			}
-		} else {
-			for (size_t i=0; i<nc; i++) { dist[i] = std::min(dist[i], minp); }
-		}
-	}
+	if (npole) cross_pole(dist, v, id, 0, nc, dy, false);
 
 	for (int i=(nc-2); i > -1; i--) {
 		if (!std::isnan(v[i])) {
@@ -474,18 +480,9 @@ void cost_dist(std::vector<double> &dist, std::vector<double> &dabove, std::vect
 		}
 	}
 	if (spole) {
-		auto it = std::min_element(dist.end()-nc, dist.end());
-		double minp = *it + dy;
-		if (track) {
-			size_t mi = std::distance(dist.begin(), it);
-			size_t ds = dist.size();
-			for (size_t i=ds-nc; i<ds; i++) {
-				if (minp < dist[i]) { dist[i] = minp; id[i] = id[mi]; }
-			}
-		} else {
-			size_t ds = dist.size();
-			for (size_t i=ds-nc; i<ds; i++) { dist[i] = std::min(dist[i], minp); }
-		}
+		double rlat = lat + (double)(nr-1) * res[1] * latdir;
+		double pdy = lat_step(rlat, rlat + res[1] * latdir) / (2 * lindist);
+		cross_pole(dist, v, id, dist.size()-nc, nc, pdy, false);
 	}
 
 	size_t off = (nr-1) * nc;
@@ -531,18 +528,7 @@ void grid_dist(std::vector<double> &dist, std::vector<double> &dabove, std::vect
 			} else { dist[i] = minCostDist(cd); }
 		}
 	}
-	if (npole) {
-		auto it = std::min_element(dist.begin(), dist.begin()+nc);
-		double minp = *it + dy;
-		if (track) {
-			size_t mi = std::distance(dist.begin(), it);
-			for (size_t i=0; i<nc; i++) {
-				if (minp < dist[i]) { dist[i] = minp; id[i] = id[mi]; }
-			}
-		} else {
-			for (size_t i=0; i<nc; i++) { dist[i] = std::min(dist[i], minp); }
-		}
-	}
+	if (npole) cross_pole(dist, v, id, 0, nc, dy, true);
 
 	for (size_t r=1; r<nr; r++) {
 		if (geo) DxDxyCost(lat, r, res[0], res[1], latdir, dx, dy, dxy, lindist, 1);
@@ -571,23 +557,14 @@ void grid_dist(std::vector<double> &dist, std::vector<double> &dabove, std::vect
 		}
 	}
 	if (spole) {
-		auto it = std::min_element(dist.end()-nc, dist.end());
-		double minp = *it + dy;
-		if (track) {
-			size_t mi = std::distance(dist.begin(), it);
-			size_t ds = dist.size();
-			for (size_t i=ds-nc; i<ds; i++) {
-				if (minp < dist[i]) { dist[i] = minp; id[i] = id[mi]; }
-			}
-		} else {
-			size_t ds = dist.size();
-			for (size_t i=ds-nc; i<ds; i++) { dist[i] = std::min(dist[i], minp); }
-		}
+		double rlat = lat + (double)(nr-1) * res[1] * latdir;
+		double pdy = lat_step(rlat, rlat + res[1] * latdir) / lindist;
+		cross_pole(dist, v, id, dist.size()-nc, nc, pdy, true);
 	}
 
 	//right to left
 	if (geo) DxDxyCost(lat, 0, res[0], res[1], latdir, dx, dy, dxy, lindist, 1);
-	if (global) {
+	if (global && (!std::isnan(v[nc-1]))) {
 		size_t i=(nc-1);
 		cd = {dist[i], dist[0] + dx, dabove[0] + dxy};
 		if (track) {
@@ -595,18 +572,7 @@ void grid_dist(std::vector<double> &dist, std::vector<double> &dabove, std::vect
 			dist[i] = minCostDistId(cd, cd_id, id[i]);
 		} else { dist[i] = minCostDist(cd); }
 	}
-	if (npole) {
-		auto it = std::min_element(dist.begin(), dist.begin()+nc);
-		double minp = *it + dy;
-		if (track) {
-			size_t mi = std::distance(dist.begin(), it);
-			for (size_t i=0; i<nc; i++) {
-				if (minp < dist[i]) { dist[i] = minp; id[i] = id[mi]; }
-			}
-		} else {
-			for (size_t i=0; i<nc; i++) { dist[i] = std::min(dist[i], minp); }
-		}
-	}
+	if (npole) cross_pole(dist, v, id, 0, nc, dy, true);
 
 	for (int i=(nc-2); i > -1; i--) {
 		if (!std::isnan(v[i])) {
@@ -648,18 +614,9 @@ void grid_dist(std::vector<double> &dist, std::vector<double> &dabove, std::vect
 		}
 	}
 	if (spole) {
-		auto it = std::min_element(dist.end()-nc, dist.end());
-		double minp = *it + dy;
-		if (track) {
-			size_t mi = std::distance(dist.begin(), it);
-			size_t ds = dist.size();
-			for (size_t i=ds-nc; i<ds; i++) {
-				if (minp < dist[i]) { dist[i] = minp; id[i] = id[mi]; }
-			}
-		} else {
-			size_t ds = dist.size();
-			for (size_t i=ds-nc; i<ds; i++) { dist[i] = std::min(dist[i], minp); }
-		}
+		double rlat = lat + (double)(nr-1) * res[1] * latdir;
+		double pdy = lat_step(rlat, rlat + res[1] * latdir) / lindist;
+		cross_pole(dist, v, id, dist.size()-nc, nc, pdy, true);
 	}
 
 	size_t off = (nr-1) * nc;
@@ -830,8 +787,9 @@ SpatRaster SpatRaster::costDistanceRun(SpatRaster &old, bool &converged, double 
 		if (lonlat) {
 			lat = yFromRow(second.bs.row[i-1] + second.bs.nrows[i-1] - 1);
 		}
-		bool sp = (i==1) && spole; //! reverse order
-		bool np = (i==(int)second.bs.n) && npole;
+		// in reverse order, such that the first row is the southernmost row
+		bool np = (i==(int)second.bs.n) && spole;
+		bool sp = (i==1) && npole;
         readBlock(v, second.bs, i-1);
 		if (target != 0) {
 			for (size_t j=0; j<v.size(); j++) {

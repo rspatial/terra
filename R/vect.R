@@ -609,9 +609,8 @@ setMethod("query", signature(x="SpatVectorProxy"),
 			nms <- names(x)
 			if (!all(vars %in% nms)) {
 				error("query", "not all vars are variable names")
-			} else if (length(vars) < length(nms))  {
-				vars <- paste(vars, collapse=", ")
 			}
+			vars <- paste(vars, collapse=", ")
 		}
 
 		if (!is.null(sql)) {
@@ -631,7 +630,7 @@ setMethod("query", signature(x="SpatVectorProxy"),
 					qy <- paste(qy, "OFFSET", format(start, scientific=FALSE))
 				} else {
 					n <- min(n, nr-start)
-					qy <- paste(qy, layer, "LIMIT", n, "OFFSET", format(start, scientific=FALSE))
+					qy <- paste(qy, "LIMIT", n, "OFFSET", format(start, scientific=FALSE))
 				}
 			} else if (n < nr) {
 				n <- min(n, nr)

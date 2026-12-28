@@ -41,7 +41,9 @@ if (requireNamespace("sf", quietly = TRUE)) {
 	# and return a global polygon (not error or compare values      #
 	# blindly).                                                     #
 	# ------------------------------------------------------------ #
-	g_sfc <- sf::st_as_sfc("POLYGON FULL", crs = "EPSG:4326")
+	# Not all versions of sf (and the libraries it uses) can read this geometry
+	g_sfc <- try(sf::st_as_sfc("POLYGON FULL", crs = "EPSG:4326"), silent=TRUE)
+	if (!inherits(g_sfc, "try-error")) {
 
 	# user-reported reproducer: vect(<sfc POLYGON FULL>)
 	v_sfc <- vect(g_sfc)
@@ -62,6 +64,7 @@ if (requireNamespace("sf", quietly = TRUE)) {
 	expect_inherits(v_sfg, "SpatVector")
 	expect_equal(nrow(v_sfg), 1L)
 	expect_equal(unname(as.vector(ext(v_sfg))), c(-180, 180, -90, 90))
+	}
 }
 
 

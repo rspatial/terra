@@ -150,11 +150,16 @@ sampleWeights <- function(x, size, replace=FALSE, as.df=TRUE, as.points=FALSE, v
 		error("spatSample", "x has no values")
 	}
 
+	r <- rast(x)
 	if (!is.null(ext)) {
 		x <- crop(x, ext)
 	}
 	x <- classify(x, cbind(-Inf, 0, NA))
 	res <- as.data.frame(x, cells=cells, xy=(xy | as.points))
+	if (cells && (!is.null(ext))) {
+		# cell numbers of the original raster
+		res[,1] <- cellFromXY(r, xyFromCell(x, res[,1]))
+	}
 	if (!replace) {
 		if (size >= nrow(res)) {
 			i <- 1:nrow(res)
@@ -202,13 +207,13 @@ sampleStratMemory <- function(x, size, replace, lonlat, ext=NULL, weights=NULL, 
 		}
 		v <- na.omit(cbind(cell=cells, values(x), values(weights)))		
 	} else if (lonlat) {
-		v <- cbind(cell=cells, values(x), abs(cos(pi * values(init(x, "y")) / 360)))
+		v <- cbind(cell=cells, values(x), abs(cos(pi * values(init(x, "y")) / 180)))
 	} else {
 		v <- cbind(cell=cells, values(x))
 		doprob <- FALSE
 	}
 
-	v <- v[!is.na(v[,2]), ]
+	v <- v[!is.na(v[,2]), , drop=FALSE]
 	uv <- sort(unique(v[,2]))
 	nuv <- length(uv)
 	if (each) {
@@ -435,7 +440,7 @@ sampleStratified_old <- function(x, size, replace=FALSE, as.df=TRUE, as.points=F
 .sampleCellsStratified <- function(x, size, each=TRUE, replace=FALSE, ext=NULL) {
 	if (!is.null(ext)) {
 		r <- rast(x)
-		if (window(x)) {
+		if (any(window(x))) {
 			ext <- intersect(ext(x), ext)
 		}
 		window(x) <- ext
@@ -443,7 +448,8 @@ sampleStratified_old <- function(x, size, replace=FALSE, as.df=TRUE, as.points=F
 	s <- x@pntr$sampleStratifiedCells(size, each, replace, .seed(), spatOptions())
 	s[[1]] <- s[[1]] + 1
 	if (!is.null(ext)) {
-		s[[1]] <- cellFromXY(x, xyFromCell(r, s[[1]]))
+		# cell numbers of the original raster
+		s[[1]] <- cellFromXY(r, xyFromCell(x, s[[1]]))
 	}
 	out <- do.call(cbind, s)
 	colnames(out) <- c("cell", names(x)[1])
@@ -562,17 +568,21 @@ set_factors <- function(x, ff, cts, asdf) {
 
 .sampleCellsExhaustive <- function(x, size, replace, ext=NULL, weights=NULL, warn=TRUE) {
 
+	r <- rast(x)
 	if (!is.null(ext)) {
 		x <- crop(x, ext)
 	}
 	rx <- rast(x)
 	x <- cells(x)
-	if (length(x) < size) {
-		if (!replace) {
-			warn("spatSample", "fewer samples than requested are available")
-			return(x)
-		}
-		size <- length(x)
+	# return the cell numbers of the original raster
+	orgcell <- function(cell) {
+		if (is.null(ext)) return(cell)
+		cellFromXY(r, xyFromCell(rx, cell))
+	}
+	if (length(x) == 0) return(x)
+	if ((length(x) < size) && (!replace)) {
+		if (warn) warn("spatSample", "fewer samples than requested are available")
+		return(orgcell(x))
 	}
 	
 	if (!is.null(weights)) {
@@ -583,20 +593,21 @@ set_factors <- function(x, ff, cts, asdf) {
 		if (!is.null(ext)) {
 			weights <- crop(weights, ext)
 		}
-		if (!compareGeom(x, weights)) {
+		if (!compareGeom(rx, weights)) {
 			error("spatSample", "geometry of weights does not match the geometry of x")
 		}
-		weights <- weights[x]
-		s <- sample.int(x, size, prob=weights, replace=replace)
+		weights <- weights[x][,1]
+		weights[is.na(weights)] <- 0
+		s <- sample.int(length(x), size, prob=weights, replace=replace)
 
 	} else if (is.lonlat(rx)) {	
 		y <- xyFromCell(rx, x)[,2]
 		weights <- abs(cos(pi * y / 180))
-		s <- sample(x, size, prob=weights, replace=replace)
+		s <- sample.int(length(x), size, prob=weights, replace=replace)
 	} else {
-		s <- sample(x, size, replace=replace)
+		s <- sample.int(length(x), size, replace=replace)
 	}
-	s
+	orgcell(x[s])
 }
 
 sampleRaster <- function(x, size, method, replace, ext=NULL, warn, overview=FALSE) {
@@ -708,7 +719,7 @@ sampleRandom <- function(x, size, replace=FALSE, na.rm=FALSE, as.raster=FALSE, a
 	}
 
 	if (!is.null(ext)) {
-		if (window(x)) {
+		if (any(window(x))) {
 			x <- crop(x, ext)
 		} else {
 			window(x) <- ext
@@ -736,6 +747,7 @@ sampleRandom <- function(x, size, replace=FALSE, na.rm=FALSE, as.raster=FALSE, a
 				}
 			} else {
 				out <- values(x)
+				if (!replace) size <- min(size, nrow(out))
 				out <- out[sample.int(nrow(out), size, replace=replace), ,drop=FALSE]
 			}
 			out <- set_factors(out, ff, lv, as.df)
@@ -831,11 +843,17 @@ sampleRegular <- function(x, size, replace=FALSE, na.rm=FALSE, as.raster=FALSE, 
 	}
 
 	if (cells || xy || as.points) {
-		if (exact) {
-			pxy <- regular_exact(x, size)
+		if (exact || (length(size) == 2)) {
+			r <- rast(x)
+			if (!is.null(ext)) {
+				r <- crop(r, ext)
+			}
+			if (exact) {
+				pxy <- regular_exact(r, size)
+			} else {
+				pxy <- xyFromCell(r, r@pntr$sampleRowCol(size[1], size[2]) + 1)
+			}
 			cnrs <- cellFromXY(x, pxy)
-		} else if (length(size) == 2) {
-			cnrs <- x@pntr$sampleRowCol(size[1], size[2])
 		} else {
 			cnrs <- .sampleCellsRegular(x, size, ext, exact=exact)
 		}
@@ -877,7 +895,13 @@ sampleRegularKM <- function(x, size, as.df=TRUE, as.points=FALSE, values=TRUE, c
 
 	ff <- is.factor(x)
 	lv <- levels(x)
-	cnrs <- .km_regular(x, size, ...)
+	if (is.null(ext)) {
+		cnrs <- .km_regular(x, size, ...)
+	} else {
+		xe <- crop(x, ext)
+		cnrs <- .km_regular(xe, size, ...)
+		cnrs <- cellFromXY(x, xyFromCell(xe, cnrs))
+	}
 
 	if (cells || xy || as.points) {
 		return(add_cxyp(x, cnrs, cells, xy, as.points, values, na.rm=FALSE))
@@ -887,7 +911,6 @@ sampleRegularKM <- function(x, size, as.df=TRUE, as.points=FALSE, values=TRUE, c
 		error("spatSample", "SpatRaster has no values")
 	}
 
-	if (!is.null(ext)) x <- crop(x, ext)
 	x[cnrs]
 }
 
@@ -1041,10 +1064,10 @@ setMethod("spatSample", signature(x="SpatExtent"),
     cell <- cbind(1:nrow(xy), cell, stats::runif(nrow(xy)))
 	cell <- stats::na.omit(cell)
 
-    cell <- cell[order(cell[,3]), ]
+    cell <- cell[order(cell[,3]), , drop=FALSE]
     sel <- list()
     for (i in seq_along(uc)) {
-        ss <- subset(cell, cell[,2] == uc[i])
+        ss <- cell[cell[,2] == uc[i], , drop=FALSE]
         sel[[i]] <- ss[1:min(n, nrow(ss)), 1]
     }
 	unlist(sel)
@@ -1085,21 +1108,20 @@ setMethod("spatSample", signature(x="SpatVector"),
 					if (is.character(strata)) {
 						stopifnot(strata %in% names(x))
 					} else  {
-						stopifnot((strata > 0) && (strata < ncol(x)))
+						stopifnot((strata > 0) && (strata <= ncol(x)))
 					}
 					strata <- x[[strata, drop=TRUE]]
 				} else if (length(strata) != length(x)) {
 					stop("length of strata must be 1 or length(x)")
 				}
 				s <- stats::na.omit(unique(strata))
-				n <- length(size)
-				if (n==1) {
-					n <- rep_len(n, length(s))
-				} else if (length(s) != n) {
-					stop("length of strata must be 1 or length(na.omit(unique(strata)))")
+				if (length(size) == 1) {
+					size <- rep_len(size, length(s))
+				} else if (length(size) != length(s)) {
+					error("spatSample", "length of size must be 1 or length(na.omit(unique(strata)))")
 				}
-				r <- lapply(s, function(s) {
-					spatSample(x[strata == s, ], size, method, NULL, "")
+				r <- lapply(seq_along(s), function(i) {
+					spatSample(x[which(strata == s[i]), ], size[i], method, NULL, "")
 				})
 				r <- do.call(rbind, r)
 				return(r)

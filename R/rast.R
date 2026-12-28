@@ -60,7 +60,7 @@ new_rast <- function(nrows=10, ncols=10, nlyrs=1, xmin=0, xmax=1, ymin=0, ymax=1
 		time(r) <- time
 	}
 	if (!missing(units)) {
-		time(r) <- units
+		units(r) <- units
 	}
 	r
 }

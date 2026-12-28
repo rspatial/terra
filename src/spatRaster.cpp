@@ -413,7 +413,7 @@ size_t SpatRaster::ncol() {
 
 size_t SpatRaster::nrow() {
 	if (source.empty()) {
-		return source[0].ncol;
+		return 0;
 	} else {
 		return source[0].nrow;
 	}
@@ -1287,6 +1287,13 @@ bool SpatRaster::removeWindow() {
 				source[i].hasWindow = false;
 				source[i].nrow = source[0].window.full_nrow;
 				source[i].ncol = source[0].window.full_ncol;
+				if (source[i].window.hasRange.size() == source[i].nlyr) {
+					source[i].range_min = source[i].window.range_min;
+					source[i].range_max = source[i].window.range_max;
+					source[i].hasRange = source[i].window.hasRange;
+				} else {
+					source[i].hasRange = std::vector<bool>(source[i].nlyr, false);
+				}
 			}
 		}
 	}
@@ -1364,6 +1371,11 @@ bool SpatRaster::setWindow(SpatExtent x) {
 		source[i].window.full_nrow = source[i].nrow;
 		source[i].window.full_ncol = source[i].ncol;
 		source[i].hasWindow = true;
+		// the range of the values in the window is not known
+		source[i].window.range_min = source[i].range_min;
+		source[i].window.range_max = source[i].range_max;
+		source[i].window.hasRange = source[i].hasRange;
+		source[i].hasRange = std::vector<bool>(source[i].nlyr, false);
 	}
 	setExtent(x, true, true, "");
 
@@ -1500,16 +1512,25 @@ std::vector<std::string> SpatRaster::getDataType(bool unique, bool memtype) {
 			v.erase(std::unique(v.begin(), v.end()), v.end());	
 			if (v.size() == 1) {
 				if (v[0] == 1) {
-					if (vmax(source[i].range_min, false) > 0) {
+					// the values are in memory as double. Integer overflow is therefore 
+					// possible, and all layers need to be considered
+					double mn = vmin(source[i].range_min, true);
+					double mx = vmax(source[i].range_max, true);
+					if ((mn > 0) && (mx < 4294967295.0)) {
 						d.push_back("INT4U");						
+					} else if ((mn < -2147483647.0) || (mx > 2147483647.0)) {
+						d.push_back("FLT8S");
 					} else {
 						d.push_back("INT4S");	
 					}
 				} else if (v[0] == 3) {
 					d.push_back("INT1U");	
+				} else {
+					// not known; do not ignore, there may be other sources
+					d.push_back("");
 				}
 			} else {
-				d.push_back("FLT4S");
+				d.push_back("");
 			}
 		} else {
 			d.push_back(source[i].dtype);

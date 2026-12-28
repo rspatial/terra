@@ -191,11 +191,12 @@ SpatRaster SpatRaster::arith(SpatRaster x, std::string oper, bool falseNA, SpatO
 	} else if (oper != "/") {
 		std::vector<int> v = getValueType(false);
 		std::vector<int> vx = x.getValueType(false);
-		bool is_int = true;
+		// with "^" the result is not an integer if the exponent is negative
+		bool is_int = oper != "^";
 		for (size_t i = 0; i<v.size(); i++) {
+			if (!is_int) break;
 			if ((v[i] != 1) && (v[i] != 3)) { 
 				is_int = false;
-				break;
 			}
 		}
 		for (size_t i = 0; i<vx.size(); i++) {
@@ -350,6 +351,9 @@ SpatRaster SpatRaster::arith(double x, std::string oper, bool reverse, bool fals
 				break;
 			}
 		}
+		if ((oper == "^") && (reverse || (x < 0))) {
+			is_int = false;
+		}
 		if (is_int && (x == std::round(x))) { 
 			out.setValueType(1);
 		}
@@ -494,6 +498,7 @@ SpatRaster SpatRaster::arith(std::vector<double> x, std::string oper, bool rever
 		for (size_t i = 0; i<x.size(); i++) {
 			if (!is_int) break;
 			is_int = x[i] == std::round(x[i]); 
+			if ((oper == "^") && (reverse || (x[i] < 0))) is_int = false;
 		}
 		if (is_int) { 
 			out.setValueType(1);
@@ -694,6 +699,7 @@ SpatRaster SpatRaster::arith_m(std::vector<double> x, std::string oper, std::vec
 		for (size_t i = 0; i<x.size(); i++) {
 			if (!is_int) break;
 			is_int = x[i] == std::round(x[i]); 
+			if ((oper == "^") && (reverse || (x[i] < 0))) is_int = false;
 		}
 		if (is_int) { 
 			out.setValueType(1);
@@ -2087,7 +2093,8 @@ std::vector<std::vector<double>> SpatRaster::where(std::string what, bool values
 		std::vector<double> v;
 		readBlock(v, bs, i);
 		size_t lyrsize = bs.nrows[i] * ncol();
-		size_t boff = i * lyrsize;
+		// not i * lyrsize because the number of rows can vary between blocks
+		size_t boff = bs.row[i] * ncol();
 		for (size_t j=0; j<nl; j++) {
 			size_t off = j * lyrsize;
 			if (do_min) {

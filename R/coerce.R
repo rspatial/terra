@@ -43,7 +43,17 @@ from_stars <- function(from) {
 		tim <- dims$time$offset
 		tseq <- dims$time$from:dims$time$to
 		if (dims$time$refsys == "Date") {
-			timev <- as.Date(tim) + tseq
+			tval <- dims$time$values
+			if ((!is.null(tval)) && (length(tval) >= max(tseq))) {
+				# irregular time steps
+				timev <- as.Date(tval[tseq])
+			} else {
+				# the offset is the date of the first step
+				delta <- dims$time$delta
+				if (inherits(delta, "difftime")) delta <- as.numeric(delta, units="days")
+				if (!isTRUE(is.finite(delta))) delta <- 1
+				timev <- as.Date(tim) + (tseq-1) * delta
+			}
 		} else { # for now
 			timev <- tseq
 		}
@@ -521,8 +531,8 @@ setMethod("as.array", signature(x="SpatRasterDataset"),
 		if (n < 2) return(as.array(x[1]))
 		
 		dm <- sapply(x, dim)
-		udm <- apply(dm, 1, function(i)length(unique))
-		if (!all(udm) == 1) {
+		udm <- apply(dm, 1, function(i) length(unique(i)))
+		if (!all(udm == 1)) {
 			error("as.array", "cannot make an array from rasters with different dimensions")
 		}
 		

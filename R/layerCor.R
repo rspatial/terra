@@ -95,6 +95,10 @@ setMethod("layerCor", signature(x="SpatRaster"),
 		} else if (fun == "cov") {
 			means <- mat <- nn <- matrix(NA, nrow=nl, ncol=nl)
 			colnames(means) <- rownames(means) <- colnames(mat) <- rownames(mat) <- names(x)
+			if (use %in% c("complete.obs", "masked.complete")) {
+				# only count the cells that are used
+				n <- global(x[[1]], fun="notNA")[[1]]
+			}
 			n_ij <- n
 			for(i in 1:nl) {
 				for(j in i:nl) {
@@ -131,7 +135,7 @@ setMethod("layerCor", signature(x="SpatRaster"),
 			}
 		} else {
 			v <- spatSample(x, size=maxcell, "regular", na.rm=na.rm, warn=FALSE)
-			if (use %in% c("complete.obs", "complete.masked")) {
+			if (use %in% c("complete.obs", "masked.complete")) {
 				v <- na.omit(v)
 			}
 			mat <- matrix(NA, nrow=nl, ncol=nl)			

@@ -188,9 +188,7 @@ setMethod("union", signature(x="SpatVector", y="SpatVector"),
 
 setMethod("union", signature(x="SpatVector", y="SpatExtent"),
 	function(x, y) {
-		y <- as.vector(y)
-		x@pntr <- x@pntr$union(y@pntr)
-		messages(x, "union")
+		union(x, as.polygons(y, crs=crs(x)))
 	}
 )
 
@@ -606,51 +604,53 @@ setMethod("combineGeoms", signature(x="SpatVector", y="SpatVector"),
 				a <- values(xy)
 				a <- a[order(a$idy, -a$aint),]
 				a <- a[!duplicated(a$idy),]
-				yi <- y[a$idy,]
+				# idy is not a row number, as geometries may have been erased from y
+				yi <- y[match(a$idy, y$idy),]
 				atot <- expanse(yi)
 				a <- a[(a$aint / atot) >= minover, ]
 				if (nrow(a) > 0) {
 					if (erase) {
 						ye <- erase(y, x)
-						i <- stats::na.omit(match(a$idy, ye$idy))
-						if (length(i) > 0) {
-							yi <- ye[i,]
-							values(yi) <- data.frame(idx=a$idx[i])
+						i <- match(a$idy, ye$idy)
+						j <- which(!is.na(i))
+						if (length(j) > 0) {
+							yi <- ye[i[j],]
+							values(yi) <- data.frame(idx=a$idx[j])
 						} else {
 							yi <- vect()
 						}
 					} else {
-						yi <- y[a$idy,]
+						yi <- y[match(a$idy, y$idy),]
 						values(yi) <- data.frame(idx=a$idx)
 					}
 					if (nrow(yi) > 0) {
 						x <- aggregate(rbind(x, yi), "idx", dissolve=dissolve, counts=FALSE)
 					}
-					y <- y[-a$idy,]
+					y <- y[!(y$idy %in% a$idy),]
 				}
 			}
 		}
 
 		if (boundary && (nrow(y) > 0)) {
 			ye <- erase(y, x)
-			p <- sharedPaths(ye, x)
+			if (nrow(ye) > 0) {
+				p <- sharedPaths(ye, x)
+			} else {
+				p <- ye
+			}
 			if (nrow(p) > 0) {
 				p$s <- perim(p)
 				p <- values(p)
 				p <- p[order(p$id1, -p$s),]
 				p <- p[!duplicated(p$id1),]
+				# id1 and id2 are the row numbers of ye and x
+				i <- match(ye$idy[p$id1], y$idy)
 				if (erase) {
-					i <- p$id1
 					yi <- ye[p$id1,]
-					yi$idx <- p$id2
-					yi$idy <- NULL
 				} else {
-					i <- ye$idy[p$id1]
-					i <- match(i, y$idy)
 					yi <- y[i,]
-					yi$idx <- 0
-					yi$idx[i] <- p$id2[i]
 				}
+				yi$idx <- x$idx[p$id2]
 				yi$idy <- NULL
 				x <- aggregate(rbind(x, yi), "idx", dissolve=dissolve, counts=FALSE)
 				y <- y[-i,]
@@ -662,7 +662,7 @@ setMethod("combineGeoms", signature(x="SpatVector", y="SpatVector"),
 			n <- n[n$distance <= maxdist, ]
 			if (nrow(n) > 0) {
 				yi <- y[n$from_id, ]
-				yi$idx <- n$to_id
+				yi$idx <- x$idx[n$to_id]
 				yi$idy <- NULL
 				x <- aggregate(rbind(x, yi), "idx", dissolve=FALSE, counts=FALSE)
 				y <- y[-n$from_id, ]
@@ -809,10 +809,10 @@ setMethod("split", signature(x="SpatVector", f="SpatVector"),
 			b <- table(out$ID2)
 			i <- as.numeric(names(b[b==1]))
 			if (length(i) > 0) {
-				a <- aggregate(out[out$ID2 == i, ], by="ID1")[, "ID1"]
-				out <- rbind(a, out[out$ID2 != i, "ID1"])
+				a <- aggregate(out[out$ID2 %in% i, ], by="ID1")[, "ID1"]
+				out <- rbind(a, out[!(out$ID2 %in% i), "ID1"])
 			}
-			values(out) <- d[out$ID1, ]
+			values(out) <- d[out$ID1, , drop=FALSE]
 			out
 		}
 	}

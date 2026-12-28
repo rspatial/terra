@@ -447,6 +447,10 @@ SpatRasterSource SpatRasterSource::subset(std::vector<size_t> lyrs) {
 		out.geoloc_y = geoloc_y;
 		out.hasWindow = hasWindow;
 		out.window = window;
+		// these are for all layers 
+		out.window.range_min.clear();
+		out.window.range_max.clear();
+		out.window.hasRange.clear();
 		out.source_name = source_name;
 		out.source_name_long = source_name_long;
 		out.timestep = timestep;

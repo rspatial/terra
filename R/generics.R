@@ -507,7 +507,7 @@ function(x, from, to, others=NULL, raw=FALSE, filename="", ...) {
 			error("subst", "if 'raw=TRUE', 'from' cannot have character values")
 		}
 
-		if (!any(is.factor(x)) && !tom && !frm && !fromc && !toc && !raw) {
+		if (!any(is.factor(x)) && !tom && !frm && !fromc && !toc && !is.factor(to) && !raw) {
 			if (is.null(others)) {
 				othersValue <- NA_real_
 				useOthers <- FALSE
@@ -533,9 +533,11 @@ function(x, from, to, others=NULL, raw=FALSE, filename="", ...) {
 			}
 			to <- as.vector(to[,1])
 		}
-		levs <- levels(x)[[1]]
+		levs <- cats(x)[[1]]
+		active <- max(1, activeCat(x, 1))
 		if (!raw) {
-			from <- levs[,1][match(from, levs[,2])]
+			if (is.factor(to)) to <- as.character(to)
+			from <- levs[,1][match(from, levs[,active+1])]
 			if (all(is.na(from))) {
 				warn("subst", "all 'from' values are missing, returning a copy of 'x'")
 				return(deepcopy(x))
@@ -548,14 +550,16 @@ function(x, from, to, others=NULL, raw=FALSE, filename="", ...) {
 			to <- to[!i]
 		}
 		if (!raw) {
-			toto <- levs[,1][match(to, levs[,2])]
-			if (any(is.na(toto))) { # add new levels
-				i <- which(is.na(toto))
-				m <- cbind(max(levs[,1]) + 1:length(i), to[i])
-				colnames(m) <- colnames(levs)
+			toto <- levs[,1][match(to, levs[,active+1])]
+			newlevs <- unique(to[is.na(toto) & !is.na(to)])
+			if (length(newlevs) > 0) { # add new levels
+				m <- levs[rep(NA_integer_, length(newlevs)), , drop=FALSE]
+				m[,1] <- max(levs[,1]) + 1:length(newlevs)
+				m[,active+1] <- newlevs
 				levs <- rbind(levs, m)
-				to <- levs[,1][match(to, levs[,2])]
-				levels(x) <- levs
+				rownames(levs) <- NULL
+				to <- levs[,1][match(to, levs[,active+1])]
+				x <- categories(x, 1, levs, active=active)
 			} else {
 				to <- toto
 			}
@@ -809,14 +813,11 @@ setMethod("project", signature(x="SpatRaster"),
 				warn("project", "pipeline input crs does not match (crs(x))")			
 			}
 
-			if (crs(px) != crs(x)) {
-				warn("project", "pipeline input crs does not match (crs(x))")			
-			}
 			pipeline <- pipeline$definition 
 			if (missing(y)) {
 				y <- py
 			} else {
-				if (crs(py) != crs(y)) {
+				if ((!is.null(py)) && (crs(py) != crs(y))) {
 					warn("project", "pipeline output crs does not match (crs(y))")
 				}
 			}
@@ -871,7 +872,7 @@ setMethod("project", signature(x="SpatRaster"),
 				tmp <- project(rast(x), y)
 				if (!is.null(res)) res(tmp) <- res
 				if (!is.null(origin)) origin(tmp) <- origin
-				return(project(x, tmp, method=method, mask=mask, align_only=align_only, filename=filename, use_gdal=use_gdal, by_util=by_util, pipeline=pipeline, warpOpts=warpOpts, transOpts=transOpts, ...))
+				return(project(x, tmp, method=method, mask=mask, align_only=align_only, threads=threads, filename=filename, use_gdal=use_gdal, by_util=by_util, pipeline=pipeline, warpOpts=warpOpts, transOpts=transOpts, ...))
 			}
 			if (use_gdal) {
 				if (by_util) {
@@ -919,7 +920,7 @@ setMethod("project", signature(x="SpatVector"),
 					y <- ""
 				}
 			} else {
-				if (crs(py) != crs(y)) {
+				if ((!is.null(py)) && (crs(py) != crs(y))) {
 					warn("project", "pipeline output crs does not match (crs(y))")
 				}
 			}
@@ -1014,8 +1015,7 @@ setMethod("quantile", signature(x="SpatRaster"),
 setMethod("quantile", signature(x="SpatVector"),
 	function(x, probs=seq(0, 1, 0.25), ...) {
 		x <- values(x)
-		cls <- sapply(x, class)
-		i <- cls != "character"
+		i <- sapply(x, is.numeric)
 		if (!any(i)) error("quantile", "no numeric variables")
 		x <- x[, i, drop=FALSE]
 		apply(x, 2, function(i) quantile(i, probs=probs, ...))
@@ -1359,6 +1359,11 @@ setMethod("stretch", signature(x="SpatRaster"),
 		if (histeq) {
 			nms <- names(x)
 			wopt <- list(...)
+			if (!is.null(wopt$wopt)) {
+				wopt <- c(wopt[names(wopt) != "wopt"], wopt$wopt)
+			}
+			overwrite <- isTRUE(wopt$overwrite)
+			wopt$overwrite <- NULL
 			if (is.null(wopt$names)) {
 				wopt$names <- nms
 			}
@@ -1382,19 +1387,19 @@ setMethod("stretch", signature(x="SpatRaster"),
 						f(y) * scale
 					}
 				}
-				app(x, ecdfun, filename=filename, wopt=wopt)
+				app(x, ecdfun, filename=filename, overwrite=overwrite, wopt=wopt)
 			} else {
 				scale <- scale[1]
 				ecdfun <- stats::ecdf(na.omit(unlist(spatSample(x, maxcell, "regular"))))
 				if (scale == 1) {
-					app(x, ecdfun, filename=filename, wopt=wopt)
+					app(x, ecdfun, filename=filename, overwrite=overwrite, wopt=wopt)
 				} else {
 					out <- app(x, ecdfun) * scale
 					names(out) <- nms
 					if (filename != "") {
-						x <- writeRaster(x, filename=filename, ...)
+						out <- writeRaster(out, filename=filename, ...)
 					}
-					x
+					out
 				}
 			}
 		} else {
@@ -1624,8 +1629,8 @@ setMethod("sort", signature(x="SpatVector"),
 			decreasing <- tmp
 		}
 		if (length(v) > 1) {
-			v <- data.frame(x)[,v]
-			i <- do.call(order, lapply(v, function(i) i))
+			v <- as.data.frame(x)[, v]
+			i <- do.call(order, c(unname(as.list(v)), list(decreasing=decreasing)))
 		} else {
 			i <- order(x[[v]][[1]], decreasing=decreasing)
 		}
@@ -1636,13 +1641,18 @@ setMethod("sort", signature(x="SpatVector"),
 
 setMethod("sort", signature(x="data.frame"),
 	function (x, v, decreasing=FALSE) {
+		if (is.logical(v)) {
+			tmp <- v
+			v <- decreasing 
+			decreasing <- tmp
+		}
 		if (length(v) > 1) {
-			v <- data.frame(x)[, v]
-			i <- do.call(order, lapply(v, function(i) i))
+			v <- x[, v]
+			i <- do.call(order, c(unname(as.list(v)), list(decreasing=decreasing)))
 		} else {
 			i <- order(x[[v]], decreasing=decreasing)
 		}
-		x[i, ]
+		x[i, , drop=FALSE]
 	}
 )
 
@@ -1770,7 +1780,7 @@ setMethod("tessellate", signature(x="ANY"),
 					C_target <- 8 * pi * R^2 / (sqrt(3) * size^2)
 					n <- round(sqrt(max(1, (C_target - 2) / 10)))
 				} 
-				max(1, n)
+				n <- max(1, n)
 				v@pntr <- v@pntr$polyhedron(e@pntr, as.integer(n), isTRUE(globe))
 			} else if (type == "rectangles") {
 				align_mode <- match.arg(tolower(align), c("fit", "equal", "cube"))
@@ -1783,15 +1793,22 @@ setMethod("tessellate", signature(x="ANY"),
 			if (type == "polyhedron") {
 				error("tessellate", "polyhedron is only available for lon/lat data")
 			} else if (type == "rectangles") {
-				if (inherits(x, "SpatRasterDataset")) {
-					if (length(sds) > 0) {
-						x <- sds[1]
-					}
+				align <- match.arg(tolower(align), c("fit", "equal", "cube"))
+				e <- as.vector(e)
+				nc <- (e[2] - e[1]) / size
+				nr <- (e[4] - e[3]) / size
+				if (align == "fit") {
+					nc <- max(1, round(nc))
+					nr <- max(1, round(nr))
+				} else {
+					# avoid adding a row or column because of numerical imprecision
+					nc <- max(1, ceiling(nc - 1e-8))
+					nr <- max(1, ceiling(nr - 1e-8))
+					e[2] <- e[1] + nc * size
+					e[3] <- e[4] - nr * size
 				}
-				if (!inherits(x, "SpatRaster")) {
-					r <- rast(e, res=sqrt(size))
-				}
-				return(as.polygons(x))
+				r <- rast(nrows=nr, ncols=nc, xmin=e[1], xmax=e[2], ymin=e[3], ymax=e[4], crs=crs)
+				return(as.polygons(r))
 			} else {
 				v@pntr <- v@pntr$hexagons(e@pntr, size, crs, isTRUE(flat_top), NaN, NaN)
 			}

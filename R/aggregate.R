@@ -119,7 +119,7 @@ function(x, fact=2, fun="mean", ..., cores=1, filename="", overwrite=FALSE, wopt
 		} else if (cores > 1) {
 			doPar <- TRUE
 			cores <- parallel::makeCluster(cores)
-			on.exit(parallel::stopCluster(cores))
+			on.exit(parallel::stopCluster(cores), add=TRUE)
 			export_args(cores, ..., caller="aggregate")
 		} else {
 			doPar <- FALSE
@@ -127,7 +127,7 @@ function(x, fact=2, fun="mean", ..., cores=1, filename="", overwrite=FALSE, wopt
 
 		mpl <- prod(dims[5:6]) * fun_ret
 		readStart(x)
-		on.exit(readStop(x))
+		on.exit(readStop(x), add=TRUE)
 		ignore <- writeStart(out, filename, overwrite, sources=sources(x), wopt=wopt)
 		if (doPar) {
 			for (i in 1:b$n) {
