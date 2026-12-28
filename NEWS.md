@@ -20,7 +20,7 @@
 
 ## enhancements
 
-- the `360_day` and `noleap` (`365_day`) calendars of NetCDF files are now kept, such that dates like February 30 are not lost. The calendar is used by `tapp`, `fillTime`, `mergeTime` and `approximate`, and it is written by `writeCDF`, `writeRaster` and `wrap`. `time(x)` returns standard dates, with a warning if a date does not exist in the standard calendar; `time(x, "text")` returns the original dates. `timeInfo` has a new variable "calendar", and `time<-` has a new argument "calendar"
+- the `360_day` and `noleap` (`365_day`) calendars of NetCDF files are now kept, such that dates like February 30 are not lost. The calendar is used by `tapp` (weeks are not defined for `360_day` and give an error), `fillTime`, `mergeTime` and `approximate`, and it is written by `writeCDF`, `writeRaster` and `wrap`. `time(x)` returns standard dates, with a warning if a date does not exist in the standard calendar; `time(x, "text")` returns the original dates. `timeInfo` has a new variable "calendar", and `time<-` has a new argument "calendar"
 - `hull` now has default `param=NULL` and warns if `param` is not set for the "concave_*" methods. It still uses `param=1` in that case, but for "concave_ratio" that returns the convex hull [#2221](https://github.com/rspatial/terra/issues/2221) by Márcia Barbosa and Krzysztof Dyba
 - the documentation of `rast` now describes the default `md=NULL` and that `md=FALSE` restores the layer order of the classic GDAL driver for GRIB files [#2260](https://github.com/rspatial/terra/issues/2260) by Pascal Oettli
 - `svc()` now accepts a list of WKB raw vectors so mixed types can be kept in a collection

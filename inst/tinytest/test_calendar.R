@@ -140,6 +140,18 @@ expect_equal(values(z), values(y), check.attributes=FALSE)
 expect_equal(time(z, "text"), time(y, "text"))
 expect_equal(timeInfo(z), timeInfo(y))
 
+# weeks are not defined for 360_day
+y <- ras(3)
+time(y, calendar="360_day") <- c("2004-02-28", "2004-03-01", "2004-03-07")
+expect_error(tapp(y, "weeks", "sum"), pattern="not defined")
+expect_error(tapp(y, "yearweeks", "sum"), pattern="not defined")
+# but all noleap dates exist. 2004-03-01 is a Monday
+time(y, calendar="noleap") <- c("2004-02-28", "2004-03-01", "2004-03-07")
+expect_silent(z <- tapp(y, "yearweeks", "sum"))
+expect_equal(names(z), c("yw_200409", "yw_200410"))
+expect_equal(as.vector(values(z)[1,]), c(1, 5))
+expect_equal(names(tapp(y, "weeks", "sum")), c("week_09", "week_10"))
+
 # noleap: day of the year does not shift in leap years
 x <- ras(2)
 time(x, calendar="noleap") <- c("2003-03-01", "2004-03-01")

@@ -23,6 +23,9 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 			}
 			choice <- choices[i]
 			cal <- x@pntr$calendar
+			if ((cal == "360_day") && (choice %in% c("weeks", "yearweeks"))) {
+				error("tapp", paste0("'", choice, "' are not defined for the ", cal, " calendar. You can use '7days' instead"))
+			}
 			doy <- function() {
 				# or POSIXlt$yday
 				if (cal != "") {
