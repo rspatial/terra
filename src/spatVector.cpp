@@ -173,10 +173,9 @@ bool SpatGeom::addHole(SpatHole h) {
 
 bool SpatGeom::setPart(SpatPart p, size_t i) {
 	parts[i] = p;
-	if (parts.size() > 1) {
-		extent.unite(p.extent);
-	} else {
-		extent = p.extent;
+	extent = parts[0].extent;
+	for (size_t j=1; j<parts.size(); j++) {
+		extent.unite(parts[j].extent);
 	}
 	return true;
 }
@@ -232,16 +231,20 @@ std::vector<std::vector<double>> SpatGeom::coordinates() {
 }
 
 void SpatGeom::computeExtent() {
-	if (parts.empty()) return;
-	extent.xmin = *std::min_element(parts[0].x.begin(), parts[0].x.end());
-	extent.xmax = *std::max_element(parts[0].x.begin(), parts[0].x.end());
-	extent.ymin = *std::min_element(parts[0].y.begin(), parts[0].y.end());
-	extent.ymax = *std::max_element(parts[0].y.begin(), parts[0].y.end());
-	for (size_t i=1; i<parts.size(); i++) {
-		extent.xmin = std::min(extent.xmin, *std::min_element(parts[i].x.begin(), parts[i].x.end()));
-		extent.xmax = std::max(extent.xmax, *std::max_element(parts[i].x.begin(), parts[i].x.end()));
-		extent.ymin = std::min(extent.ymin, *std::min_element(parts[i].y.begin(), parts[i].y.end()));
-		extent.ymax = std::max(extent.ymax, *std::max_element(parts[i].y.begin(), parts[i].y.end()));
+	bool first = true;
+	for (size_t i=0; i<parts.size(); i++) {
+		if (parts[i].x.empty()) continue;
+		SpatExtent e;
+		e.xmin = *std::min_element(parts[i].x.begin(), parts[i].x.end());
+		e.xmax = *std::max_element(parts[i].x.begin(), parts[i].x.end());
+		e.ymin = *std::min_element(parts[i].y.begin(), parts[i].y.end());
+		e.ymax = *std::max_element(parts[i].y.begin(), parts[i].y.end());
+		if (first) {
+			extent = e;
+			first = false;
+		} else {
+			extent.unite(e);
+		}
 	}
 }
 
@@ -352,9 +355,10 @@ bool SpatVector::empty() {
 }
 
 bool SpatVector::is_multipoint() {
-	if (geoms.empty() || (geoms[0].gtype != points)) return false;
+	if (type() != "points") return false;
 	for (size_t i=0; i<geoms.size(); i++) {
-		if (geoms[i].parts[0].x.size() > 1) {
+		if (geoms[i].parts.empty()) continue;
+		if ((geoms[i].parts.size() > 1) || (geoms[i].parts[0].x.size() > 1)) {
 			return true;
 		}
 	}
@@ -447,8 +451,10 @@ void SpatVector::reserve(size_t n) {
 
 void SpatVector::computeExtent() {
 	if (geoms.empty()) return;
-	extent = geoms[0].extent;
-	for (size_t i=1; i<geoms.size(); i++) {	
+	extent = SpatExtent(NAN, NAN, NAN, NAN);
+	for (size_t i=0; i<geoms.size(); i++) {
+		// the extent of an empty geometry is not meaningful
+		if (geoms[i].empty()) continue;
 		extent.unite(geoms[i].extent);
 	}
 }
@@ -788,7 +794,13 @@ std::vector<std::string> SpatVector::getGeometryWKT() {
 			}
 		}
 
+		if ((g.gtype == points) && (n == 1) && std::isnan(g.parts[0].x[0])) {
+			out[i] = "POINT EMPTY";
+			continue;
+		}
+
 		if (n == 0) {
+			if (g.gtype == null) wkt = "GEOMETRYCOLLECTION ";
 			wkt += "EMPTY";
 			out[i] = wkt;
 			continue;
@@ -843,6 +855,19 @@ SpatGeomType SpatVector::getGType(std::string &type) {
 }
 
 
+// each point of a multipoint geometry is a part (as when read from a file)
+static void add_point_parts(SpatGeom &g, const std::vector<double> &x, const std::vector<double> &y, const std::vector<double> &z) {
+	bool usez = z.size() == x.size();
+	for (size_t i=0; i<x.size(); i++) {
+		if (usez) {
+			g.addPart(SpatPart(x[i], y[i], z[i]));
+		} else {
+			g.addPart(SpatPart(x[i], y[i]));
+		}
+	}
+}
+
+
 void SpatVector::setGeometry(std::string type, std::vector<size_t> gid, std::vector<size_t> part, std::vector<double> x, std::vector<double> y, std::vector<size_t> hole, std::vector<double> z) {
 
 // it is assumed that values are sorted by gid, part, hole
@@ -886,6 +911,8 @@ void SpatVector::setGeometry(std::string type, std::vector<size_t> gid, std::vec
 							g.addPart(p);
 						}
 					}
+				} else if (g.gtype == points) {
+					add_point_parts(g, X, Y, Z);
 				} else {
 					if (usez) {
 						SpatPart p(X, Y, Z);
@@ -942,6 +969,8 @@ void SpatVector::setGeometry(std::string type, std::vector<size_t> gid, std::vec
 					g.addPart(p);
 				}
 			}
+		} else if (g.gtype == points) {
+			add_point_parts(g, X, Y, Z);
         } else {
 			if (usez) {
 				SpatPart p(X, Y, Z);
@@ -1200,7 +1229,9 @@ SpatVector SpatVector::append(SpatVector x, bool ingnorecrs) {
 	if (x.empty()) return *this;
 
 	SpatVector out;
-	if (type() != x.type()) {
+	std::string gtype = type();
+	std::string xtype = x.type();
+	if ((gtype != xtype) && (gtype != "none") && (xtype != "none")) {
 		out.setError("geom types do not match");
 		return out;
 	}
@@ -1259,7 +1290,9 @@ SpatVector SpatVector::as_points(bool multi, bool skiplast) {
 		return v;
 	}
 
-	if (geoms[0].gtype == points) {
+	// the first geometry can be empty
+	std::string gtype = type();
+	if ((gtype == "points") || (gtype == "none")) {
 		SpatVector v = *this;
 		v.addWarning("returning a copy");
 		return v;
@@ -1267,7 +1300,7 @@ SpatVector SpatVector::as_points(bool multi, bool skiplast) {
 
 	SpatVector v = *this;
 
-	if (geoms[0].gtype == lines) {
+	if (gtype == "lines") {
 		for (size_t i=0; i < v.geoms.size(); i++) {
 			SpatGeom g;
 			g.gtype = points;
@@ -1343,13 +1376,23 @@ SpatVector SpatVector::as_lines() {
 		if (is_multipoint()) {
 			v = *this;
 			for (size_t i=0; i<size(); i++) {
-				v.geoms[i].gtype = lines;
+				if (geoms[i].empty()) continue;
+				// one line for each multipoint
+				std::vector<double> x, y, z;
+				for (size_t j=0; j<geoms[i].parts.size(); j++) {
+					const SpatPart &p = geoms[i].parts[j];
+					x.insert(x.end(), p.x.begin(), p.x.end());
+					y.insert(y.end(), p.y.begin(), p.y.end());
+					z.insert(z.end(), p.z.begin(), p.z.end());
+				}
+				v.geoms[i] = SpatGeom(SpatPart(x, y, z), lines);
 			}
 		} else {
 			std::vector<double> x, y;
 			x.reserve(size());
 			y.reserve(size());
 			for (size_t i=0; i<size(); i++) {
+				if (geoms[i].empty()) continue;
 				x.push_back(geoms[i].parts[0].x[0]);
 				y.push_back(geoms[i].parts[0].y[0]);
 			}
@@ -1384,14 +1427,14 @@ SpatVector SpatVector::as_lines() {
 			if (p.hasHoles()) {
 				for (size_t k=0; k < p.nHoles(); k++) {
 					SpatHole h = p.getHole(k);
-					SpatPart pp(h.x, h.y);
+					SpatPart pp(h.x, h.y, h.z);
 					v.geoms[i].addPart(pp);
 				}
 				p.holes.resize(0);
 				v.geoms[i].parts[j] = p;
 			}
 		}
-			v.geoms[i].gtype = lines;
+		if (v.geoms[i].gtype != null) v.geoms[i].gtype = lines;
 	}
 	v.df = df;
 	return(v);
@@ -1402,16 +1445,18 @@ void vecround(std::vector<double> &x, int digits) {
 	for (double& d : x) d = roundn(d, digits);
 }
 
-void remove_duplicates(std::vector<double> &x, std::vector<double> &y, int digits) {
+void remove_duplicates(std::vector<double> &x, std::vector<double> &y, std::vector<double> &z, int digits) {
 	if (digits > -1) {
 		vecround(x, digits);
 		vecround(y, digits);
 	}
 	if (x.size() < 2) return;
+	bool hasz = z.size() == x.size();
 	for (size_t i = x.size() - 1; i > 0; i--) {
 		if ((x[i] == x[i-1]) && (y[i] == y[i-1])) {
 			x.erase(x.begin()+i);
 			y.erase(y.begin()+i);
+			if (hasz) z.erase(z.begin()+i);
 		}
 	}
 }
@@ -1432,7 +1477,7 @@ void SpatGeom::remove_duplicate_nodes(int digits) {
 	// `i = parts.size() ... 1` and use `idx = i - 1`.
 	for (size_t i = parts.size(); i > 0; i--) {
 		size_t idx = i - 1;
-		remove_duplicates(parts[idx].x, parts[idx].y, digits);
+		remove_duplicates(parts[idx].x, parts[idx].y, parts[idx].z, digits);
 		if (parts[idx].x.size() < min_part) {
 			parts.erase(parts.begin() + idx);
 			continue;
@@ -1444,7 +1489,8 @@ void SpatGeom::remove_duplicate_nodes(int digits) {
 			for (size_t k = parts[idx].nHoles(); k > 0; k--) {
 				size_t hidx = k - 1;
 				remove_duplicates(parts[idx].holes[hidx].x,
-				                  parts[idx].holes[hidx].y, digits);
+				                  parts[idx].holes[hidx].y,
+				                  parts[idx].holes[hidx].z, digits);
 				if (parts[idx].holes[hidx].x.size() < 4) {
 					parts[idx].holes.erase(parts[idx].holes.begin() + hidx);
 				}
@@ -1456,7 +1502,7 @@ void SpatGeom::remove_duplicate_nodes(int digits) {
 
 SpatVector SpatVector::remove_duplicate_nodes(int digits) {
 	SpatVector v = *this;
-	if (geoms.empty() || (geoms[0].gtype == points)) {
+	if (geoms.empty() || (type() == "points")) {
 		v.addWarning("returning a copy");
 		return v;
 	}
@@ -1485,7 +1531,11 @@ SpatVector SpatVectorCollection::append() {
 			gtype = out.type();
 			continue;
 		}
-		if ((v[i].type() != gtype) && (v[i].type() != "null")) {
+		std::string vtype = v[i].type();
+		if (gtype == "none") {
+			// only empty geometries so far
+			gtype = vtype;
+		} else if ((vtype != gtype) && (vtype != "none")) {
 			out.setError("all SpatVectors must have the same geometry type");
 			return out;
 		}
@@ -1662,8 +1712,10 @@ std::vector<std::vector<double>> SpatVector::linesNA() {
 			}
 		}
 	}
-	out[0].erase(out[0].end() - 1);
-	out[1].erase(out[1].end() - 1);
+	if (!out[0].empty()) {
+		out[0].pop_back();
+		out[1].pop_back();
+	}
 	return out;
 }
 

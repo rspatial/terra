@@ -801,7 +801,7 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 
 	if (fromfile) {
 		std::string f;
-		//if (source[src].parameters_changed) {
+		//if (source[isrc].parameters_changed) {
 			// make a copy to get the write the new crs or extent
 			// can we use a VRT instead?
 		//	f = tempFile(opt.get_tempdir(), ".tif");
@@ -810,12 +810,12 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 		//	topt.set_filenames({f});
 		//	tmp.writeRaster(topt);
 		//} else {
-		f = source[src].filename;
+		f = source[isrc].filename;
 		//}
 		//hDS = GDALOpenShared(f.c_str(), GA_ReadOnly);
 
 		if (update) {
-			hDS = openGDAL(f, GDAL_OF_RASTER | GDAL_OF_UPDATE | GDAL_OF_SHARED, source[src].open_drivers, source[src].open_ops);
+			hDS = openGDAL(f, GDAL_OF_RASTER | GDAL_OF_UPDATE | GDAL_OF_SHARED, source[isrc].open_drivers, source[isrc].open_ops);
 		/*
 			if (hDS != NULL) { // for user-set extents
 				std::vector<double> rs = resolution();
@@ -825,7 +825,7 @@ bool SpatRaster::open_gdal(GDALDatasetH &hDS, int src, bool update, SpatOptions 
 			}
 		*/
 		} else {
-			hDS = openGDAL(f, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_SHARED, source[src].open_drivers, source[src].open_ops);
+			hDS = openGDAL(f, GDAL_OF_RASTER | GDAL_OF_READONLY | GDAL_OF_SHARED, source[isrc].open_drivers, source[isrc].open_ops);
 		}
 		return (hDS != NULL);
 

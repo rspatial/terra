@@ -2056,6 +2056,8 @@ std::vector<std::vector<double>> SpatRaster::freq_geom(SpatVector z, bool bylaye
 		if (points) {
 			std::vector<std::vector<double>> xy = p.coordinates();
 			cells = cellFromXY(xy[0], xy[1]);
+			// points that are not on the raster. NAN cannot be sorted
+			cells.erase(std::remove_if(cells.begin(), cells.end(), [](double d) { return std::isnan(d); }), cells.end());
 			std::sort(cells.begin(), cells.end());
 			cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
 		} else {
@@ -2432,7 +2434,8 @@ std::vector<std::vector<double>> SpatRaster::layerCor(std::string fun, std::stri
 			double n = p.n[std::min(ij, ji)];
 			double sdi = std::sqrt(p.sxx[ij] / (p.n[ij] - 1));
 			double sdj = std::sqrt(p.sxx[ji] / (p.n[ji] - 1));
-			out[0][ij] = p.sxy[ij] / ((n - asSample) * sdi * sdj);
+			// the standard deviations are for a sample, so asSample must not affect this 
+			out[0][ij] = p.sxy[ij] / ((n - 1) * sdi * sdj);
 			out[1][ij] = p.mean[ij];
 			out[2][ij] = p.n[ij];
 		}

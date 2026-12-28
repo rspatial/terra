@@ -92,6 +92,10 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 
 		poDS = static_cast<GDALDataset*>(GDALOpenEx(filename.c_str(), GDAL_OF_VECTOR | GDAL_OF_UPDATE,
 				NULL, NULL, NULL ));
+		if (poDS == NULL) {
+			setError("cannot open this file to add a layer to it");
+			return poDS;
+		}
 
 		std::vector<std::string> lyrnms;
 
@@ -136,7 +140,9 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 	OGRwkbGeometryType wkb;
 	bool usez = has_z();
 	if (nrow() > 0) {
-		SpatGeomType geomtype = geoms[0].gtype;
+		// the first geometries can be empty
+		std::string gtp = type();
+		SpatGeomType geomtype = gtp == "points" ? points : (gtp == "lines" ? lines : (gtp == "polygons" ? polygons : null));
 		if (geomtype == points) {
 			if (is_multipoint()) {
 				wkb = usez ? wkbMultiPoint25D : wkbMultiPoint;
@@ -177,8 +183,10 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 	CSLGuard papszOptions;
 	if (!options.empty()) {
 		for (size_t i=0; i<options.size(); i++) {
-			std::vector<std::string> gopt = strsplit(options[i], "=");
-			if (gopt.size() == 2) {
+			// the value may include "="
+			size_t pos = options[i].find('=');
+			if ((pos != std::string::npos) && (pos > 0) && ((pos + 1) < options[i].size())) {
+				std::vector<std::string> gopt = {options[i].substr(0, pos), options[i].substr(pos + 1)};
 				if (gopt[0] == "nGroupTransactions") {
 					try  {
 						nGroupTransactions = std::stoi(gopt[1]);
@@ -226,10 +234,32 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 	size_t ngeoms = size();
 
 
+	// The name of a field can be changed by the driver (e.g. truncated), and field names are
+	// not case-sensitive. So keep track of the index of each field.
+	std::vector<int> field_index(nfields, -1);
+	int npredefined = poLayer->GetLayerDefn()->GetFieldCount();
+
 	for (int i=0; i<nfields; i++) {
 		OGRFeatureDefn *poDefn = poLayer->GetLayerDefn();
-		if (poDefn->GetFieldIndex(nms[i].c_str()) >= 0) {
-			continue;
+		int fidx = poDefn->GetFieldIndex(nms[i].c_str());
+		if (fidx >= 0) {
+			if (fidx < npredefined) {
+				field_index[i] = fidx;
+				continue;
+			}
+			// same name as another field if case is ignored
+			std::string nm;
+			size_t k = 1;
+			bool used = true;
+			while (used) {
+				nm = nms[i] + "_" + std::to_string(k);
+				k++;
+				used = poDefn->GetFieldIndex(nm.c_str()) >= 0;
+				for (int j=(i+1); (j<nfields) && (!used); j++) {
+					used = lower_case(nm) == lower_case(nms[j]);
+				}
+			}
+			nms[i] = nm;
 		}
 
 		OGRFieldSubType eSubType = OFSTNone;
@@ -273,10 +303,13 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 			}
 			oField.SetWidth(w); 
 		}
+		int nprev = poDefn->GetFieldCount();
 		if( poLayer->CreateField( &oField ) != OGRERR_NONE ) {
 			setError( "Field creation failed for: " + nms[i]);
 			return poDS;
 		}
+		int nfld = poLayer->GetLayerDefn()->GetFieldCount();
+		if (nfld > nprev) field_index[i] = nfld - 1;
 	}
 
 
@@ -309,9 +342,8 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 
 		OGRFeature *poFeature;
         poFeature = OGRFeature::CreateFeature( poLayer->GetLayerDefn() );
-		OGRFeatureDefn *poFDefn = poLayer->GetLayerDefn();
 		for (int j=0; j<nfields; j++) {
-			int fidx = poFDefn->GetFieldIndex(nms[j].c_str());
+			int fidx = field_index[j];
 			if (fidx < 0) {
 				continue;
 			}
@@ -399,7 +431,7 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 						pt.setX(geoms[i].parts[j].x[k]);
 						pt.setY(geoms[i].parts[j].y[k]);
 						if (pz) pt.setZ(geoms[i].parts[j].z[k]);
-						poLine.setPoint(k, &pt);
+						poLine.addPoint(&pt);
 					}
 				}
 				if (poGeom.addGeometry(&poLine) != OGRERR_NONE ) {
@@ -425,7 +457,7 @@ GDALDataset* SpatVector::write_ogr(std::string filename, std::string lyrname, st
 						pt.setX(p.x[k]);
 						pt.setY(p.y[k]);
 						if (pz) pt.setZ(p.z[k]);
-						poRing.setPoint(k, &pt);
+						poRing.addPoint(&pt);
 					}
 				}
 				OGRPolygon polyGeom;
@@ -559,6 +591,8 @@ bool SpatDataFrame::write_dbf(std::string filename, bool overwrite, SpatOptions 
 			otype = OFTReal;
 		} else if (tps[i] == "long") {
 			otype = OFTInteger64;
+		} else if (tps[i] == "bool") {
+			otype = OFTInteger;
 		} else {
 			otype = OFTString;
 		}
@@ -573,17 +607,34 @@ bool SpatDataFrame::write_dbf(std::string filename, bool overwrite, SpatOptions 
 		}
 	}
 
+	long longNA = NA<long>::value;
+	SpatTime_t timeNA = NA<SpatTime_t>::value;
+	std::vector<std::vector<std::string>> tstr(nfields);
+	for (int i=0; i<nfields; i++) {
+		if (tps[i] == "time") tstr[i] = as_string(i);
+	}
 	for (size_t i=0; i<nrow(); i++) {
 
 		OGRFeature *poFeature;
         poFeature = OGRFeature::CreateFeature( poLayer->GetLayerDefn() );
 		for (int j=0; j<nfields; j++) {
 			if (tps[j] == "double") {
-				poFeature->SetField(j, getDvalue(i, j));
+				double dval = getDvalue(i, j);
+				if (!std::isnan(dval)) poFeature->SetField(j, dval);
 			} else if (tps[j] == "long") {
-				poFeature->SetField(j, (GIntBig) getIvalue(i, j));
+				long ival = getIvalue(i, j);
+				if (ival != longNA) poFeature->SetField(j, (GIntBig) ival);
+			} else if (tps[j] == "bool") {
+				int8_t b = getBvalue(i, j);
+				if (b < 2) poFeature->SetField(j, b);
+			} else if (tps[j] == "time") {
+				if (getTvalue(i, j) != timeNA) poFeature->SetField(j, tstr[j][i].c_str());
+			} else if (tps[j] == "factor") {
+				SpatFactor f = getFvalue(i, j);
+				if (f.v[0] != 0) poFeature->SetField(j, f.getLabel(0).c_str());
 			} else {
-				poFeature->SetField(j, getSvalue(i, j).c_str());
+				std::string s = getSvalue(i, j);
+				if (s != NAS) poFeature->SetField(j, s.c_str());
 			}
 		}
 
@@ -642,7 +693,7 @@ bool SpatVector::delete_layers(std::string filename, std::vector<std::string> la
 	std::string fails;
 
 	size_t n = poDS->GetLayerCount();
-	for (int i =(n-1); i > 0; i--) {
+	for (int i = ((int)n - 1); i >= 0; i--) {
 		size_t m = layers.size();
 		if (m == 0) break;
 
@@ -670,6 +721,7 @@ bool SpatVector::delete_layers(std::string filename, std::vector<std::string> la
 	}
 	poDS.close();
 	if (!layers.empty()) {
+		if (!fails.empty()) fails += ", ";
 		fails += concatenate(layers, ", ");
 	}
 	if (!fails.empty()) {

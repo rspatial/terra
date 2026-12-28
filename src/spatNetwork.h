@@ -56,7 +56,7 @@ public:
 	bool directed = false;
 
 	SpatSRS srs;
-	SpatExtent extent;
+	SpatExtent extent = SpatExtent(NAN, NAN, NAN, NAN);
 	SpatDataFrame edge_df;
 	SpatMessages msg;
 
@@ -76,7 +76,7 @@ public:
 	bool setWeights(std::vector<double> w);
 	void clearWeights() { edge_weight.clear(); weighted = false; }
 
-	// Recompute the bounding box from node positions.
+	// Recompute the bounding box from the nodes and edges.
 	void computeExtent();
 
 	// Per-node degree (number of incident edges, counted once per
@@ -143,6 +143,8 @@ public:
 			addWarning("cannot set SRS: " + m);
 			return false;
 		}
+		// the unit of the edge lengths depends on the crs
+		compute_edge_lengths();
 		return true;
 	}
 	std::string getSRS(std::string x) { return srs.get(x); }

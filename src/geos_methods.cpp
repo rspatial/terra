@@ -61,6 +61,33 @@ static std::vector<std::vector<size_t>> geos_candidates(const std::vector<GeomPt
 }
 
 
+// Geometries of the requested type, with the attributes of the geometries they were
+// derived from. A geometry that has vanished (or that has become of another type, e.g.
+// a polygon that has collapsed to a line) is removed, together with its attributes.
+// "ids" has the row number in "df" for each geometry.
+static SpatVector geoms_with_rows(std::vector<GeomPtr> &g, GEOSContextHandle_t hGEOSCtxt, const std::vector<long> &ids, SpatDataFrame &df, const std::string &gtype) {
+	SpatVector out;
+	if (!g.empty()) {
+		SpatVectorCollection coll = coll_from_geos(g, hGEOSCtxt, ids, false, false);
+		if (coll.hasError()) {
+			out.setError(coll.getError());
+			return out;
+		}
+		for (size_t i=0; i<coll.size(); i++) {
+			SpatVector v = coll.get(i);
+			if (gtype.empty() || (v.type() == gtype)) {
+				std::vector<long> rows = v.df.iv[0];
+				v.df = df.subset_rows(rows);
+				return v;
+			}
+		}
+	}
+	std::vector<long> none;
+	out.df = df.subset_rows(none);
+	return out;
+}
+
+
 SpatVector SpatVector::allerretour() {
 	GEOSContextScope hGEOSCtxt;
 	std::vector<GeomPtr> g = geos_geoms(this, hGEOSCtxt);
@@ -271,26 +298,22 @@ SpatVector SpatVector::make_valid2() {
 	size_t n = size();
 	std::vector<long> ids;
 	ids.reserve(n);
+	std::vector<GeomPtr> p;
+	p.reserve(n);
 
 	for (size_t i=0; i<n; i++) {
 		GEOSGeometry* r = GEOSMakeValid_r(hGEOSCtxt, x[i].get());
 		if (r != NULL) {
 			if (!GEOSisEmpty_r(hGEOSCtxt, r)) {
-				x[i] = geos_ptr(r, hGEOSCtxt);
-				//ids.push_back(i);
+				p.push_back(geos_ptr(r, hGEOSCtxt));
+				ids.push_back(i);
 			} else {
 				GEOSGeom_destroy_r(hGEOSCtxt, r);
 			}
 		}
 	}
-	SpatVectorCollection coll = coll_from_geos(x, hGEOSCtxt, ids, false, false);
-	out = coll.get(0);
+	out = geoms_with_rows(p, hGEOSCtxt, ids, df, type());
 	out.srs = srs;
-//	if (ids.size() != n) {
-//		out.df = df.subset_rows(out.df.iv[0]);
-//	} else {
-		out.df = df;
-//	}
 #endif
 	return out;
 }
@@ -452,6 +475,8 @@ SpatVector SpatVector::make_nodes() {
 	std::vector<GeomPtr> g = geos_geoms(this, hGEOSCtxt);
 	std::vector<GeomPtr> p;
 	p.reserve(g.size());
+	std::vector<long> ids;
+	ids.reserve(g.size());
 	for (size_t i = 0; i < g.size(); i++) {
 		GEOSGeometry* r = GEOSNode_r(hGEOSCtxt, g[i].get());
 		if (r == NULL) {
@@ -460,15 +485,12 @@ SpatVector SpatVector::make_nodes() {
 		}
 		if (!GEOSisEmpty_r(hGEOSCtxt, r)) {
 			p.push_back(geos_ptr(r, hGEOSCtxt));
+			ids.push_back(i);
 		} else {
 			GEOSGeom_destroy_r(hGEOSCtxt, r);
 		}
 	}
-	if (!p.empty()) {
-		SpatVectorCollection coll = coll_from_geos(p, hGEOSCtxt);
-		out = coll.get(0);
-		out.df = df;
-	}
+	out = geoms_with_rows(p, hGEOSCtxt, ids, df, "");
 	out.srs = srs;
 	return out;
 }
@@ -484,6 +506,8 @@ SpatVector SpatVector::boundary() {
 	std::vector<GeomPtr> g = geos_geoms(this, hGEOSCtxt);
 	std::vector<GeomPtr> p;
 	p.reserve(g.size());
+	std::vector<long> ids;
+	ids.reserve(g.size());
 	for (size_t i = 0; i < g.size(); i++) {
 		GEOSGeometry* r = GEOSBoundary_r(hGEOSCtxt, g[i].get());
 		if (r == NULL) {
@@ -492,15 +516,12 @@ SpatVector SpatVector::boundary() {
 		}
 		if (!GEOSisEmpty_r(hGEOSCtxt, r)) {
 			p.push_back(geos_ptr(r, hGEOSCtxt));
+			ids.push_back(i);
 		} else {
 			GEOSGeom_destroy_r(hGEOSCtxt, r);
 		}
 	}
-	if (!p.empty()) {
-		SpatVectorCollection coll = coll_from_geos(p, hGEOSCtxt);
-		out = coll.get(0);
-		out.df = df;
-	}
+	out = geoms_with_rows(p, hGEOSCtxt, ids, df, "");
 	out.srs = srs;
 	return out;
 }
@@ -512,14 +533,11 @@ SpatVector SpatVector::normalize() {
 	GEOSContextScope hGEOSCtxt;
 
 	std::vector<GeomPtr> g = geos_geoms(this, hGEOSCtxt);
-	std::vector<GeomPtr> p;
-	p.reserve(g.size());
 	for (size_t i = 0; i < g.size(); i++) {
-		GEOSGeometry* r = g[i].get();
-		if (GEOSNormalize_r(hGEOSCtxt, r)) {
-			g[i] = geos_ptr(r, hGEOSCtxt);
-		} else {
-			GEOSGeom_destroy_r(hGEOSCtxt, r);
+		// in place, returns -1 if there is an exception
+		if (GEOSNormalize_r(hGEOSCtxt, g[i].get()) == -1) {
+			out.setError("cannot normalize");
+			return out;
 		}
 	}
 	out = vect_from_geos(g, hGEOSCtxt, type());
@@ -543,6 +561,8 @@ SpatVector SpatVector::line_merge() {
 	std::vector<GeomPtr> g = geos_geoms(this, hGEOSCtxt);
 	std::vector<GeomPtr> p;
 	p.reserve(g.size());
+	std::vector<long> ids;
+	ids.reserve(g.size());
 	for (size_t i = 0; i < g.size(); i++) {
 		GEOSGeometry* r = GEOSLineMerge_r(hGEOSCtxt, g[i].get());
 		if (r == NULL) {
@@ -551,15 +571,12 @@ SpatVector SpatVector::line_merge() {
 		}
 		if (!GEOSisEmpty_r(hGEOSCtxt, r)) {
 			p.push_back(geos_ptr(r, hGEOSCtxt));
+			ids.push_back(i);
 		} else {
 			GEOSGeom_destroy_r(hGEOSCtxt, r);
 		}
 	}
-	if (!p.empty()) {
-		SpatVectorCollection coll = coll_from_geos(p, hGEOSCtxt);
-		out = coll.get(0);
-		out.df = df;
-	}
+	out = geoms_with_rows(p, hGEOSCtxt, ids, df, "");
 	out.srs = srs;
 	return out;
 }
@@ -573,6 +590,8 @@ SpatVector SpatVector::simplify(double tolerance, bool preserveTopology) {
 	std::vector<GeomPtr> g = geos_geoms(this, hGEOSCtxt);
 	std::vector<GeomPtr> p;
 	p.reserve(g.size());
+	std::vector<long> ids;
+	ids.reserve(g.size());
 	for (size_t i = 0; i < g.size(); i++) {
 		GEOSGeometry* r;
 		if (preserveTopology) {
@@ -586,15 +605,12 @@ SpatVector SpatVector::simplify(double tolerance, bool preserveTopology) {
 		}
 		if (!GEOSisEmpty_r(hGEOSCtxt, r)) {
 			p.push_back(geos_ptr(r, hGEOSCtxt));
+			ids.push_back(i);
 		} else {
 			GEOSGeom_destroy_r(hGEOSCtxt, r);
 		}
 	}
-	if (!p.empty()) {
-		SpatVectorCollection coll = coll_from_geos(p, hGEOSCtxt);
-		out = coll.get(0);
-		out.df = df;
-	}
+	out = geoms_with_rows(p, hGEOSCtxt, ids, df, type());
 	out.srs = srs;
 	return out;
 }
@@ -904,29 +920,23 @@ SpatVector SpatVector::snap(double tolerance) {
 	std::vector<long> ids;
 	ids.reserve(s);
 
-	for (size_t i=0; i<(s-1); i++) {
-		GEOSGeometry* r = x[i].get();
+	std::vector<GeomPtr> p;
+	p.reserve(s);
+
+	for (size_t i=0; i<s; i++) {
 		for (size_t j=(i+1); j<s; j++) {
-			r = GEOSSnap_r(hGEOSCtxt, r, x[j].get(), tolerance);
-		}
-		if (r != NULL) {
-			if (!GEOSisEmpty_r(hGEOSCtxt, r)) {
+			GEOSGeometry* r = GEOSSnap_r(hGEOSCtxt, x[i].get(), x[j].get(), tolerance);
+			if (r != NULL) {
 				x[i] = geos_ptr(r, hGEOSCtxt);
-				ids.push_back(i);
-			} else {
-				GEOSGeom_destroy_r(hGEOSCtxt, r);
 			}
 		}
+		if (!GEOSisEmpty_r(hGEOSCtxt, x[i].get())) {
+			p.push_back(std::move(x[i]));
+			ids.push_back(i);
+		}
 	}
-	ids.push_back(s-1);
-	SpatVectorCollection coll = coll_from_geos(x, hGEOSCtxt, ids, false, false);
-	out = coll.get(0);
+	out = geoms_with_rows(p, hGEOSCtxt, ids, df, type());
 	out.srs = srs;
-	if (ids.size() != s) {
-		out.df = df.subset_rows(out.df.iv[0]);
-	} else {
-		out.df = df;
-	}
 	return out;
 }
 
@@ -948,26 +958,23 @@ SpatVector SpatVector::snapto(SpatVector y, double tolerance) {
 	std::vector<long> ids;
 	ids.reserve(s);
 
+	std::vector<GeomPtr> p;
+	p.reserve(s);
+
 	GEOSGeometry* gto = to[0].get();
 	for (size_t i=0; i<s; i++) {
 		GEOSGeometry* r = GEOSSnap_r(hGEOSCtxt, x[i].get(), gto, tolerance);
 		if (r != NULL) {
 			if (!GEOSisEmpty_r(hGEOSCtxt, r)) {
-				x[i] = geos_ptr(r, hGEOSCtxt);
+				p.push_back(geos_ptr(r, hGEOSCtxt));
 				ids.push_back(i);
 			} else {
 				GEOSGeom_destroy_r(hGEOSCtxt, r);
 			}
 		}
 	}
-	SpatVectorCollection coll = coll_from_geos(x, hGEOSCtxt, ids);
-	out = coll.get(0);
+	out = geoms_with_rows(p, hGEOSCtxt, ids, df, type());
 	out.srs = srs;
-	if (ids.size() != s) {
-		out.df = df.subset_rows(out.df.iv[0]);
-	} else {
-		out.df = df;
-	}
 	return out;
 }
 
@@ -1017,18 +1024,8 @@ SpatVector SpatVector::crop(SpatVector v) {
 		}
 	}
 
-//	SpatVectorCollection coll = coll_from_geos(result, hGEOSCtxt);
-
-	if (!result.empty()) {
-//		SpatVectorCollection coll = coll_from_geos(result, hGEOSCtxt);
-//		SpatVectorCollection coll = coll_from_geos(result, hGEOSCtxt, ids);
-		SpatVectorCollection coll = coll_from_geos(result, hGEOSCtxt, ids, true, false);
-		out = coll.get(0);	
-//		std::vector<std::string> nms = out.get_names();
-//		out = out.aggregate(nms[0], true);
-		out.df = df.subset_rows(out.df.iv[0]);
-		out.srs = srs;
-	}
+	out = geoms_with_rows(result, hGEOSCtxt, ids, df, type());
+	out.srs = srs;
 	x.clear();
 	y.clear();
 	result.clear();
@@ -2197,7 +2194,7 @@ std::vector<int> SpatVector::relateFirst(SpatVector v, std::string relation) {
 			for (size_t j = 0; j < ny; j++) {
 				if (GEOSRelatePattern_r(hGEOSCtxt, x[i].get(), y[j].get(), relation.c_str())) {
 					out[i] = j;
-					continue;
+					break;
 				}
 			}
 		}
@@ -2209,7 +2206,7 @@ std::vector<int> SpatVector::relateFirst(SpatVector v, std::string relation) {
 			for (size_t j = 0; j < ny; j++) {
 				if (relFun(hGEOSCtxt, pr.get(), y[j].get())) {
 					out[i] = j;
-					continue;
+					break;
 				}
 			}
 		}
@@ -4220,7 +4217,7 @@ void SpatVector::make_CCW() {
 	#else
 	size_t n = size();
 	if (n == 0) return;
-	if (geoms[0].gtype != polygons) return;
+	if (type() != "polygons") return;
 	for (size_t i=0; i<n; i++) {
 		for (size_t j=0; j<geoms[i].parts.size(); j++) {
 			if (!geoms[i].parts[j].is_CCW()) {
@@ -4234,6 +4231,75 @@ void SpatVector::make_CCW() {
 		}
 	}
 	#endif
+}
+
+
+// Move the vertices of lines that are within distance `snap` of each other to the same location.
+// The end points of the lines go first. Other vertices are not moved to vertices of the same line
+// (unless these are end points) such that the shape of a line does not get simplified.
+static void coalesce_line_vertices(SpatVector &v, double snap) {
+
+	struct SnapPoint { double x, y; size_t geom; bool isend; };
+	std::map<std::pair<double, double>, std::vector<SnapPoint>> grid;
+
+	auto snap_vertex = [&](double &x, double &y, size_t geom, bool isend) {
+		if (!std::isfinite(x) || !std::isfinite(y)) return;
+		double cx = std::floor(x / snap);
+		double cy = std::floor(y / snap);
+		double best = snap;
+		const SnapPoint *p = nullptr;
+		for (int i = -1; i <= 1; i++) {
+			for (int j = -1; j <= 1; j++) {
+				auto it = grid.find(std::make_pair(cx + i, cy + j));
+				if (it == grid.end()) continue;
+				for (const SnapPoint &s : it->second) {
+					if (!(isend || s.isend || (s.geom != geom))) continue;
+					double d = std::hypot(s.x - x, s.y - y);
+					if ((d < best) || ((d == best) && (p == nullptr))) {
+						best = d;
+						p = &s;
+					}
+				}
+			}
+		}
+		if (p != nullptr) {
+			x = p->x;
+			y = p->y;
+		} else {
+			grid[std::make_pair(cx, cy)].push_back({x, y, geom, isend});
+		}
+	};
+
+	for (size_t i = 0; i < v.geoms.size(); i++) {
+		for (SpatPart &p : v.geoms[i].parts) {
+			if (p.x.empty()) continue;
+			snap_vertex(p.x.front(), p.y.front(), i, true);
+			snap_vertex(p.x.back(), p.y.back(), i, true);
+		}
+	}
+	for (size_t i = 0; i < v.geoms.size(); i++) {
+		std::vector<SpatPart> parts;
+		for (SpatPart &p : v.geoms[i].parts) {
+			std::vector<double> x, y;
+			size_t n = p.x.size();
+			for (size_t j = 0; j < n; j++) {
+				if ((j > 0) && ((j + 1) < n)) snap_vertex(p.x[j], p.y[j], i, false);
+				if (x.empty() || (p.x[j] != x.back()) || (p.y[j] != y.back())) {
+					x.push_back(p.x[j]);
+					y.push_back(p.y[j]);
+				}
+			}
+			// lines that are shorter than snap can disappear
+			if (x.size() > 1) parts.push_back(SpatPart(x, y));
+		}
+		if (parts.empty()) {
+			v.geoms[i] = SpatGeom(lines);
+		} else {
+			SpatGeom g(parts[0], lines);
+			for (size_t j = 1; j < parts.size(); j++) g.addPart(parts[j]);
+			v.geoms[i] = g;
+		}
+	}
 }
 
 
@@ -4258,8 +4324,13 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 		return net;
 	}
 
-	// 2. Optional snap: replace each input with snap(input, all-merged, snap).
+	// 2. Optional snap: coalesce the vertices that are within `snap` of each other, and then
+	//    replace each input with snap(input, all-merged, snap). GEOSSnap does not move vertices that are
+	//    also in the reference geometry, it only inserts vertices into segments.
 	if (snap > 0.0) {
+		SpatVector sv = *this;
+		coalesce_line_vertices(sv, snap);
+		g = geos_geoms(&sv, hGEOSCtxt);
 		// Build a single reference geometry to snap against.
 		std::vector<GEOSGeometry*> raw;
 		raw.reserve(g.size());
@@ -4278,7 +4349,7 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 		}
 		// Re-build per-feature geoms (we lost the originals to the
 		// collection above), then snap each to `unioned`.
-		g = geos_geoms(this, hGEOSCtxt);
+		g = geos_geoms(&sv, hGEOSCtxt);
 		for (size_t i = 0; i < g.size(); i++) {
 			GEOSGeometry *snapped = GEOSSnap_r(hGEOSCtxt, g[i].get(), unioned, snap);
 			if (snapped != NULL) {
@@ -4335,8 +4406,20 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 
 	// 5. Optional line-merge: stitch chains of degree-2 connections back
 	//    into single linestrings, so only true junctions remain as nodes. 
+	//    In a directed network, lines with opposing directions cannot be stitched together.
+#ifndef GEOS3110
+	if (merge && directed) {
+		net.addWarning("merge=TRUE is ignored for directed networks; that requires GEOS >= 3.11");
+		merge = false;
+	}
+#endif
 	if (merge) {
+#ifdef GEOS3110
+		GEOSGeometry *merged = directed ? GEOSLineMergeDirected_r(hGEOSCtxt, noded)
+		                                : GEOSLineMerge_r(hGEOSCtxt, noded);
+#else
 		GEOSGeometry *merged = GEOSLineMerge_r(hGEOSCtxt, noded);
+#endif
 		if (merged != NULL) {
 			GEOSGeom_destroy_r(hGEOSCtxt, noded);
 			noded = merged;
@@ -4364,15 +4447,17 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 
 	// 6. Collect node coordinates and edges.
 	// Quantize node coords by tolerance to handle floating-point noise.
-	double tol = (snap > 0.0) ? snap : 0.0;
-	if (tol == 0.0) {
-		// derive a small tolerance from the bounding box
-		SpatExtent e = getExtent();
-		double dx = e.xmax - e.xmin, dy = e.ymax - e.ymin;
-		double scale = std::max(std::abs(dx), std::abs(dy));
-		if (scale == 0.0 || !std::isfinite(scale)) scale = 1.0;
-		tol = scale * 1e-12;
-	}
+	// derive a small tolerance from the bounding box
+	SpatExtent e = getExtent();
+	double dx = e.xmax - e.xmin, dy = e.ymax - e.ymin;
+	double scale = std::max(std::abs(dx), std::abs(dy));
+	if (scale == 0.0 || !std::isfinite(scale)) scale = 1.0;
+	// the quantized coordinates must fit in 64 bits
+	double maxc = std::max(std::max(std::abs(e.xmin), std::abs(e.xmax)), std::max(std::abs(e.ymin), std::abs(e.ymax)));
+	if (!std::isfinite(maxc)) maxc = 1.0;
+	double tol = std::max(scale * 1e-12, maxc * 1e-15);
+	// nodes that are within this distance are the same
+	double node_tol = std::max(snap, tol);
 
 	// Hash a 2D quantized coordinate pair into a 64-bit key. We use a
 	// pair-keyed map (rather than packing both axes into one integer)
@@ -4385,7 +4470,7 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 			return (size_t) h;
 		}
 	};
-	std::unordered_map<std::pair<int64_t,int64_t>, size_t, PairHash> nodemap;
+	std::unordered_multimap<std::pair<int64_t,int64_t>, size_t, PairHash> nodemap;
 
 	auto qkey = [&](double x, double y) -> std::pair<int64_t,int64_t> {
 		return std::make_pair((int64_t) std::llround(x / tol),
@@ -4393,10 +4478,26 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 	};
 
 	auto add_node = [&](double x, double y) -> size_t {
-		auto k = qkey(x, y);
-		auto it = nodemap.find(k);
-		if (it != nodemap.end()) return it->second;
+		// Two points within `node_tol` can be in adjacent grid cells.
+		std::pair<int64_t,int64_t> k = std::make_pair((int64_t) std::llround(x / node_tol),
+		                                              (int64_t) std::llround(y / node_tol));
 		size_t id = net.node_x.size();
+		double best = node_tol;
+		bool found = false;
+		for (int64_t i = -1; i <= 1; i++) {
+			for (int64_t j = -1; j <= 1; j++) {
+				auto rng = nodemap.equal_range(std::make_pair(k.first + i, k.second + j));
+				for (auto it = rng.first; it != rng.second; ++it) {
+					double d = std::hypot(net.node_x[it->second] - x, net.node_y[it->second] - y);
+					if ((d < best) || ((d == best) && (!found || (it->second < id)))) {
+						best = d;
+						id = it->second;
+						found = true;
+					}
+				}
+			}
+		}
+		if (found) return id;
 		net.node_x.push_back(x);
 		net.node_y.push_back(y);
 		nodemap.emplace(k, id);
@@ -4430,6 +4531,19 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 		if (xs.size() < 2) return;
 		size_t a = add_node(xs.front(), ys.front());
 		size_t b = add_node(xs.back(),  ys.back());
+		if (snap > 0.0) {
+			if (a == b) {
+				// pieces that collapsed to a node
+				double len = 0.0;
+				for (size_t i = 1; i < xs.size(); i++) len += std::hypot(xs[i] - xs[i-1], ys[i] - ys[i-1]);
+				if (len <= 2 * snap) return;
+			}
+			// the edge must start and end at the nodes
+			xs.front() = net.node_x[a];
+			ys.front() = net.node_y[a];
+			xs.back()  = net.node_x[b];
+			ys.back()  = net.node_y[b];
+		}
 		net.edge_from.push_back(a);
 		net.edge_to.push_back(b);
 		net.edge_x.push_back(std::move(xs));
@@ -4467,8 +4581,10 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 
 	// 7. Source attribution by midpoint distance.
 	// We do not need an STRtree for typical road-network sizes; a linear
-	// scan with early exit is simple, deterministic, and correct.
-	double cover_tol = (snap > 0.0) ? snap : tol * 100.0;
+	// scan that skips the features that are too far away (by extent) is
+	// simple and deterministic. The first of the nearest features wins.
+	double cover_tol = std::max(snap, tol * 100.0);
+	double ext_tol = cover_tol + 2 * snap;
 	for (size_t i = 0; i < net.edge_from.size(); i++) {
 		const std::vector<double> &xs = net.edge_x[i];
 		const std::vector<double> &ys = net.edge_y[i];
@@ -4501,13 +4617,18 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 		if (pt == NULL) continue;
 
 		long winner = -1;
+		double best = cover_tol;
 		for (size_t k = 0; k < g_for_attr.size(); k++) {
 			if (g_for_attr[k].get() == NULL) continue;
+			const SpatExtent &ek = geoms[k].extent;
+			if ((mx < (ek.xmin - ext_tol)) || (mx > (ek.xmax + ext_tol)) ||
+			    (my < (ek.ymin - ext_tol)) || (my > (ek.ymax + ext_tol))) continue;
 			double dist = 0.0;
 			if (GEOSDistance_r(hGEOSCtxt, pt, g_for_attr[k].get(), &dist)) {
-				if (dist <= cover_tol) {
+				if ((winner < 0) ? (dist <= best) : (dist < (best - tol * 100.0))) {
 					winner = (long) k;
-					break;
+					best = dist;
+					if (best <= (tol * 100.0)) break;
 				}
 			}
 		}

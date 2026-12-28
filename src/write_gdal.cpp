@@ -49,9 +49,14 @@ std::string quoted_csv(const std::vector<std::string> &s) {
 		ss = "";
 		return ss;
 	}
-	ss = "\"" + s[0] + "\"";
-	for (size_t i=1; i< s.size(); i++) {
-		ss += ",\"" + s[i] + "\"";
+	for (size_t i=0; i< s.size(); i++) {
+		if (i > 0) ss += ",";
+		ss += "\"";
+		for (char c : s[i]) {
+			if ((c == '"') || (c == '\\')) ss += '\\';
+			ss += c;
+		}
+		ss += "\"";
 	}
 	return ss;
 }
@@ -135,7 +140,8 @@ bool setRat(GDALRasterBand *poBand, SpatDataFrame &d) {
 				rat.SetValue(j, i, (int)v[j]);
 			}
 		} else {
-			std::vector<std::string> v = d.sv[d.iplace[i]];
+			// d.sv only has the character variables
+			std::vector<std::string> v = d.itype[i] == 2 ? d.sv[d.iplace[i]] : d.as_string(i);
 			for (size_t j=0; j<v.size(); j++) {
 				rat.SetValue(j, i, v[j].c_str());
 			}
@@ -966,6 +972,12 @@ bool SpatRaster::writeValuesGDAL(std::vector<double> &vals, size_t startrow, siz
 			for (size_t j=start; j<(start+n); j++) {
 				vals[j] = (vals[j] - of) / sc;
 			}
+			// avoid that, for example, 0.3 / 0.1 is stored as 2
+			if (datatype.substr(0, 3) == "INT") {
+				for (size_t j=start; j<(start+n); j++) {
+					vals[j] = std::round(vals[j]);
+				}
+			}
 		}
 	}
 
@@ -1113,17 +1125,25 @@ bool SpatRaster::writeStopGDAL() {
 
 		if (compute_stats) {
 			if (gdal_stats) {
-				double mn, mx, av=-9999, sd=-9999;
+				double mn=NAN, mx=NAN, av=-9999, sd=-9999;
+				CPLErr err;
 				//int approx = gdal_approx;
 				if (gdal_minmax) {
-					double adfMinMax[2];
-					poBand->ComputeRasterMinMax(gdal_approx, adfMinMax);
+					double adfMinMax[2] = {NAN, NAN};
+					err = poBand->ComputeRasterMinMax(gdal_approx, adfMinMax);
 					mn = adfMinMax[0];
 					mx = adfMinMax[1];
 				} else {
-					poBand->ComputeStatistics(gdal_approx, &mn, &mx, &av, &sd, NULL, NULL);
+					err = poBand->ComputeStatistics(gdal_approx, &mn, &mx, &av, &sd, NULL, NULL);
 				}		
-				poBand->SetStatistics(mn, mx, av, sd);
+				if (err == CE_None) {
+					poBand->SetStatistics(mn, mx, av, sd);
+				} else { // only NA
+					mn = NAN;
+					mx = NAN;
+				}
+				source[0].setRangeMin(i, mn);
+				source[0].setRangeMax(i, mx);
 			} else {
 				if (datatype.substr(0,3) == "INT") {
 					source[0].setRangeMin(i, trunc(source[0].getRangeMin(i)));
@@ -1135,6 +1155,14 @@ bool SpatRaster::writeStopGDAL() {
 				poBand->SetStatistics(source[0].getRangeMin(i), source[0].getRangeMax(i), -9999., -9999.);
 			}
 			source[0].setHasRange(i, true);
+			if (source[0].getHasScaleOffset(i)) {
+				// the statistics in the file are for the raw values
+				double r1 = source[0].getRangeMin(i) * source[0].getScale(i) + source[0].getOffset(i);
+				double r2 = source[0].getRangeMax(i) * source[0].getScale(i) + source[0].getOffset(i);
+				if (r1 > r2) std::swap(r1, r2);
+				source[0].setRangeMin(i, r1);
+				source[0].setRangeMax(i, r2);
+			}
 		} else {
 			source[0].setHasRange(i, false);
 		}
@@ -1267,6 +1295,11 @@ bool SpatRaster::update_values(std::vector<double> &cells, std::vector<double> &
 		return false;
 	}
 
+	if (source[0].is_multidim || source[0].rotated) {
+		setError("cannot update the cell values of this type of file");
+		return false;
+	}
+
 	GDALDatasetGuard hDS(GDALOpen(source[0].filename.c_str(), GA_Update));
 	if (!hDS) {
 		setError("cannot open file for update: " + source[0].filename);
@@ -1274,11 +1307,23 @@ bool SpatRaster::update_values(std::vector<double> &cells, std::vector<double> &
 	}
 
 	size_t nc = ncol();
+	// the cell numbers refer to this object. That may be a part of the file
+	size_t offrow = 0, offcol = 0;
+	size_t fnrow = nrow();
+	if (source[0].hasWindow) {
+		offrow = source[0].window.off_row;
+		offcol = source[0].window.off_col;
+		fnrow = source[0].window.full_nrow;
+	}
 
 	for (size_t j = 0; j < nlyrs; j++) {
-		GDALRasterBandH hBand = GDALGetRasterBand(hDS, layers[j] + 1);
+		size_t band = source[0].layers[layers[j]] + 1;
+		bool scoff = source[0].getHasScaleOffset(layers[j]);
+		double scale = source[0].getScale(layers[j]);
+		double offset = source[0].getOffset(layers[j]);
+		GDALRasterBandH hBand = GDALGetRasterBand(hDS, band);
 		if (hBand == NULL) {
-			setError("cannot access band " + std::to_string(layers[j] + 1));
+			setError("cannot access band " + std::to_string(band));
 			return false;
 		}
 		int hasNAval;
@@ -1287,11 +1332,16 @@ bool SpatRaster::update_values(std::vector<double> &cells, std::vector<double> &
 		size_t voff = j * cs;
 		for (size_t k = 0; k < cs; k++) {
 			size_t cell = (size_t) cells[k];
-			int row = (int)(cell / nc);
-			int col = (int)(cell % nc);
+			int row = (int)(cell / nc + offrow);
+			int col = (int)(cell % nc + offcol);
+			if (source[0].flipped) {
+				row = (int)fnrow - 1 - row;
+			}
 			double val = vals[voff + k];
-			if (std::isnan(val) && hasNAval) {
-				val = na;
+			if (std::isnan(val)) {
+				if (hasNAval) val = na;
+			} else if (scoff) {
+				val = (val - offset) / scale;
 			}
 			CPLErr err = GDALRasterIO(hBand, GF_Write, col, row, 1, 1,
 						&val, 1, 1, GDT_Float64, 0, 0);
@@ -1300,6 +1350,13 @@ bool SpatRaster::update_values(std::vector<double> &cells, std::vector<double> &
 				return false;
 			}
 		}
+	}
+#if GDAL_VERSION_NUM >= 3020000
+	// the statistics in the file may not be correct anymore
+	GDALDatasetClearStatistics(hDS);
+#endif
+	for (size_t j = 0; j < nlyrs; j++) {
+		source[0].setHasRange(layers[j], false);
 	}
 
 	return true;
@@ -1315,6 +1372,10 @@ bool SpatRaster::update_meta(bool names, bool crs, bool ext, SpatOptions &opt) {
 	for (size_t i=0; i<nsrc(); i++) {
 		if (source[i].memory) continue;
 		n++;
+		if (ext && (source[i].hasWindow || source[i].flipped || source[i].rotated)) {
+			setError("cannot update the extent if there is a window, or if the raster is flipped or rotated");
+			return false;
+		}
 		GDALDatasetGuard hDS(GDALOpen(source[i].filename.c_str(), GA_Update));
 		if (!hDS) {
 			setError("cannot open source " + std::to_string(i+1));
@@ -1322,7 +1383,8 @@ bool SpatRaster::update_meta(bool names, bool crs, bool ext, SpatOptions &opt) {
 		}
 		if (names) {
 			for (size_t b=0; b < source[i].nlyr; b++) {
-				GDALRasterBandH poBand = GDALGetRasterBand(hDS, b+1);
+				// the source may have a subset of the layers in the file
+				GDALRasterBandH poBand = GDALGetRasterBand(hDS, source[i].layers[b]+1);
 				if (poBand == NULL) continue;
 				if (GDALGetRasterAccess(poBand) != GA_Update) {
 					setError("cannot update names (read-only band)");

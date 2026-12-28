@@ -886,7 +886,7 @@ SpatRaster SpatRaster::warper(SpatRaster x, std::string crs, std::string method,
 		SpatRaster crop_out = out.crop(eout, "near", false, sopt);
 		GDALDatasetH rawDstDS = NULL;
 
-		if (!crop_out.create_gdalDS(rawDstDS, "", "MEM", false, NAN, has_so, scale, offset, sopt)) {
+		if (!crop_out.create_gdalDS(rawDstDS, "", "MEM", true, NAN, has_so, scale, offset, sopt)) {
 			return crop_out;
 		}
 		GDALDatasetGuard hDstDS(rawDstDS);
@@ -1131,7 +1131,7 @@ SpatRaster SpatRaster::oldwarper(SpatRaster x, std::string crs, std::string meth
 		SpatRaster crop_out = out.crop(eout, "near", false, sopt);
 		GDALDatasetH rawDstDS = NULL;
 
-		if (!crop_out.create_gdalDS(rawDstDS, "", "MEM", false, NAN, has_so, scale, offset, sopt)) {
+		if (!crop_out.create_gdalDS(rawDstDS, "", "MEM", true, NAN, has_so, scale, offset, sopt)) {
 			return crop_out;
 		}
 		GDALDatasetGuard hDstDS(rawDstDS);
@@ -1296,6 +1296,11 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 		out.source[0].time = getTime();
 	}
 
+	if (hasUnit()) {
+		out.source[0].hasUnit = true;
+		out.source[0].unit = getUnit();
+	}
+
 	bool use_crs = !crs.empty();
 	if (use_crs) {
 		align = false;
@@ -1428,7 +1433,7 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 		eout.ymin = out.yFromRow(out.bs.row[i] + out.bs.nrows[i]-1) - halfy;
 		SpatRaster crop_out = out.crop(eout, "near", false, sopt);
 		GDALDatasetH rawDstDS = NULL;
-		if (!crop_out.create_gdalDS(rawDstDS, "", "MEM", false, NAN, has_so, scale, offset, sopt)) {
+		if (!crop_out.create_gdalDS(rawDstDS, "", "MEM", true, NAN, has_so, scale, offset, sopt)) {
 			return crop_out;
 		}
 		GDALDatasetGuard hDstDS(rawDstDS);
@@ -1484,6 +1489,10 @@ SpatRaster SpatRaster::warper_by_util(SpatRaster x, std::string crs, std::string
 				if (trans_opts[ti].empty()) continue;
 				warp_args.push_back("-to");
 				warp_args.push_back(trans_opts[ti]);
+			}
+			if (!pipeline.empty()) {
+				warp_args.push_back("-ct");
+				warp_args.push_back(pipeline);
 			}
 			std::vector<const char*> cargs;
 			cargs.reserve(warp_args.size());
@@ -1810,7 +1819,7 @@ SpatRaster SpatRaster::rectify(std::string method, SpatRaster aoi, unsigned usea
 	}
 
 	if( !poDataset )  {
-		setError("cannot read from " + source[0].filename);
+		out.setError("cannot read from " + source[0].filename);
 		return out;
 	}
 	double gt[6];
@@ -1928,7 +1937,9 @@ SpatVector SpatRaster::polygonize(bool round, bool values, bool narm, bool aggre
 	if (round && (digits > 0)) {
 		tmp = tmp.math2("round", digits, topt);
 		round = false;
-	} else if (tmp.source[0].extset || tmp.source[0].flipped) { 
+	} else if (tmp.hasScaleOffset()) {
+		tmp = tmp.apply_so(topt);
+	} else if (tmp.source[0].extset || tmp.source[0].flipped || tmp.source[0].hasWindow) {
 		tmp = tmp.hardCopy(topt);
 	}
 
@@ -1943,7 +1954,8 @@ SpatVector SpatRaster::polygonize(bool round, bool values, bool narm, bool aggre
 
 
 	GDALDatasetH rstDS = NULL;
-	if (!tmp.open_gdal(rstDS, 0, false, topt)) {
+	std::vector<size_t> bands;
+	if (!tmp.open_gdal(rstDS, 0, false, topt, &bands)) {
 		out.setError("cannot open dataset");
 		return out;
 	}
@@ -1994,7 +2006,7 @@ SpatVector SpatRaster::polygonize(bool round, bool values, bool narm, bool aggre
 	}
 
 	GDALRasterBand  *poBand;
-	poBand = srcDS->GetRasterBand(tmp.source[0].layers[0] + 1);
+	poBand = srcDS->GetRasterBand(bands[0] + 1);
 
 	//int hasNA=1;
 	//double naflag = poBand->GetNoDataValue(&hasNA);
@@ -2016,7 +2028,7 @@ SpatVector SpatRaster::polygonize(bool round, bool values, bool narm, bool aggre
 			err = GDALFPolygonize(poBand, NULL, poLayer, 0, NULL, NULL, NULL);
 		}
 	}
-	if (err == 4) {
+	if (err != CE_None) {
 		out.setError("polygonize error");
 		return out;
 	}
@@ -2058,28 +2070,32 @@ SpatRaster SpatRaster::rgb2col(size_t r,  size_t g, size_t b, SpatOptions &opt) 
 		return out;
 	}
 	size_t mxlyr = std::max(std::max(r, g), b);
-	if (nlyr() < mxlyr) {
+	if (nlyr() <= mxlyr) {
 		out.setError("layer number for R, G, B, cannot exceed nlyr()");
 		return out;
-	}
-
-	if (hasScaleOffset()) {
-		SpatOptions opt2(opt);
-		SpatRaster app = apply_so(opt2);
-		app.rgb2col(r, g, b, opt);
 	}
 
 	std::vector<size_t> lyrs = {r, g, b};
 	SpatOptions ops(opt);
 	SpatRaster tmp = subset(lyrs, ops);
 
-	if (source[0].extset || source[0].flipped) {
-		SpatOptions topt(opt);
-		tmp = tmp.hardCopy(topt);
-		return tmp.rgb2col(r, g, b, opt);
-	} else {
-		tmp = tmp.collapse_sources();
+	// This makes a gray-scale. Use the luminance of the three bands
+	std::vector<double> w = {0.299, 0.587, 0.114};
+	SpatRaster gray;
+	for (size_t i=0; i<3; i++) {
+		SpatRaster band = tmp.subset({i}, ops);
+		band = band.arith(w[i], "*", false, false, ops);
+		if (i == 0) {
+			gray = band;
+		} else {
+			gray = gray.arith(band, "+", false, ops);
+		}
+		if (gray.hasError()) {
+			out.setError(gray.getError());
+			return out;
+		}
 	}
+	tmp = gray;
 
 	std::string filename = opt.get_filename();
 	opt.set_datatype("INT1U");
@@ -2113,9 +2129,9 @@ SpatRaster SpatRaster::rgb2col(size_t r,  size_t g, size_t b, SpatOptions &opt) 
 		return out;
 	}
 	GDALDatasetGuard hSrcDS(rawSrcDS);
-	GDALRasterBandH R = GDALGetRasterBand(hSrcDS,1);
-	GDALRasterBandH G = GDALGetRasterBand(hSrcDS,1);
-	GDALRasterBandH B = GDALGetRasterBand(hSrcDS,1);
+	GDALRasterBandH R = GDALGetRasterBand(hSrcDS, 1);
+	GDALRasterBandH G = R;
+	GDALRasterBandH B = R;
 
 	GDALColorTableH hColorTable= GDALCreateColorTable(GPI_RGB);
 
@@ -2148,6 +2164,7 @@ SpatRaster SpatRaster::rgb2col(size_t r,  size_t g, size_t b, SpatOptions &opt) 
 			return out;
 		}
 		SpatDataFrame cdf;
+		cdf.add_column(1, "value");
 		cdf.add_column(1, "red");
 		cdf.add_column(1, "green");
 		cdf.add_column(1, "blue");
@@ -2157,10 +2174,11 @@ SpatRaster SpatRaster::rgb2col(size_t r,  size_t g, size_t b, SpatOptions &opt) 
 
 		for (size_t i=0; i<nc; i++) {
 			const GDALColorEntry* col = GDALGetColorEntry(hColorTable, i);
-			cdf.iv[0].push_back(col->c1);
-			cdf.iv[1].push_back(col->c2);
-			cdf.iv[2].push_back(col->c3);
-			cdf.iv[3].push_back(col->c4);
+			cdf.iv[0].push_back(i);
+			cdf.iv[1].push_back(col->c1);
+			cdf.iv[2].push_back(col->c2);
+			cdf.iv[3].push_back(col->c3);
+			cdf.iv[4].push_back(col->c4);
 		}
 		out.source[0].hasColors.resize(1);
 		out.source[0].setCol(0, cdf);
@@ -2233,7 +2251,6 @@ SpatRaster SpatRaster::viewshed(const std::vector<double> obs, const std::vector
 
 	SpatRaster x;
 	if (nlyr() > 1) {
-		out.addWarning("viewshed is only done for the first layer");
 		x = subset({0}, topt);
 		x = x.replaceValues({NAN}, {minval}, 0, false, NAN, false, topt);
 	} else {
@@ -2246,7 +2263,7 @@ SpatRaster SpatRaster::viewshed(const std::vector<double> obs, const std::vector
 		driver = opt.get_filetype();
 		getGDALdriver(fname, driver);
 		if (driver.empty()) {
-			setError("cannot guess file type from filename");
+			out.setError("cannot guess file type from filename");
 			return out;
 		}
 		std::string errmsg;
@@ -2297,7 +2314,15 @@ SpatRaster SpatRaster::viewshed(const std::vector<double> obs, const std::vector
 	} else {
 		out.setNames({"above_land"});
 	}
-	out = out.mask(*this, false, NAN, NAN, opt);
+	if (out.hasError()) return out;
+	if (nlyr() > 1) {
+		SpatOptions sopt(opt);
+		SpatRaster m = subset({0}, sopt);
+		out = out.mask(m, false, NAN, NAN, opt);
+		out.addWarning("viewshed is only done for the first layer");
+	} else {
+		out = out.mask(*this, false, NAN, NAN, opt);
+	}
 	return out;
 }
 
@@ -2684,10 +2709,24 @@ SpatRaster SpatRaster::fillNA(double missing, double maxdist, int niter, SpatOpt
 		return out;
 	}
 
+	if (nlyr() > 1) {
+		SpatOptions opt2(opt);
+		SpatRaster sub = subset({0}, opt2);
+		sub = sub.fillNA(missing, maxdist, niter, opt);
+		sub.addWarning("only the first layer was used");
+		return sub;
+	}
+
 	if (hasScaleOffset()) {
 		SpatOptions opt2(opt);
-		SpatRaster app = apply_so(opt2);	
+		SpatRaster app = apply_so(opt2);
 		return app.fillNA(missing, maxdist, niter, opt);
+	}
+
+	if (source[0].extset || source[0].flipped || source[0].hasWindow) {
+		SpatOptions opt2(opt);
+		SpatRaster tmp = hardCopy(opt2);
+		return tmp.fillNA(missing, maxdist, niter, opt);
 	}
 
 
@@ -2714,7 +2753,7 @@ SpatRaster SpatRaster::fillNA(double missing, double maxdist, int niter, SpatOpt
 		driver = opt.get_filetype();
 		getGDALdriver(filename, driver);
 		if (driver.empty()) {
-			setError("cannot guess file type from filename");
+			out.setError("cannot guess file type from filename");
 			return out;
 		}
 		std::string errmsg;
@@ -2748,7 +2787,12 @@ SpatRaster SpatRaster::fillNA(double missing, double maxdist, int niter, SpatOpt
 	GDALRasterBandH hSrcBand = GDALGetRasterBand(hSrcDS, 1);
 	GDALRasterBandH hTargetBand = GDALGetRasterBand(hDstDS, 1);
 
-	if (GDALFillNodata(hTargetBand, hSrcBand, maxdist, 0, niter, NULL, NULL, NULL) != CE_None) {
+	// the cells to be filled are the NA cells of the target
+	if (GDALRasterBandCopyWholeRaster(hSrcBand, hTargetBand, NULL, NULL, NULL) != CE_None) {
+		out.setError("fillNA failed");
+		return out;
+	}
+	if (GDALFillNodata(hTargetBand, NULL, maxdist, 0, niter, NULL, NULL, NULL) != CE_None) {
 		out.setError("fillNA failed");
 		return out;
 	}

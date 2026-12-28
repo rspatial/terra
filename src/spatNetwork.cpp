@@ -26,7 +26,7 @@
 
 void SpatNetwork::computeExtent() {
 	if (node_x.empty()) {
-		extent = SpatExtent();
+		extent = SpatExtent(NAN, NAN, NAN, NAN);
 		return;
 	}
 	double xmn = node_x[0], xmx = node_x[0];
@@ -36,6 +36,15 @@ void SpatNetwork::computeExtent() {
 		if (node_x[i] > xmx) xmx = node_x[i];
 		if (node_y[i] < ymn) ymn = node_y[i];
 		if (node_y[i] > ymx) ymx = node_y[i];
+	}
+	// edges can go beyond the nodes
+	for (size_t i = 0; i < edge_x.size(); i++) {
+		for (size_t j = 0; j < edge_x[i].size(); j++) {
+			xmn = std::min(xmn, edge_x[i][j]);
+			xmx = std::max(xmx, edge_x[i][j]);
+			ymn = std::min(ymn, edge_y[i][j]);
+			ymx = std::max(ymx, edge_y[i][j]);
+		}
 	}
 	extent.xmin = xmn; extent.xmax = xmx;
 	extent.ymin = ymn; extent.ymax = ymx;
@@ -234,7 +243,22 @@ SpatVector SpatNetwork::as_edges() {
 
 	// Forward per-edge attributes from edge_df, if present.
 	if (edge_df.nrow() == n && edge_df.ncol() > 0) {
-		out.df.cbind(edge_df);
+		// these should not have the same names as the network attributes
+		SpatDataFrame d = edge_df;
+		std::vector<std::string> onms = out.df.get_names();
+		std::vector<std::string> nms = d.get_names();
+		for (size_t i = 0; i < nms.size(); i++) {
+			std::string nm = nms[i];
+			size_t k = 1;
+			while ((std::find(onms.begin(), onms.end(), nm) != onms.end()) ||
+			       ((k > 1) && (std::find(nms.begin(), nms.end(), nm) != nms.end()))) {
+				nm = nms[i] + "_" + std::to_string(k);
+				k++;
+			}
+			nms[i] = nm;
+		}
+		d.set_names(nms);
+		out.df.cbind(d);
 	}
 	return out;
 }

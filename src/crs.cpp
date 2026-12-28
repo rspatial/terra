@@ -93,12 +93,16 @@ bool is_ogr_error(OGRErr err, std::string &msg) {
 		switch (err) {
 			case OGRERR_NOT_ENOUGH_DATA:
 				msg = "OGR: Not enough data";
+				break;
 			case OGRERR_UNSUPPORTED_GEOMETRY_TYPE:
 				msg = "OGR: Unsupported geometry type";
+				break;
 			case OGRERR_CORRUPT_DATA:
 				msg = "OGR: Corrupt data";
+				break;
 			case OGRERR_FAILURE:
-				msg = "OGR: Invalid index";
+				msg = "OGR: Failure";
+				break;
 			default:
 				msg = "OGR: Error";
 		}
@@ -153,6 +157,8 @@ bool string_from_spatial_reference(const OGRSpatialReference *srs, std::vector<s
 		return false;
 	}
 	out[0] = std::string(cp);
+	CPLFree(cp);
+	cp = NULL;
 
 	err = srs->exportToProj4(&cp);
 	if (is_ogr_error(err, msg)) {
@@ -423,19 +429,32 @@ std::vector<double> SpatVector::project_xy(std::vector<double> x, std::vector<do
 }
 
 
-void transform_coordinates_partial(std::vector<double> &x, std::vector<double> &y, OGRCoordinateTransformation *poCT) {
-	std::vector<double> X, Y;
-	X.reserve(x.size());
-	Y.reserve(y.size());
-	std::vector<size_t> fails;
-	for (size_t i=0; i < x.size(); i++) {
+// remove the vertices that cannot be transformed
+void transform_coordinates_partial(std::vector<double> &x, std::vector<double> &y, std::vector<double> &z, bool ring, OGRCoordinateTransformation *poCT) {
+	size_t n = x.size();
+	bool hasz = z.size() == n;
+	std::vector<double> X, Y, Z;
+	X.reserve(n+1);
+	Y.reserve(n+1);
+	if (hasz) Z.reserve(n+1);
+	for (size_t i=0; i < n; i++) {
 		if( poCT->Transform( 1, &x[i], &y[i] ) ) {
 			X.push_back(x[i]);
 			Y.push_back(y[i]);
+			if (hasz) Z.push_back(z[i]);
 		}
 	}
-	x = X;
-	y = Y;
+	// the first and last vertex of a ring may have been removed
+	if (ring && (X.size() > 2) && (X.size() < n)) {
+		if ((X[0] != X.back()) || (Y[0] != Y.back())) {
+			X.push_back(X[0]);
+			Y.push_back(Y[0]);
+			if (hasz) Z.push_back(Z[0]);
+		}
+	}
+	x = std::move(X);
+	y = std::move(Y);
+	z = std::move(Z);
 }
 
 
@@ -556,7 +575,8 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 		poCT->SetEmitErrors(false);
 		#endif
 		std::string gt = type();
-		size_t minpts = gt == "polygons" ? 3 : (gt == "lines" ? 2 : 1);
+		bool ring = gt == "polygons";
+		size_t minpts = ring ? 4 : (gt == "lines" ? 2 : 1);
 		for (size_t i=0; i < size(); i++) {
 			SpatGeom g = getGeom(i);
 			SpatGeom gg;
@@ -564,15 +584,15 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 			bool empty = true;
 			for (size_t j=0; j < g.size(); j++) {
 				SpatPart p = g.getPart(j);
-				transform_coordinates_partial(p.x, p.y, poCT);	
+				transform_coordinates_partial(p.x, p.y, p.z, ring, poCT);
 				if (p.x.size() >= minpts) {
-					SpatPart pp(p.x, p.y);
+					SpatPart pp(p.x, p.y, p.z);
 					if (p.hasHoles()) {
 						for (size_t k=0; k < p.nHoles(); k++) {
 							SpatHole h = p.getHole(k);
-							transform_coordinates_partial(h.x, h.y, poCT);				
-							if (h.x.size() >= 3) {
-								pp.addHole(h.x, h.y);
+							transform_coordinates_partial(h.x, h.y, h.z, true, poCT);
+							if (h.x.size() >= 4) {
+								pp.addHole(h.x, h.y, h.z);
 							}
 						}
 					}
@@ -584,6 +604,10 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 				if (remove_empty) {
 					keeprows.push_back(i);
 				} else {
+					if (g.gtype == points) {
+						// such that there are coordinates for each point
+						gg.addPart(SpatPart(NAN, NAN));
+					}
 					s.addGeom(gg);
 				}
 			} else {	
@@ -602,12 +626,12 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 			for (size_t j=0; j < g.size(); j++) {
 				SpatPart p = g.getPart(j);
 				if (poCT->Transform(p.x.size(), &p.x[0], &p.y[0]) ) {
-					SpatPart pp(p.x, p.y);
+					SpatPart pp(p.x, p.y, p.z);
 					if (p.hasHoles()) {
 						for (size_t k=0; k < p.nHoles(); k++) {
 							SpatHole h = p.getHole(k);
 							if (poCT->Transform(h.x.size(), &h.x[0], &h.y[0])) {
-								pp.addHole(h.x, h.y);
+								pp.addHole(h.x, h.y, h.z);
 							}
 						}
 					}
@@ -619,6 +643,10 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 				if (remove_empty) {
 					keeprows.push_back(i);
 				} else {
+					if (g.gtype == points) {
+						// such that there are coordinates for each point
+						gg.addPart(SpatPart(NAN, NAN));
+					}
 					s.addGeom(gg);
 				}
 			} else {

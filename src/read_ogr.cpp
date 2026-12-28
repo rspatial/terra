@@ -35,9 +35,12 @@ std::string geomType(OGRLayer *poLayer) {
     OGRFeature *poFeature;
     while( (poFeature = poLayer->GetNextFeature()) != NULL ) {
 		OGRGeometry *poGeometry = poFeature->GetGeometryRef();
-		const char* gname = poGeometry->getGeometryName();
-		s = gname;
-		break;
+		if (poGeometry != NULL) {
+			const char* gname = poGeometry->getGeometryName();
+			s = gname;
+			break;
+		}
+		OGRFeature::DestroyFeature( poFeature );
 	}
 	OGRFeature::DestroyFeature( poFeature );
 	return s;
@@ -78,6 +81,9 @@ SpatDataFrame readAttributes(OGRLayer *poLayer, bool as_proxy) {
 			dtype = 2;
 		}
 		df.add_column(dtype, fname);
+		if (dtype == 4) {
+			df.tv[df.iplace[i]].step = (ft == OFTDate) ? "days" : "seconds";
+		}
 	}
 
     OGRFeature *poFeature;
@@ -119,9 +125,6 @@ SpatDataFrame readAttributes(OGRLayer *poLayer, bool as_proxy) {
 					}
 					break;
 				case OFTDate:  
-					if (i == 0) {
-						df.tv[j].step = "days";
-					}
 					if (not_null) {
 						int pnYear, pnMonth, pnDay, pnHour, pnMinute, pnTZFlag;
 						float pfSecond;
@@ -133,14 +136,15 @@ SpatDataFrame readAttributes(OGRLayer *poLayer, bool as_proxy) {
 					}
 					break;
 				case OFTDateTime:
-					if (i == 0) {
-						df.tv[j].step = "seconds";
-					}
 					if (not_null) {
 						int pnYear, pnMonth, pnDay, pnHour, pnMinute, pnTZFlag;
 						float pfSecond;
 						poFeature->GetFieldAsDateTime(i, &pnYear, &pnMonth, &pnDay, &pnHour, &pnMinute, &pfSecond, &pnTZFlag);
 						SpatTime_t d = get_time(pnYear, pnMonth, pnDay, pnHour, pnMinute, (int)pfSecond);
+						// 0=unknown, 1=local time, 100=UTC, each unit is 15 minutes
+						if (pnTZFlag > 1) {
+							d -= (pnTZFlag - 100) * 15 * 60;
+						}
 						df.tv[j].x.push_back(d);
 					} else {
 						df.tv[j].x.push_back(timeNA);
@@ -227,11 +231,43 @@ SpatGeom emptyGeom() {
 }
 
 
+// put features without a geometry back in their original position
+static void insert_empty_geoms(SpatVector &v, std::vector<size_t> &id, const std::vector<size_t> &empty, SpatGeomType gtype) {
+	if (empty.empty()) return;
+	SpatGeom e = emptyGeom();
+	e.gtype = gtype;
+	if (gtype == SpatGeomType::points) {
+		// such that there are coordinates for each point
+		e.addPart(SpatPart(NAN, NAN));
+	}
+	std::vector<SpatGeom> g;
+	std::vector<size_t> ids;
+	size_t n = id.size() + empty.size();
+	g.reserve(n);
+	ids.reserve(n);
+	size_t j = 0;
+	for (size_t i=0; i<id.size(); i++) {
+		while ((j < empty.size()) && (empty[j] < id[i])) {
+			g.push_back(e);
+			ids.push_back(empty[j++]);
+		}
+		g.push_back(std::move(v.geoms[i]));
+		ids.push_back(id[i]);
+	}
+	for (; j < empty.size(); j++) {
+		g.push_back(e);
+		ids.push_back(empty[j]);
+	}
+	v.geoms = std::move(g);
+	id = std::move(ids);
+}
+
+
 SpatGeom getPointGeom(OGRGeometry *poGeometry) {
 	SpatGeom g(points);
 	if (poGeometry->IsEmpty()) {
-		//SpatPart p(NAN, NAN);
-		//g.addPart(p);
+		// such that there are coordinates for each point
+		g.addPart(SpatPart(NAN, NAN));
 		return g;
 	}
 	#if GDAL_VERSION_NUM >= GDAL_COMPUTE_VERSION(2,3,0)
@@ -265,6 +301,7 @@ SpatGeom getMultiPointGeom(OGRGeometry *poGeometry) {
 		#else
 			OGRPoint *poPoint = (OGRPoint *) poMpGeometry;
 		#endif
+		if (poPoint->IsEmpty()) continue;
 		double x = poPoint->getX();
 		double y = poPoint->getY();
 		if (poPoint->Is3D()) {
@@ -321,6 +358,7 @@ SpatGeom getMultiLinesGeom(OGRGeometry *poGeometry) {
 		OGRGeometry *poLineGeometry = poGeom->getGeometryRef(i);
 		OGRLineString *poLine = ( OGRLineString * )poLineGeometry;
 		unsigned np = poLine->getNumPoints();
+		if (np == 0) continue;
 		std::vector<double> X(np);
 		std::vector<double> Y(np);
 		std::vector<double> Z;
@@ -371,6 +409,7 @@ SpatGeom getPolygonsGeom(OGRGeometry *poGeometry) {
 		for (size_t i=0; i<nh; i++) {
 			OGRLinearRing *poHole = poGeom->getInteriorRing(i);
 			unsigned np = poHole->getNumPoints();
+			if (np == 0) continue;
 			std::vector<double> X(np);
 			std::vector<double> Y(np);
 			std::vector<double> Z;
@@ -406,6 +445,7 @@ SpatGeom getMultiPolygonsGeom(OGRGeometry *poGeometry) {
 		OGRGeometry *poPolygonGeometry = poGeom->getGeometryRef(i);
 		OGRPolygon *poPolygon = ( OGRPolygon * )poPolygonGeometry;
 		OGRLinearRing *poRing = poPolygon->getExteriorRing();
+		if ((poRing == NULL) || poRing->IsEmpty()) continue;
 		unsigned np = poRing->getNumPoints();
 		std::vector<double> X(np);
 		std::vector<double> Y(np);
@@ -423,6 +463,7 @@ SpatGeom getMultiPolygonsGeom(OGRGeometry *poGeometry) {
 		for (size_t j=0; j<nh; j++) {
 			OGRLinearRing *poHole = poPolygon->getInteriorRing(j);
 			np = poHole->getNumPoints();
+			if (np == 0) continue;
 			std::vector<double> X(np);
 			std::vector<double> Y(np);
 			std::vector<double> Z;
@@ -555,8 +596,14 @@ void addOGRgeometry(SpatVector &x, OGRGeometry *poGeometry) {
 		return;
 	}
 	// size()>0 so the second feature is checked (#2267); size()>1 skipped it
-	if ((x.size() > 0) && (x.geoms[0].gtype != g.gtype)) {
-		if (x.geoms[0].gtype != null) {
+	if (x.size() > 0) {
+		// the first geometries can be empty
+		SpatGeomType xt = null;
+		for (size_t i=0; i<x.size(); i++) {
+			xt = x.geoms[i].gtype;
+			if (xt != null) break;
+		}
+		if ((xt != null) && (xt != g.gtype)) {
 			x.setError("a SpatVector can only have a single geometry type (use \"svc\" instead)");
 			OGRGeometryFactory::destroyGeometry(poGeometry);
 			return;
@@ -816,16 +863,14 @@ bool SpatVector::read_ogr(GDALDataset *&poDS, std::string layer, std::string que
 	poLayer->ResetReading();
 
 	SpatVector points, lines, polygons;
-	std::vector<size_t> pnt, lin, pol;
+	std::vector<size_t> pnt, lin, pol, emp;
 	size_t skip_count = 0;
 	size_t i = 0;
 
 	while ((poFeature = poLayer->GetNextFeature()) != NULL) {
 		OGRGeometry *poGeometry = poFeature->GetGeometryRef();
 		if (poGeometry == NULL || poGeometry->IsEmpty()) {
-			SpatGeom g = emptyGeom();
-			polygons.addGeom(g);
-			pol.push_back(i);
+			emp.push_back(i);
 		} else {
 			OGRGeometry *lin_geom = linearize_geom(poGeometry);
 			if (lin_geom == NULL) {
@@ -869,6 +914,18 @@ bool SpatVector::read_ogr(GDALDataset *&poDS, std::string layer, std::string que
 
 	if (skip_count > 0) {
 		addWarning(std::to_string(skip_count) + " geometries could not be converted and were skipped");
+	}
+
+	// features without a geometry are returned with the first geometry type
+	if (!emp.empty()) {
+		if ((polygons.size() == 0) && (lines.size() > 0)) {
+			insert_empty_geoms(lines, lin, emp, SpatGeomType::lines);
+		} else if ((polygons.size() == 0) && (points.size() > 0)) {
+			insert_empty_geoms(points, pnt, emp, SpatGeomType::points);
+		} else {
+			SpatGeomType gt = polygons.size() > 0 ? SpatGeomType::polygons : SpatGeomType::null;
+			insert_empty_geoms(polygons, pol, emp, gt);
+		}
 	}
 
 	size_t npol = polygons.size();
@@ -944,9 +1001,10 @@ bool SpatVector::read(std::string fname, std::string layer, std::string query, s
 
 	CSLGuard openops;
 	for (size_t i=0; i<options.size(); i++) {
-		std::vector<std::string> opt = strsplit(options[i], "=");
-		if (opt.size() == 2) {
-			openops.setNameValue(opt[0].c_str(), opt[1].c_str());
+		// the value may include "="
+		size_t pos = options[i].find('=');
+		if ((pos != std::string::npos) && (pos > 0) && ((pos + 1) < options[i].size())) {
+			openops.setNameValue(options[i].substr(0, pos).c_str(), options[i].substr(pos + 1).c_str());
 		}
 	}
 
@@ -1106,7 +1164,7 @@ bool SpatVectorCollection::read_ogr(GDALDataset *&poDS, std::string layer, std::
 	poLayer->ResetReading();
 
 	SpatVector points, lines, polygons;
-	std::vector<size_t> pnt, lin, pol;
+	std::vector<size_t> pnt, lin, pol, emp;
 	SpatGeom g;
 	size_t i = 0;
 	size_t skip_count = 0;
@@ -1148,9 +1206,7 @@ bool SpatVectorCollection::read_ogr(GDALDataset *&poDS, std::string layer, std::
 				OGRGeometryFactory::destroyGeometry(lin_geom);
 			}
 		} else {
-			g = emptyGeom();
-			polygons.addGeom(g);
-			pol.push_back(i);
+			emp.push_back(i);
 		}
 		OGRFeature::DestroyFeature( poFeature );
 		i++;
@@ -1160,6 +1216,18 @@ bool SpatVectorCollection::read_ogr(GDALDataset *&poDS, std::string layer, std::
 	}
 	if (!query.empty()) {
 		poDS->ReleaseResultSet(poLayer);
+	}
+
+	// features without a geometry are returned with the first geometry type
+	if (!emp.empty()) {
+		if ((polygons.size() == 0) && (lines.size() > 0)) {
+			insert_empty_geoms(lines, lin, emp, SpatGeomType::lines);
+		} else if ((polygons.size() == 0) && (points.size() > 0)) {
+			insert_empty_geoms(points, pnt, emp, SpatGeomType::points);
+		} else {
+			SpatGeomType gt = polygons.size() > 0 ? SpatGeomType::polygons : SpatGeomType::null;
+			insert_empty_geoms(polygons, pol, emp, gt);
+		}
 	}
 
 	if (polygons.size() > 0) {

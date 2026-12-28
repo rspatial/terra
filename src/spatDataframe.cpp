@@ -1091,8 +1091,30 @@ std::vector<std::string> SpatDataFrame::as_string(size_t v) {
 			out.push_back(double_to_string(dv[j][i]));
 		}
 	} else if (dt == "long") {
+		long longNA = NA<long>::value;
 		for (size_t i=0; i<nrow(); i++) {
-			out.push_back(std::to_string(iv[j][i]));
+			out.push_back(iv[j][i] == longNA ? NAS : std::to_string(iv[j][i]));
+		}
+	} else if (dt == "bool") {
+		for (size_t i=0; i<nrow(); i++) {
+			out.push_back(bv[j][i] == 1 ? "TRUE" : (bv[j][i] == 0 ? "FALSE" : NAS));
+		}
+	} else if (dt == "time") {
+		SpatTime_t timeNA = NA<SpatTime_t>::value;
+		bool days = tv[j].step == "days";
+		for (size_t i=0; i<nrow(); i++) {
+			if (tv[j].x[i] == timeNA) {
+				out.push_back(NAS);
+			} else {
+				std::vector<int> d = get_date(tv[j].x[i]);
+				char buffer[80];
+				if (days) {
+					snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d", d[0], d[1], d[2]);
+				} else {
+					snprintf(buffer, sizeof(buffer), "%04d-%02d-%02d %02d:%02d:%02d", d[0], d[1], d[2], d[3], d[4], d[5]);
+				}
+				out.push_back(buffer);
+			}
 		}
 	} else if (dt == "factor") {
 		out = fv[j].getLabels();

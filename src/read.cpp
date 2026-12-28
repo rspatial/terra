@@ -404,7 +404,7 @@ std::vector<double> SpatRaster::getValues(long lyr, SpatOptions &opt) {
 bool SpatRaster::getValuesSource(size_t src, std::vector<double> &out) {
 
 	unsigned n = nsrc();
-	if (src > n) {
+	if (src >= n) {
 		return false;
 	}
 
@@ -417,8 +417,11 @@ bool SpatRaster::getValuesSource(size_t src, std::vector<double> &out) {
 	}
 	if (hw) {
 		SpatRaster sub = SpatRaster(source[src]);
-		SpatReadGuard rg(*this);
-		if (!rg.start()) return false;
+		SpatReadGuard rg(sub);
+		if (!rg.start()) {
+			setError(sub.getError());
+			return false;
+		}
 		sub.readValues(out, 0, nrow(), 0, ncol());
 		rg.stop();
 		return true;
@@ -439,8 +442,6 @@ bool SpatRaster::getValuesSource(size_t src, std::vector<double> &out) {
 SpatRasterStack SpatRasterCollection::read_into(SpatRaster &tmp, size_t row, size_t nrows) {
 
 	size_t n = size();
-	double nan = NAN;
-	std::vector<double> v(nan, nrows * tmp.ncol() * n);
 	SpatRasterStack out;
 
 	SpatExtent e = tmp.getExtent();

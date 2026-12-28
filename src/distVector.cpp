@@ -1096,9 +1096,15 @@ SpatVector SpatVector::buffer_lonlat(std::string vt, std::vector<double> d, unsi
 			SpatVector p(geoms[i]);
 			p.srs = srs;
 			p = lonlat_buf(p, d[i], quadsegs, false, false);
+			if (p.empty()) continue;
+			keep.push_back(i);
 			out = out.append(p, true);
 		}
-		out.df = df;
+		if (keep.size() < size()) {
+			out.df = df.subset_rows(keep);
+		} else {
+			out.df = df;
+		}
 	}
 	out.srs = srs;
 	return out;

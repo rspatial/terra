@@ -110,16 +110,21 @@ SpatVector SpatVector::disaggregate(bool segments) {
 		for (size_t i=0; i<out.nrow(); i++) {
 			SpatGeom g = out.getGeom(i);
 			SpatDataFrame row = out.df.subset_rows(i);
-			size_t n = g.parts[0].x.size() - 1;
-			for (size_t j=0; j<n; j++) {
-				std::vector<double> sx = {g.parts[0].x[j], g.parts[0].x[j+1]};
-				std::vector<double> sy = {g.parts[0].y[j], g.parts[0].y[j+1]};
-				SpatPart p(sx, sy);
-				SpatGeom gg = SpatGeom(p, lines);
-				x.addGeom(gg);
-				if (!x.df.rbind(row)) {
-					x.setError("cannot add row");
-					return x;
+			// the outer ring (or the line) and the holes
+			size_t nh = g.parts[0].nHoles();
+			for (size_t h=0; h<=nh; h++) {
+				const std::vector<double> &vx = h == 0 ? g.parts[0].x : g.parts[0].holes[h-1].x;
+				const std::vector<double> &vy = h == 0 ? g.parts[0].y : g.parts[0].holes[h-1].y;
+				for (size_t j=1; j<vx.size(); j++) {
+					std::vector<double> sx = {vx[j-1], vx[j]};
+					std::vector<double> sy = {vy[j-1], vy[j]};
+					SpatPart p(sx, sy);
+					SpatGeom gg = SpatGeom(p, lines);
+					x.addGeom(gg);
+					if (!x.df.rbind(row)) {
+						x.setError("cannot add row");
+						return x;
+					}
 				}
 			}
 		}
@@ -232,7 +237,7 @@ SpatVector SpatVector::elongate(double length, bool flat) {
 	if (n == 0) {
 		return out;
 	}
-	if (geoms[0].gtype != lines) {
+	if (type() != "lines") {
 		out.setError("you can only elongate lines");
 		return out;
 	}
@@ -297,7 +302,7 @@ SpatVector SpatVector::remove_holes() {
 	if (n == 0) {
 		return out;
 	}
-	if (geoms[0].gtype != polygons) {
+	if (type() != "polygons") {
 		return out;
 	}
 
@@ -322,7 +327,7 @@ SpatVector SpatVector::get_holes() {
 	if (n == 0) {
 		return out;
 	}
-	if (geoms[0].gtype != polygons) {
+	if (type() != "polygons") {
 		return out;
 	}
 	std::vector<size_t> atts;
@@ -800,8 +805,9 @@ SpatVector SpatVector::thin_nodes(double threshold, std::string unit) {
 		out = *this;
 		return out;
 	}
-	bool isLines    = (geoms[0].gtype == lines);
-	bool isPolygons = (geoms[0].gtype == polygons);
+	std::string gtype = type();
+	bool isLines    = (gtype == "lines");
+	bool isPolygons = (gtype == "polygons");
 	if (!(isLines || isPolygons)) {
 		out.setError("can only thin lines or polygons");
 		return out;

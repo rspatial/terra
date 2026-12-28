@@ -118,6 +118,34 @@ bool ncdf_good_ends(std::string const &s) {
 	return true;
 }
 
+// the strings in a json array, e.g. ["a","b,c"]
+static std::vector<std::string> json_strings(const std::string &s) {
+	std::vector<std::string> out;
+	std::string cur;
+	bool open = false;
+	size_t start = s.find('[');
+	if (start == std::string::npos) return out;
+	for (size_t i=(start+1); i<s.size(); i++) {
+		if (open) {
+			if ((s[i] == '\\') && ((i+1) < s.size()) && ((s[i+1] == '"') || (s[i+1] == '\\'))) {
+				cur += s[++i];
+			} else if (s[i] == '"') {
+				out.push_back(cur);
+				cur.clear();
+				open = false;
+			} else {
+				cur += s[i];
+			}
+		} else if (s[i] == '"') {
+			open = true;
+		} else if (s[i] == ']') {
+			break;
+		}
+	}
+	return out;
+}
+
+
 bool read_aux_json(std::string filename, std::vector<int64_t> &time, std::string &timestep, std::string &calendar, std::vector<std::string> &units, size_t nlyr) {
 	filename += ".aux.json";
 	if (!file_exists(filename)) return false;
@@ -168,16 +196,9 @@ bool read_aux_json(std::string filename, std::vector<int64_t> &time, std::string
 		} catch(...) {}
 	}
 	if (iunit >= 0) {
-		std::vector<std::string> x = strsplit_first(s[iunit], "[");
-		if (x.size() == 2) {
-			x = strsplit(x[1], "]");
-			x = strsplit(x[0], ",");
-			if (x.size() == nlyr) {
-				for (size_t i=0; i< x.size(); i++) {
-					unquote(x[i]);
-				}
-				units = x;
-			}
+		std::vector<std::string> x = json_strings(s[iunit]);
+		if (x.size() == nlyr) {
+			units = x;
 		}
 	}
 	return false;
@@ -468,11 +489,12 @@ bool colsFromRat(SpatDataFrame &d, SpatDataFrame &out) {
 			int k = where_in_vector("opacity", ss, true);
 			if (k >= 0) {
 				setIntCol(d, out, k, "alpha");
-			} else {
-				std::vector<long> a(out.nrow(), 255);
-				out.add_column(a, "alpha");
 			}
 		}
+	}
+	if (out.ncol() < 5) { // no (valid) alpha
+		std::vector<long> a(out.nrow(), 255);
+		out.add_column(a, "alpha");
 	}
 	return true;
 }
@@ -799,7 +821,7 @@ void get_tags(std::vector<std::string> meta, std::string prefix,  std::vector<st
 	if (!meta.empty()) {
 		for (size_t i=0; i<meta.size(); i++) {
 			size_t tagpos = meta[i].find(prefix);
-			if (tagpos != std::string::npos) {		
+			if (tagpos == 0) {
 				size_t pos = meta[i].find('=');
 				if (pos != std::string::npos) {
 					std::string mn = meta[i].substr(prefix.size(), pos-tagpos-prefix.size());
@@ -1520,7 +1542,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 				}
 			}
 			msg.clearError();
-			if (constructFromFileMulti(md_fname, subds, md_subname, drivers, clean_ops, dims, noflip, guessCRS, domains)) {
+			if (constructFromFileMulti(md_fname, subds, md_subname, drivers, options, dims, noflip, guessCRS, domains)) {
 				// Classic open failed (e.g. netCDF+/vsicurl/ on Windows); still try
 				// to upgrade CF-detected geolocation from a classic subdataset when possible.
 				fill_geolocation_after_multidim(*this, NULL, md_fname, drivers, clean_ops, false);
@@ -1593,6 +1615,12 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 			}
 			bool rotated = (adfGT[2] != 0 || adfGT[4] != 0);
 			for (size_t si = 0; si < source.size(); si++) {
+				// The 2D driver uses the last dimension for the columns and the one before
+				// it for the rows. That is not right for, e.g., an array with (lon, lat)
+				if (!source[si].m_dims.empty()) {
+					size_t nd = source[si].m_ndims;
+					if ((source[si].m_dims[0] + 1 != nd) || (source[si].m_dims[1] + 2 != nd)) continue;
+				}
 				// GRIB classic: 0-360 to -180-180 with pixel rewrap. MD keeps 0-360
 				// pixel order (#2178); shift columns when adopting classic extent.
 				if (gdrv == "GRIB") {
@@ -1625,7 +1653,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 		//   -> on failure, silently fall back to the classic driver.
 		const bool md_explicit = (multi == 1);
 		if (gdrv == "netCDF") {
-			if (constructFromFileMulti(md_fname, subds, md_subname, drivers, clean_ops, dims, noflip, guessCRS, domains) ){
+			if (constructFromFileMulti(md_fname, subds, md_subname, drivers, options, dims, noflip, guessCRS, domains) ){
 				override_extent_from_2d_gt();
 				fill_geolocation_after_multidim(*this, poDataset.ptr(), md_fname, drivers, clean_ops, has_2d_gt);
 				return true;
@@ -1634,7 +1662,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 		}
 		const char* pszMetadata = poDriver->GetMetadataItem(GDAL_DCAP_MULTIDIM_RASTER);
 		if (pszMetadata != nullptr && EQUAL(pszMetadata, "YES")) {	
-			if (constructFromFileMulti(md_fname, subds, md_subname, drivers, clean_ops, dims, noflip, guessCRS, domains) ){
+			if (constructFromFileMulti(md_fname, subds, md_subname, drivers, options, dims, noflip, guessCRS, domains) ){
 				override_extent_from_2d_gt();
 				fill_geolocation_after_multidim(*this, poDataset.ptr(), md_fname, drivers, clean_ops, has_2d_gt);
 				return true;
@@ -1918,6 +1946,7 @@ bool SpatRaster::constructFromFile(std::string fname, std::vector<int> subds, st
 		if (s.getHasScaleOffset(i)) {
 			adfMinMax[0] = adfMinMax[0] * lscale + loffset;
 			adfMinMax[1] = adfMinMax[1] * lscale + loffset;
+			if (lscale < 0) std::swap(adfMinMax[0], adfMinMax[1]);
 		}
 
 		if( (bGotMin && bGotMax) ) {
@@ -2273,14 +2302,14 @@ void SpatRaster::readChunkGDAL(std::vector<double> &data, size_t src, size_t row
 	}
 
 
-	if (source[src].flipped) {
-		row = nrow() - row - nrows;
-	}
 
 
 	if (source[src].hasWindow) { // ignoring the expanded case.
 		row = row + source[src].window.off_row;
 		col = col + source[src].window.off_col;
+	}
+	if (source[src].flipped) {
+		row = (source[src].hasWindow ? source[src].window.full_nrow : nrow()) - row - nrows;
 	}
 
 	size_t ncell = ncols * nrows;
@@ -2338,13 +2367,13 @@ std::vector<double> SpatRaster::readValuesGDAL(size_t src, size_t row, size_t nr
 		setError("cannot read from rotated files. First use 'rectify'");
 		return errout;
 	}
-	if (source[src].flipped) {
-		row = nrow() - row - nrows;
-	}
 
 	if (source[src].hasWindow) { // ignoring the expanded case.
 		row = row + source[src].window.off_row;
 		col = col + source[src].window.off_col;
+	}
+	if (source[src].flipped) {
+		row = (source[src].hasWindow ? source[src].window.full_nrow : nrow()) - row - nrows;
 	}
 
     GDALDatasetGuard poDataset(openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops));
@@ -2360,8 +2389,8 @@ std::vector<double> SpatRaster::readValuesGDAL(size_t src, size_t row, size_t nr
 
 	GDALRasterBand *poBand;
 
-	unsigned ncell = ncols * nrows;
-	unsigned nl;
+	size_t ncell = ncols * nrows;
+	size_t nl;
 	std::vector<int> panBandMap;
 	if (lyr < 0) {
 		nl = source[src].nlyr;
@@ -2387,12 +2416,18 @@ std::vector<double> SpatRaster::readValuesGDAL(size_t src, size_t row, size_t nr
 	}
 
 	if (err == CE_None ) {
+		size_t off = lyr < 0 ? 0 : lyr;
+		std::vector<double> scl(nl), offs(nl);
+		std::vector<bool> hasso(nl);
 		for (size_t i=0; i<nl; i++) {
-			poBand = poDataset->GetRasterBand(source[src].layers[i]+1);
+			poBand = poDataset->GetRasterBand(source[src].layers[i+off]+1);
 			double naf = poBand->GetNoDataValue(&hasNA);
 			if (hasNA)  naflags[i] = naf;
+			scl[i] = source[src].scale[i+off];
+			offs[i] = source[src].offset[i+off];
+			hasso[i] = source[src].has_scale_offset[i+off];
 		}
-		NAso(out, ncell, naflags, source[src].scale, source[src].offset, source[src].has_scale_offset, source[src].hasNAflag, source[src].NAflag);
+		NAso(out, ncell, naflags, scl, offs, hasso, source[src].hasNAflag, source[src].NAflag);
 	}
 
 	poDataset.close();
@@ -2427,6 +2462,9 @@ std::vector<double> SpatRaster::readGDALsample(size_t src, size_t srows, size_t 
 		col = col + source[src].window.off_col;
 		srows = std::min(srows, nrows);
 		scols = std::min(scols, ncols);
+		if (source[src].flipped) {
+			row = source[src].window.full_nrow - row - nrows;
+		}
 	}
 
 	std::vector<std::string> openops = source[src].open_ops;
@@ -2516,11 +2554,11 @@ std::vector<double> SpatRaster::readGDALsample(size_t src, size_t srows, size_t 
 }
 
 
-void SpatRaster::readRowColGDAL(size_t src, std::vector<std::vector<double>> &out, size_t outstart, std::vector<int64_t> &rows, const std::vector<int64_t> &cols) {
+void SpatRaster::readRowColGDAL(size_t src, std::vector<std::vector<double>> &out, size_t outstart, std::vector<int64_t> &frows, const std::vector<int64_t> &cols) {
 
 
 	if (source[src].is_multidim) {
-		readRowColMulti(src, out, outstart, rows, cols);
+		readRowColMulti(src, out, outstart, frows, cols);
 		return;
 	}
 
@@ -2529,11 +2567,13 @@ void SpatRaster::readRowColGDAL(size_t src, std::vector<std::vector<double>> &ou
 		setError("cannot read from rotated files. First use 'rectify'");
 		return;
 	}
-	size_t n = rows.size();
+	size_t n = frows.size();
 	if (n < 1) {
 		addWarning("nothing to extract");
 		return;
 	}
+	// do not change the input, it may be used for the next source
+	std::vector<int64_t> rows = frows;
 
     GDALDatasetGuard poDataset(openGDAL(source[src].filename, GDAL_OF_RASTER | GDAL_OF_READONLY, source[src].open_drivers, source[src].open_ops));
 
@@ -2550,7 +2590,7 @@ void SpatRaster::readRowColGDAL(size_t src, std::vector<std::vector<double>> &ou
 	size_t nl = lyrs.size();
 	size_t outend = outstart + nl;
 
-	size_t fnr = nrow() - 1;
+	size_t fnr = (source[src].hasWindow ? source[src].window.full_nrow : nrow()) - 1;
 	if (source[src].flipped) {
 		for (size_t i=0; i<n; i++) {
 			rows[i] = fnr - rows[i];
@@ -2594,7 +2634,7 @@ void SpatRaster::readRowColGDAL(size_t src, std::vector<std::vector<double>> &ou
 		}
 	} else {
 		for (size_t i=0; i < n; i++) {
-			if ((cols[i] < 0) || (rows[i] < 0)) continue;
+			if ((cols[i] < 0) || (cols[i] > nc1) || (rows[i] < 0) || (rows[i] > nr1) ) continue;
 			err = poDataset->RasterIO(GF_Read, cols[i], rows[i], 1, 1, &value[0], 1, 1, GDT_Float64, nl, &panBandMap[0], 0, 0, 0, NULL);
 			if (err == CE_None) {
 				for (size_t j=0; j<nl; j++) {
@@ -2845,7 +2885,7 @@ bool SpatRaster::constructFromSDS(std::string filename, std::vector<std::string>
 		for (size_t i=0; i<subds.size(); i++) {
 			if (subds[i] >=0 && subds[i] < n) {
 				sd.push_back(info[0][subds[i]]);
-				varname.push_back(info[1][i]);
+				varname.push_back(info[1][subds[i]]);
 			} else {
 				std::string emsg = std::to_string(subds[i]+1) + " is not valid. There are " + std::to_string(info[0].size()) + " subdatasets\n";
 				setError(emsg);
@@ -2916,9 +2956,15 @@ bool SpatRaster::constructFromSDS(std::string filename, std::vector<std::string>
     for (cnt=0; cnt < sd.size(); cnt++) {
 		if (constructFromFile(sd[cnt], {-1}, {""}, {}, options, {}, noflip, guessCRS, domains, 0)) break;
 	}
+	if (cnt >= sd.size()) {
+		if (!hasError()) setError("cannot read the sub-datasets of " + filename);
+		return false;
+	}
+	msg.clearError(); // of the sub-datasets that were skipped
 //	source[0].source_name = srcname[cnt];
 
-	std::vector<std::string> skipped, used;
+	std::vector<std::string> skipped(varname.begin(), varname.begin()+cnt);
+	std::vector<std::string> used;
 	srcnl.push_back(nlyr());
 	used.push_back(varname[cnt]);
 	SpatRaster out;
@@ -3004,7 +3050,7 @@ bool get_long(std::string input, long &output) {
     try  {
 		output = std::stol(input);
 		return true;
-    } catch (std::invalid_argument &e)  {
+    } catch (...)  {
 		return false;
     }
 }
@@ -3014,7 +3060,7 @@ bool get_double(std::string input, double &output) {
     try {
 		output = std::stod(input);
 		return true;
-    } catch (std::invalid_argument &e)  {
+    } catch (...)  {
 		return false;
     }
 }
@@ -3081,6 +3127,7 @@ std::vector<int64_t> ncdf_time(const std::vector<std::string> &metadata, std::ve
 
 	if (fu) {
 		lowercase(origin);
+		origin = normalize_time_units(origin);
 		if ((origin.find("seconds")) != std::string::npos) {
 			seconds = true;
 		} else if ((origin.find("minutes")) != std::string::npos) {
@@ -3112,7 +3159,6 @@ std::vector<int64_t> ncdf_time(const std::vector<std::string> &metadata, std::ve
 		}
 	}
 
-	SpatTime_t offset = 0;
 	if (foundorigin) {
 
 		step = "seconds";
@@ -3149,27 +3195,13 @@ std::vector<int64_t> ncdf_time(const std::vector<std::string> &metadata, std::ve
 		}
 
 		if (days || hours || minutes || seconds) {
-			std::vector<int> ymd = getymd(origin);
-			if (!tcal.empty()) {
-				std::string unt = days ? "days" : (hours ? "hours" : (minutes ? "minutes" : "seconds"));
-				if (days) {
-					// the time of day of the origin is ignored, as for the standard calendar
-					ymd[3] = ymd[4] = ymd[5] = 0;
-				}
-				for (size_t i=0; i<raw.size(); i++) out.push_back(time_since(ymd, raw[i], unt, tcal));
-				if (tcal == "360_day") {
-					// use dates if there is no time of day
-					days = days || std::all_of(out.begin(), out.end(), [](int64_t t) { return t % 86400 == 0; });
-				}
-				if (days) step = "days";
-			} else if (days) {
+			std::string unt = days ? "days" : (hours ? "hours" : (minutes ? "minutes" : "seconds"));
+			out = times_since(origin, raw, unt, tcal);
+			if (days) {
 				step = "days";
-				for (size_t i=0; i<raw.size(); i++) out.push_back(
-					time_from_day(ymd[0], ymd[1], ymd[2], raw[i]));
-			} else {
-				offset = get_time_string(origin);
-				double mult = hours ? 3600 : (minutes ? 60 : 1);
-				for (size_t i=0; i<raw.size(); i++) out.push_back(raw[i]*mult+offset);
+			} else if (tcal == "360_day") {
+				// use dates if there is no time of day
+				if (std::all_of(out.begin(), out.end(), [](int64_t t) { return t % 86400 == 0; })) step = "days";
 			}
 		} else if (years) {
 			step = "years";
@@ -3464,6 +3496,9 @@ void SpatRasterSource::set_names_time_grib(std::vector<std::vector<std::string>>
 
 	if (nms[1].size() == nms[0].size()) {
 		unit = {nms[1]};
+		for (size_t i=0; i<unit.size(); i++) {
+			if (!unit[i].empty()) hasUnit = true;
+		}
 	}
 
 	bool hastime = false;

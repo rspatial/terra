@@ -128,6 +128,20 @@ bool SpatNetwork::write_gnm(std::string filename,
 	// a placeholder that GDAL will accept as "unknown".
 	std::string srs_str = srs.wkt;
 	if (srs_str.empty()) srs_str = "LOCAL_CS[\"unknown\"]";
+	// GNM only reads the first line of the `_gnm_srs.prj` file
+	{
+		std::string oneline;
+		bool skip = false;
+		for (char c : srs_str) {
+			if ((c == '\n') || (c == '\r')) {
+				skip = true;
+			} else if (!(skip && ((c == ' ') || (c == '\t')))) {
+				skip = false;
+				oneline += c;
+			}
+		}
+		srs_str = oneline;
+	}
 	papszOptions.setNameValue(GNM_MD_SRS, srs_str.c_str());
 	for (size_t i = 0; i < options.size(); i++) {
 		const std::string &kv = options[i];
@@ -310,7 +324,7 @@ bool SpatNetwork::read_gnm(std::string filename) {
 	weighted = false;
 	directed = false;
 	edge_df = SpatDataFrame();
-	extent = SpatExtent();
+	extent = SpatExtent(NAN, NAN, NAN, NAN);
 
 	const OGRSpatialReference *poSRS = poNet->GetSpatialRef();
 	if (poSRS) {
@@ -350,6 +364,12 @@ bool SpatNetwork::read_gnm(std::string filename) {
 				srs.set(buf, m);
 			}
 		}
+	}
+
+	// this is what is written for a network without a crs
+	if ((srs.wkt.find("[\"unknown\"") != std::string::npos) &&
+			((srs.wkt.rfind("ENGCRS[", 0) == 0) || (srs.wkt.rfind("LOCAL_CS[", 0) == 0))) {
+		srs = SpatSRS();
 	}
 
 	// --- locate the class layers ---------------------------------------

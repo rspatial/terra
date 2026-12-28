@@ -89,7 +89,7 @@ SpatTime_t get_time(long year, unsigned month, unsigned day, int hr, int min, in
     };
 
 	if (month > 12) {
-		year += month / 12;
+		year += (month - 1) / 12;
 		month = ((month-1) % 12) + 1;
 	}
 
@@ -387,6 +387,54 @@ SpatTime_t time_since(const std::vector<int> &origin, double n, const std::strin
 }
 
 
+static bool has_time_of_day(double days) {
+	double fr = days - std::floor(days);
+	return (fr > 1e-6) && (fr < (1.0 - 1e-6));
+}
+
+std::vector<int64_t> times_since(const std::string &origin, const std::vector<double> &x, const std::string &step, const std::string &calendar) {
+	std::vector<int> ymd = getymd(origin);
+	if (step == "days") {
+		// if there are only whole days, these are dates and the time of day
+		// of the origin is not relevant
+		if (std::none_of(x.begin(), x.end(), has_time_of_day)) {
+			ymd[3] = ymd[4] = ymd[5] = 0;
+		}
+	}
+	std::vector<int64_t> out;
+	out.reserve(x.size());
+	for (size_t i=0; i<x.size(); i++) {
+		out.push_back(time_since(ymd, x[i], step, calendar));
+	}
+	return out;
+}
+
+
+// CF allows for alternatives such as "day since", "h since" and "secs since"
+std::string normalize_time_units(const std::string &s) {
+	size_t pos = s.find(" since ");
+	if (pos == std::string::npos) return s;
+	std::string u = s.substr(0, pos);
+	lrtrim(u);
+	if (u == "s" || u == "sec" || u == "secs" || u == "second") {
+		u = "seconds";
+	} else if (u == "min" || u == "mins" || u == "minute") {
+		u = "minutes";
+	} else if (u == "h" || u == "hr" || u == "hrs" || u == "hour") {
+		u = "hours";
+	} else if (u == "d" || u == "day") {
+		u = "days";
+	} else if (u == "month") {
+		u = "months";
+	} else if (u == "year" || u == "yr" || u == "yrs") {
+		u = "years";
+	} else {
+		return s;
+	}
+	return u + s.substr(pos);
+}
+
+
 SpatTime_t parse_time(std::string x, const std::string &calendar) {
 	lrtrim(x);
 	std::vector<std::string> s = strsplit(x, " ");
@@ -410,6 +458,7 @@ SpatTime_t parse_time(std::string x, const std::string &calendar) {
 
 	if (s.size() > 1) {
 		std::vector<std::string> secs = strsplit(s[1], ":");
+		if (secs.size() == 2) secs.push_back("0");
 		if (secs.size() == 3) {
 			time.insert(time.end(), secs.begin(), secs.end());
 		}

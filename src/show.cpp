@@ -978,7 +978,7 @@ std::string SpatVectorCollection::show() {
 std::string SpatVectorProxy::show() {
 	std::ostringstream s;
 	SpatExtent e = v.getExtent();
-	size_t nr = v.nrow();
+	size_t nr = v.geom_count;
 	size_t nc = v.ncol();
 
 	s << " class       : SpatVectorProxy\n";

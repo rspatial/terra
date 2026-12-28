@@ -275,6 +275,7 @@ bool parse_ncdf_time(SpatRasterSource &s, const std::string unit, const std::str
 		}
 	}
 
+	origin = normalize_time_units(origin);
 	if ((origin.find("seconds")) != std::string::npos) {
 		seconds = true;
 	} else if ((origin.find("minutes")) != std::string::npos) {
@@ -306,7 +307,6 @@ bool parse_ncdf_time(SpatRasterSource &s, const std::string unit, const std::str
 		}
 	}
 
-	SpatTime_t offset = 0;
 	std::string tcal;
 	if (foundorigin) {
 		step = "seconds";
@@ -340,27 +340,13 @@ bool parse_ncdf_time(SpatRasterSource &s, const std::string unit, const std::str
 		}
 
 		if (days || hours || minutes || seconds) {
-			std::vector<int> ymd = getymd(origin);
-			if (!tcal.empty()) {
-				std::string unt = days ? "days" : (hours ? "hours" : (minutes ? "minutes" : "seconds"));
-				if (days) {
-					// the time of day of the origin is ignored, as for the standard calendar
-					ymd[3] = ymd[4] = ymd[5] = 0;
-				}
-				for (size_t i=0; i<raw.size(); i++) out.push_back(time_since(ymd, raw[i], unt, tcal));
-				if (tcal == "360_day") {
-					// use dates if there is no time of day
-					days = days || std::all_of(out.begin(), out.end(), [](int64_t t) { return t % 86400 == 0; });
-				}
-				if (days) step = "days";
-			} else if (days) {
+			std::string unt = days ? "days" : (hours ? "hours" : (minutes ? "minutes" : "seconds"));
+			out = times_since(origin, raw, unt, tcal);
+			if (days) {
 				step = "days";
-				for (size_t i=0; i<raw.size(); i++) out.push_back(
-					time_from_day(ymd[0], ymd[1], ymd[2], raw[i]));
-			} else {
-				offset = get_time_string(origin);
-				double mult = hours ? 3600 : (minutes ? 60 : 1);
-				for (size_t i=0; i<raw.size(); i++) out.push_back(raw[i]*mult+offset);
+			} else if (tcal == "360_day") {
+				// use dates if there is no time of day
+				if (std::all_of(out.begin(), out.end(), [](int64_t t) { return t % 86400 == 0; })) step = "days";
 			}
 		} else if (years) {
 			step = "years";
@@ -613,6 +599,38 @@ static int64_t md_array_start_time(
 }
 
 
+// The (signed) distance between coordinates. If there is only one coordinate, it is
+// the width of the cell from the CF "bounds" variable, or NaN if there is none
+static double md_dim_resolution(const std::vector<double> &v,
+		const std::shared_ptr<GDALMDArray> &indvar,
+		const std::shared_ptr<GDALGroup> &root) {
+
+	if (v.size() > 1) {
+		return (v.back() - v.front()) / (v.size() - 1);
+	}
+	if (indvar && root) {
+		auto att = indvar->GetAttribute("bounds");
+		const char *p = att ? att->ReadAsString() : nullptr;
+		if (p != nullptr) {
+			std::shared_ptr<GDALMDArray> b = root->ResolveMDArray(p, "", nullptr);
+			if (b) {
+				const auto &dims = b->GetDimensions();
+				if ((dims.size() == 2) && (dims[0]->GetSize() == 1) && (dims[1]->GetSize() == 2)) {
+					std::vector<GUInt64> start = {0, 0};
+					std::vector<size_t> count = {1, 2};
+					double d[2] = {0, 0};
+					if (b->Read(start.data(), count.data(), nullptr, nullptr,
+							GDALExtendedDataType::Create(GDT_Float64), d) && (d[0] != d[1])) {
+						return std::fabs(d[1] - d[0]);
+					}
+				}
+			}
+		}
+	}
+	return NAN;
+}
+
+
 // HDF-EOS (and similar) often leave MDArray::GetSpatialRef() empty; the CRS
 // is in the classic driver's StructMetadata. Probe once per file (#2068, #2162).
 static std::string md_classic_crs_wkt(const std::string &fname) {
@@ -706,16 +724,26 @@ static bool md_fill_source_from_marray(
 	auto lname = poVar->GetAttribute("long_name");
 	if (lname) s.source_name_long = lname->ReadAsString();
 
-	auto mval = poVar->GetAttribute("missing_value");
-	if (mval) {
-		s.m_missing_value = mval->ReadAsDouble();
-		s.m_hasNA = true;
-	} else {
-		s.m_missing_value = poVar->GetNoDataValueAsDouble(&s.m_hasNA);
+	// "missing_value" and "_FillValue" are both in the units of the file (not scaled)
+	bool hasNoData = false;
+	double nodata = poVar->GetNoDataValueAsDouble(&hasNoData);
+	if (hasNoData && !std::isnan(nodata)) {
+		s.m_navalues.push_back(nodata);
 	}
-	if (s.m_hasNA && !std::isnan(s.m_missing_value)) {
+	auto mval = poVar->GetAttribute("missing_value");
+	if (mval && (mval->GetDataType().GetClass() == GEDTC_NUMERIC)) {
+		bool isfloat = poVar->GetDataType().GetNumericDataType() == GDT_Float32;
+		std::vector<double> mv = mval->ReadAsDoubleArray();
+		for (double v : mv) {
+			if (isfloat) v = (double) ((float) v);
+			if ((!std::isnan(v)) && (std::find(s.m_navalues.begin(), s.m_navalues.end(), v) == s.m_navalues.end())) {
+				s.m_navalues.push_back(v);
+			}
+		}
+	}
+	if (!s.m_navalues.empty()) {
 		s.hasFileNA = true;
-		s.fileNAflag = s.m_missing_value;
+		s.fileNAflag = s.m_navalues[0];
 	}
 
 	int ix = md_find_col_dim(dimnames, dimData);
@@ -809,17 +837,16 @@ static bool md_fill_source_from_marray(
  	s.ncol = dimcount[ix];
 	s.nrow = dimcount[iy];
 
-	double start = dimvals[ix][0];
-	double end = dimvals[ix][dimvals[ix].size()-1];
-	double res = (end - start) / (s.ncol-1);
-	e.xmin = start - 0.5 * res;
-	e.xmax = end + 0.5 * res;
+	double xres = md_dim_resolution(dimvals[ix], indvars[ix], poRootGroup);
+	double yres = md_dim_resolution(dimvals[iy], indvars[iy], poRootGroup);
+	// a single column or row, and no "bounds": use the resolution of the other dimension
+	if (std::isnan(xres)) xres = std::isnan(yres) ? 1 : std::fabs(yres);
+	if (std::isnan(yres)) yres = std::fabs(xres);
 
-	start = dimvals[iy][0];
-	end = dimvals[iy][dimvals[iy].size()-1];
-	res = (end - start) / (s.nrow-1);
-	e.ymax = end + 0.5 * res;
-	e.ymin = start - 0.5 * res;
+	e.xmin = dimvals[ix].front() - 0.5 * xres;
+	e.xmax = dimvals[ix].back() + 0.5 * xres;
+	e.ymin = dimvals[iy].front() - 0.5 * yres;
+	e.ymax = dimvals[iy].back() + 0.5 * yres;
 
 	s.flipped = false;
 	if ((!noflip) && (e.ymin > e.ymax)) {
@@ -1348,11 +1375,8 @@ bool SpatRaster::readStartMulti(size_t src) {
     }
 
 
-	if (source[src].getHasScaleOffset(0)) {
-		source[src].m_array = poVar->GetUnscaled();
-	} else {
-		source[src].m_array = poVar;
-	}
+	// NA values, scale and offset are handled in "md_setNAso" 
+	source[src].m_array = poVar;
 	source[src].open_read = true;
 	return true;
 }
@@ -1425,6 +1449,29 @@ bool SpatRaster::open_gdal_multidim(GDALDatasetH &hDS, size_t src) {
 	return true;
 }
 
+
+
+// set NA and apply the scale and offset to the values of a layer
+static void md_setNAso(double *d, size_t n, const SpatRasterSource &s, size_t lyr) {
+	for (double flag : s.m_navalues) {
+		if (flag < -3.4e+37) {
+			// as in NAso, for double derived from float
+			for (size_t i=0; i<n; i++) {
+				if (d[i] < -3.4e+37) d[i] = NAN;
+			}
+		} else {
+			std::replace(d, d+n, flag, (double)NAN);
+		}
+	}
+	if (s.has_scale_offset[lyr]) {
+		for (size_t i=0; i<n; i++) {
+			d[i] = d[i] * s.scale[lyr] + s.offset[lyr];
+		}
+	}
+	if (s.hasNAflag) {
+		std::replace(d, d+n, s.NAflag, (double)NAN);
+	}
+}
 
 
 bool SpatRaster::readChunkMulti(std::vector<double> &data, size_t src, size_t row, size_t nrows, size_t col, size_t ncols) {
@@ -1561,8 +1608,9 @@ bool SpatRaster::readChunkMulti(std::vector<double> &data, size_t src, size_t ro
 		}
 	}
 
-	if (source[src].m_hasNA) {
-		std::replace (data.begin()+insize, data.end(), source[src].m_missing_value, (double)NAN);
+	size_t ncell = nrows * ncols;
+	for (size_t i = 0; i < source[src].layers.size(); i++) {
+		md_setNAso(&data[insize + i * ncell], ncell, source[src], i);
 	}
 
 	return true;
@@ -1708,9 +1756,6 @@ bool SpatRaster::readRowColMulti(size_t src, std::vector<std::vector<double>> &o
 			readfail = true;
 			return;
 		}
-		if (source[src].m_hasNA) {
-			std::replace(buf.begin(), buf.end(), source[src].m_missing_value, (double)NAN);
-		}
 		for (size_t q = 0; q < np; q++) {
 			size_t p = pp[q];
 			size_t base = (frow[p] - r0) * stride[rowdim] + (fcol[p] - c0) * stride[coldim];
@@ -1794,6 +1839,9 @@ bool SpatRaster::readRowColMulti(size_t src, std::vector<std::vector<double>> &o
 	}
 
 	readStopMulti(src);
+	for (size_t i = 0; i < nl; i++) {
+		md_setNAso(out[outstart + i].data(), n, source[src], i);
+	}
 	if (readfail) {
 		setError("cannot read values from " + source[src].filename);
 		return false;

@@ -108,8 +108,7 @@ class SpatRasterSource {
 		std::vector<size_t> m_size;
 		std::vector<size_t> m_order;
 		std::vector<size_t> m_subset;
-		bool m_hasNA = false;
-		double m_missing_value;
+		std::vector<double> m_navalues;
 
 
 		std::vector<std::vector<std::string>> bmdata;

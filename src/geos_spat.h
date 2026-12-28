@@ -316,7 +316,7 @@ inline GEOSGeometry* geos_polygon(SpatPart g, GEOSContextHandle_t hGEOSCtxt) {
 				nh++;
 			}
 		}
-		GEOSGeometry* geom = GEOSGeom_createPolygon_r(hGEOSCtxt, shell, &holes[0], nh);
+		GEOSGeometry* geom = GEOSGeom_createPolygon_r(hGEOSCtxt, shell, holes.data(), nh);
 		return geom;
 	} else {
 		GEOSGeometry* geom = GEOSGeom_createPolygon_r(hGEOSCtxt, shell, NULL, 0);
@@ -354,10 +354,10 @@ inline std::vector<GeomPtr> geos_geoms(SpatVector *v, GEOSContextHandle_t hGEOSC
 //				gcol = GEOSGeom_createEmptyPoint_r(hGEOSCtxt);
 //			} else {
 //				gcol = (np = 1) ? geoms[0] :
-//					GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_MULTIPOINT, &geoms[0], np);
+//					GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_MULTIPOINT, geoms.data(), np);
 //			}			
 			GEOSGeometry* gcol = (np == 1) ? geoms[0] :
-				GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_MULTIPOINT, &geoms[0], np);
+				GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_MULTIPOINT, geoms.data(), np);
 			g.push_back( geos_ptr(gcol, hGEOSCtxt) );
 		}
 
@@ -379,7 +379,7 @@ inline std::vector<GeomPtr> geos_geoms(SpatVector *v, GEOSContextHandle_t hGEOSC
 				}
 			}
 			GEOSGeometry* gcol = (geoms.size() == 1) ? geoms[0] :
-				GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_MULTILINESTRING, &geoms[0], np);
+				GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_MULTILINESTRING, geoms.data(), np);
 			g.push_back( geos_ptr(gcol, hGEOSCtxt) );
 		}
 
@@ -402,7 +402,7 @@ inline std::vector<GeomPtr> geos_geoms(SpatVector *v, GEOSContextHandle_t hGEOSC
 			}
 			//Rcpp::Rcout << np << std::endl;
 			GEOSGeometry* gcol = (geoms.size() == 1) ? geoms[0] :
-				GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_MULTIPOLYGON, &geoms[0], geoms.size());
+				GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_MULTIPOLYGON, geoms.data(), geoms.size());
 			g.push_back( geos_ptr(gcol, hGEOSCtxt));
 		}
 	}
@@ -543,7 +543,28 @@ inline SpatVector vect_from_geos(std::vector<GeomPtr> &geoms , GEOSContextHandle
 		}	
 	}	
 	if (!saw_z) z.clear();
-	v.setGeometry(vt, gid, gp, x, y, hole, z);
+	if (!gid.empty()) {
+		v.setGeometry(vt, gid, gp, x, y, hole, z);
+	}
+	if (v.size() < ng) {
+		// keep the empty geometries, such that the result matches the input
+		SpatGeomType gtype = vt == "points" ? points : (vt == "lines" ? lines : polygons);
+		out.reserve(ng);
+		size_t j = 0; // position in v
+		size_t k = 0; // position in gid
+		for (size_t i=0; i<ng; i++) {
+			if ((k < gid.size()) && (gid[k] == i)) {
+				out.addGeom(v.geoms[j]);
+				j++;
+				while ((k < gid.size()) && (gid[k] == i)) k++;
+			} else {
+				SpatGeom e(gtype);
+				if (gtype == points) e.addPart(SpatPart(NAN, NAN));
+				out.addGeom(e);
+			}
+		}
+		return out;
+	}
 	return v;
 }
 
@@ -729,7 +750,7 @@ inline SpatVectorCollection coll_from_geos(std::vector<GeomPtr> &geoms, GEOSCont
 					return out;
 				}
 			}
-			if (track_ids) pts_ids.push_back(ids[i]);
+			if (track_ids && (keepnull || (np > 0))) pts_ids.push_back(ids[i]);
 			f++;
 		} else if (gt == "LineString" || gt == "MultiLineString") {
 			if (np == 0 && keepnull) {
@@ -742,7 +763,7 @@ inline SpatVectorCollection coll_from_geos(std::vector<GeomPtr> &geoms, GEOSCont
 					return out;
 				}
 			}
-			if (track_ids) lin_ids.push_back(ids[i]);
+			if (track_ids && (keepnull || (np > 0))) lin_ids.push_back(ids[i]);
 			f++;
 		} else if (gt == "Polygon" || gt == "MultiPolygon") {
 			if (np == 0 && keepnull) {
@@ -755,7 +776,7 @@ inline SpatVectorCollection coll_from_geos(std::vector<GeomPtr> &geoms, GEOSCont
 					return out;
 				}
 			}
-			if (track_ids) pol_ids.push_back(ids[i]);
+			if (track_ids && (keepnull || (np > 0))) pol_ids.push_back(ids[i]);
 			f++;
 
 		} else if (gt == "GeometryCollection") {
@@ -771,7 +792,12 @@ inline SpatVectorCollection coll_from_geos(std::vector<GeomPtr> &geoms, GEOSCont
 				free(geostype);
 				size_t npp = GEOSGetNumGeometries_r(hGEOSCtxt, gg);
 
-				//Rcpp::Rcout << geostype << " " << npp << std::endl;
+				if (increment) {
+					// each member becomes a separate geometry
+					firstlin = true;
+					firstpol = true;
+					firstpnt = true;
+				}
 
 				if (npp == 0 && keepnull) {
 					if (ggt == "Polygon" || ggt == "MultiPolygon") {
@@ -801,7 +827,7 @@ inline SpatVectorCollection coll_from_geos(std::vector<GeomPtr> &geoms, GEOSCont
 							firstpol=false;
 						}
 					} else if (ggt == "Point" || ggt == "MultiPoint") {
-						if (!pointsFromGeom(hGEOSCtxt, part, f, k, pt_x, pt_y, pt_z, pt_gid, pt_gp, pt_hole, pt_saw_z, msg)) {
+						if (!pointsFromGeom(hGEOSCtxt, part, f, kk, pt_x, pt_y, pt_z, pt_gid, pt_gp, pt_hole, pt_saw_z, msg)) {
 							out.setError(msg);
 							return out;
 						}
@@ -811,7 +837,7 @@ inline SpatVectorCollection coll_from_geos(std::vector<GeomPtr> &geoms, GEOSCont
 						}
 
 					} else if (ggt == "LineString" || ggt == "MultiLineString") {
-						if (!pointsFromGeom(hGEOSCtxt, part, f, k, ln_x, ln_y, ln_z, ln_gid, ln_gp, ln_hole, ln_saw_z, msg)) {
+						if (!pointsFromGeom(hGEOSCtxt, part, f, kk, ln_x, ln_y, ln_z, ln_gid, ln_gp, ln_hole, ln_saw_z, msg)) {
 							out.setError(msg);
 							return out;
 						}

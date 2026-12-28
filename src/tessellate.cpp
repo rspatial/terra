@@ -176,6 +176,9 @@ SpatVector SpatVector::hexagons_lonlat(SpatExtent e, double size, bool flat_top)
 	double dx_orig = flat_top ? (1.5 * size / sqrt3) : size;
 	double Nx_d = std::round(circ / dx_orig);
 	if (Nx_d < 1.0) Nx_d = 1.0;
+	// with flat-top hexagons, every other column is shifted by half a cell.
+	// The columns only match at the antimeridian if their number is even.
+	if (flat_top) Nx_d = std::max(2.0, 2.0 * std::round(circ / dx_orig / 2.0));
 	double dx_snap = circ / Nx_d;
 	size = flat_top ? (dx_snap * sqrt3 / 1.5) : dx_snap;
 
@@ -251,11 +254,13 @@ SpatVector SpatVector::hexagons_lonlat(SpatExtent e, double size, bool flat_top)
 	// rows, whose right edge sits exactly on the left bound) and trim the
 	// right side by half a hex width (drops the cell at i = +Nx/2 in even
 	// rows). Result: Nx unique cells per row in both row parities.
+	// Flat-top hexagons are wider than their spacing (4/3), so that needs
+	// a trim of two thirds.
 	if (cea_xmax - cea_xmin >= circ - 1.0) {
 		double eps = dx_snap * 1e-6;
 		double xmin0 = cea_xmin;
 		cea_xmin = xmin0 + eps;
-		cea_xmax = xmin0 + circ - dx_snap * 0.5 - eps;
+		cea_xmax = xmin0 + circ - dx_snap * (flat_top ? 2.0 / 3.0 : 0.5) - eps;
 	}
 
 	SpatExtent cea_ext(cea_xmin, cea_xmax, cea_ymin, cea_ymax);

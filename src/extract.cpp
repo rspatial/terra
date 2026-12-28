@@ -39,6 +39,15 @@ void SpatRaster::readRowColBlock(size_t src, std::vector<std::vector<double>> &o
 	size_t nl = rs.nlyr();
 	size_t nc = rs.ncol();
 	size_t n = rows.size();
+	if (rs.source[0].hasWindow) {
+		// rows and cols refer to the file, but readBlock is relative to the window
+		for (size_t i=0; i<n; i++) {
+			if ((rows[i] >= 0) && (cols[i] >= 0)) {
+				rows[i] -= rs.source[0].window.off_row;
+				cols[i] -= rs.source[0].window.off_col;
+			}
+		}
+	}
 
 	BlockSize bs = getBlockSize(opt);
 
@@ -106,7 +115,7 @@ void SpatRaster::readRowColBlock(size_t src, std::vector<std::vector<double>> &o
 		size_t off1 = bs.nrows[i] * nc;
 		for (size_t j=0; j<n; j++) {
 //			if (rows[j] >= rend) break; // if rows are sorted
-			if ((rows[j] >= rstart) && (rows[j] < rend)) {
+			if ((rows[j] >= rstart) && (rows[j] < rend) && (cols[j] >= 0)) {
 				size_t cell = (rows[j]-rstart) * nc + cols[j];
 				for (size_t lyr=0; lyr<nl; lyr++) {
 					out[outstart + lyr][j] = v[cell+lyr * off1]; 
@@ -149,54 +158,72 @@ std::vector<double> SpatRaster::readRowColBlockFlat(size_t src, std::vector<int6
 */
 
 
-std::vector<double> circ_dist(double xres, double yres, double d, size_t nrows, size_t ncols, std::vector<size_t> &dim, bool lonlat, double ymean) {
+// Cells that are within distance d from the center cell, sorted by distance.
+// The offsets are relative to a cell in row "row".
+struct SearchCells {
+	std::vector<int64_t> dr, dc;
+	std::vector<double> dist;
+};
 
-	size_t nx, ny;
-	std::string crs;
+static SearchCells get_search_cells(SpatRaster &x, int64_t row, double d, bool lonlat, bool global) {
+
+	SearchCells out;
+	int64_t nr = x.nrow();
+	int64_t nc = x.ncol();
+	double xr = x.xres();
+	double yr = x.yres();
+	double lat0 = 0;
 	if (lonlat) {
-		deg2rad(ymean);
-		double xr = xres;
-		double yr = yres;
 		deg2rad(xr);
 		deg2rad(yr);
-		double dx = distance_cos(0, ymean, xr, ymean);
-		double dy = distance_cos(0, ymean-0.5*yr, 0, ymean+0.5*yr);
-		nx = 1 + 2 * floor(d/dx);
-		ny = 1 + 2 * floor(d/dy);
-		crs = "+proj=longlat";
-	} else {
-		nx = 1 + 2 * floor(d/xres);
-		ny = 1 + 2 * floor(d/yres);
-		crs = "+proj=utm +zone=1";
+		lat0 = x.yFromRow(row);
+		deg2rad(lat0);
 	}
-	nx = std::min(nx, ncols);
-	ny = std::min(ny, nrows);
-	if ((nx == 1) || (ny == 1)) {
-		dim = {1, 1};
-		std::vector<double> out{1};
-		return out;
-	} 
-	dim = {ny, nx};
+	double dy = lonlat ? distance_hav(0, 0, 0, yr) : yr;
+	double maxrow = std::floor(d * (1 + 1e-9) / dy) + 1;
+	int64_t mr = maxrow > nr ? nr : (int64_t) maxrow;
+	// with global data, each cell should only be considered once
+	int64_t mcleft  = global ? (nc-1) / 2 : nc - 1;
+	int64_t mcright = global ? nc / 2 : nc - 1;
+	// avoid excluding cells because of numerical imprecision
+	double dmax = d * (1 + 1e-9);
 
-	SpatRaster x({ny, nx, 1}, {0., nx * xres, 0., ny * yres}, crs);
-	std::vector<double> v(nx*ny, NAN);
-	v[v.size()/2] = 1;
-	SpatOptions opt;
-	x.setValues(v, opt);
-	x = x.distance(NAN, NAN, false, "m", false, "cosine", false, -1, opt);	
-
-	std::vector<double> out;
-	x.getValuesSource(0, out);				
-	out[out.size()/2] = 1;
-
-/*
-	for (size_t i=0; i<ny; i++) {
-		for (size_t j=0; j<nx; j++) {
-			Rcpp::Rcout << out[i*nx+j] << " ";
+	std::vector<int64_t> dr, dc;
+	std::vector<double> dist;
+	std::vector<double> rowdist;
+	for (int64_t i=-mr; i<=mr; i++) {
+		if (((row + i) < 0) || ((row + i) >= nr)) continue;
+		rowdist.resize(0);
+		double lat = lat0 - i * yr;
+		for (int64_t j=0; j<=mcright; j++) {
+			double dj;
+			if (lonlat) {
+				dj = (i == 0 && j == 0) ? 0 : distance_hav(0, lat0, j * xr, lat);
+			} else {
+				dj = std::sqrt((i * yr) * (i * yr) + (j * xr) * (j * xr));
+			}
+			if (dj > dmax) break;
+			rowdist.push_back(dj);
 		}
-		Rcpp::Rcout << std::endl;
+		int64_t n = rowdist.size();
+		for (int64_t j=-std::min(n-1, mcleft); j<n; j++) {
+			if (i == 0 && j == 0) continue;
+			dr.push_back(i);
+			dc.push_back(j);
+			dist.push_back(rowdist[j < 0 ? -j : j]);
+		}
 	}
-*/
+	std::vector<std::size_t> pm(dist.size());
+	std::iota(pm.begin(), pm.end(), 0);
+	std::stable_sort(pm.begin(), pm.end(), [&dist](size_t a, size_t b) { return dist[a] < dist[b]; });
+	out.dr.reserve(pm.size());
+	out.dc.reserve(pm.size());
+	out.dist.reserve(pm.size());
+	for (size_t i : pm) {
+		out.dr.push_back(dr[i]);
+		out.dc.push_back(dc[i]);
+		out.dist.push_back(dist[i]);
+	}
 	return out;
 }
 
@@ -214,29 +241,9 @@ std::vector<std::vector<double>> SpatRaster::extractBuffer(const std::vector<dou
 		return out;
 	}
 
-	std::vector<size_t> dim;
-	std::vector<double> cd;
-	double ymean = 0;
 	bool lonlat = is_lonlat();
-	if (lonlat) {
-		ymean = vmean(y, true);
-	}
-
-	std::vector<double> cb = circ_dist(xres(), yres(), b, nrow(), ncol(), dim, lonlat, ymean);
-	bool docb = false;
-	std::vector<bool> adj(cb.size(), false);
-	if (cb.size() > 1) {
-		cd.reserve(cb.size() * .67);
-		for (size_t i=0; i<cb.size(); i++) {
-			if (cb[i] <= b) {
-				adj[i] = true;
-				cd.push_back(cb[i]);
-			}
-		}
-		docb = true;
-	} else {
-
-	}
+	bool global = lonlat && is_global_lonlat();
+	int64_t nc = ncol();
 
     std::vector<double> cells = cellFromXY(x, y);
 	std::vector<std::vector<double>> v = extractCell(cells, opt);
@@ -244,26 +251,59 @@ std::vector<std::vector<double>> SpatRaster::extractBuffer(const std::vector<dou
 	std::vector<double> bestcell = cells;
 	std::vector<double> bestdist(cells.size());
 
-	std::vector<std::size_t> pm = sort_order_a(cd);
-	permute(cd, pm);
+	// go by row because with lon/lat data the cells to consider depend on the latitude
+	std::vector<std::pair<int64_t, size_t>> todo;
+	for (size_t i=0; i<cells.size(); i++) {
+		if (std::isnan(v[0][i]) && (!std::isnan(cells[i]))) {
+			todo.push_back(std::make_pair((int64_t)(cells[i] / nc), i));
+		}
+	}
+	std::sort(todo.begin(), todo.end());
 
-	if (docb) {
-		size_t n = x.size();
-		for (size_t i=0; i<n; i++) {
-			if (std::isnan(v[0][i]) && (!std::isnan(cells[i]))) {
-				std::vector<double> acells = adjacentMat({cells[i]}, adj, dim, false);
-				permute(acells, pm);
+	SearchCells sc;
+	int64_t lastrow = -1;
+	std::vector<double> acells, adist;
+	for (size_t k=0; k<todo.size(); k++) {
+		int64_t row = todo[k].first;
+		size_t i = todo[k].second;
+		int64_t col = (int64_t) cells[i] - row * nc;
+		if (row != lastrow) {
+			sc = get_search_cells(*this, row, b, lonlat, global);
+			lastrow = row;
+		}
+		// take the first nearest. Instead could average over the cells with same distance
+		// first look at the most nearby cells
+		size_t start = 0;
+		size_t chunk = 100;
+		bool found = false;
+		while ((start < sc.dist.size()) && !found) {
+			size_t end = std::min(start + chunk, sc.dist.size());
+			acells.resize(0);
+			adist.resize(0);
+			for (size_t j=start; j<end; j++) {
+				int64_t c = col + sc.dc[j];
+				if ((c < 0) || (c >= nc)) {
+					if (!global) continue;
+					c = c < 0 ? c + nc : c - nc;
+				}
+				acells.push_back((double) ((row + sc.dr[j]) * nc + c));
+				adist.push_back(sc.dist[j]);
+			}
+			if (!acells.empty()) {
 				std::vector<std::vector<double>> vv = extractCell(acells, opt);
-	// take the first nearest. Instead could average over the cells with same distance
+				if (hasError()) return out;
 				for (size_t j=0; j<vv[0].size(); j++) {
 					if (!std::isnan(vv[0][j])) {
 						v[0][i] = vv[0][j];
-						bestdist[i] = cd[j];
+						bestdist[i] = adist[j];
 						bestcell[i] = acells[j];
+						found = true;
 						break;
 					}
 				}
 			}
+			start = end;
+			chunk *= 4;
 		}
 	}
 
@@ -1062,6 +1102,9 @@ struct ExtractCellAcc {
 	size_t n_na = 0;
 	double sum = 0.0;
 	double sumsq = 0.0;
+	// for sd and std (Welford). The sum of squares is not precise enough
+	double mean = 0.0;
+	double m2 = 0.0;
 	double vmin = 0.0;
 	double vmax = 0.0;
 	double prod_v = 1.0;
@@ -1075,6 +1118,9 @@ struct ExtractCellAcc {
 		n_nonna++;
 		sum += v;
 		sumsq += v * v;
+		double delta = v - mean;
+		mean += delta / static_cast<double>(n_nonna);
+		m2 += delta * (v - mean);
 		if (!nonna_seen) {
 			vmin = v;
 			vmax = v;
@@ -1104,16 +1150,10 @@ struct ExtractCellAcc {
 		if (fname == "prod") return prod_v;
 		if (fname == "sd") {
 			if (n_nonna < 2) return std::numeric_limits<double>::quiet_NaN();
-			double mu = sum / static_cast<double>(n_nonna);
-			double ssq = sumsq - static_cast<double>(n_nonna) * mu * mu;
-			if (ssq <= 0) return 0.0;
-			return std::sqrt(ssq / static_cast<double>(n_nonna - 1));
+			return std::sqrt(m2 / static_cast<double>(n_nonna - 1));
 		}
 		if (fname == "std") {
-			double mu = sum / static_cast<double>(n_nonna);
-			double ssq = sumsq - static_cast<double>(n_nonna) * mu * mu;
-			if (ssq <= 0) return 0.0;
-			return std::sqrt(ssq / static_cast<double>(n_nonna));
+			return std::sqrt(m2 / static_cast<double>(n_nonna));
 		}
 		return std::numeric_limits<double>::quiet_NaN();
 	}
@@ -1363,8 +1403,10 @@ std::vector<double> SpatRaster::extractVectorFlat(SpatVector v, std::vector<std:
 		} else {
 			std::vector<std::vector<double>> srcout = extractXY(x, y, method, cells, opt);
 			nl += cells;
-			flat.reserve(ng * nl);
-			for (size_t i=0; i<ng; i++) {
+			// there can be more points than geometries (multipoints)
+			size_t npt = x.size();
+			flat.reserve(npt * (nl + 2 * xy));
+			for (size_t i=0; i<npt; i++) {
 				//flat.push_back( i+1 );//no id for points
 				for (size_t j=0; j<nl; j++) {
 					flat.push_back( srcout[j][i] );
@@ -1578,6 +1620,7 @@ std::vector<std::vector<double>> SpatRaster::extractCell(std::vector<double> &ce
 		if (win) {
 			nc = source[src].window.full_ncol * source[src].window.full_nrow;
 			wrc = rc;
+			wcell.clear();
 			wcell.reserve(cell.size());
 			for (size_t i=0; i<cell.size(); i++) {
 				if ((wrc[0][i] < 0) || (wrc[1][i] <0)) {

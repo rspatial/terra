@@ -88,6 +88,8 @@ int days_in_month(long year, int month, const std::string &calendar);
 // returns true if a date had to be changed because it does not exist in "to"
 bool convert_calendar(std::vector<int64_t> &x, const std::string &from, const std::string &to);
 SpatTime_t time_since(const std::vector<int> &origin, double n, const std::string &step, const std::string &calendar);
+std::vector<int64_t> times_since(const std::string &origin, const std::vector<double> &x, const std::string &step, const std::string &calendar);
+std::string normalize_time_units(const std::string &s);
 
 SpatTime_t time_from_month(int syear, int smonth, double nmonths, const std::string &calendar="");
 SpatTime_t time_from_day(int syear, int smonth, int sday, double ndays);

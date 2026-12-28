@@ -1704,13 +1704,19 @@ bool SpatRaster::setScaleOffset(std::vector<double> sc, std::vector<double> of) 
 	for (size_t i=0; i<source.size(); i++)	{
 		if (source[i].memory) {
 			for (size_t j=0; j<source[i].nlyr; j++) {
-				size_t loff = j * nc;
+				size_t snc = source[i].hasWindow ? source[i].window.full_nrow * source[i].window.full_ncol : nc;
+				size_t loff = j * snc;
 				if ((sc[k] != 1) || (of[k] != 0)) {
-					for (size_t p=loff; p<(loff+nc); p++) {
+					for (size_t p=loff; p<(loff+snc); p++) {
 						source[i].values[p] = source[i].values[p] * sc[k] + of[k];
 					}
 					source[i].setRangeMin(j, source[i].getRangeMin(j) * sc[k] + of[k]);
 					source[i].setRangeMax(j, source[i].getRangeMax(j) * sc[k] + of[k]);
+				}
+				if (source[i].getRangeMin(j) > source[i].getRangeMax(j)) { // negative scale
+					double rmin = source[i].getRangeMax(j);
+					source[i].setRangeMax(j, source[i].getRangeMin(j));
+					source[i].setRangeMin(j, rmin);
 				}
 				k++;
 			}
@@ -1724,6 +1730,11 @@ bool SpatRaster::setScaleOffset(std::vector<double> sc, std::vector<double> of) 
 				if ((sc[k] != 1) || (of[k] != 0)) {
 					source[i].setRangeMin(j, source[i].getRangeMin(j) * sc[k] + of[k]);
 					source[i].setRangeMax(j, source[i].getRangeMax(j) * sc[k] + of[k]);
+				}
+				if (source[i].getRangeMin(j) > source[i].getRangeMax(j)) { // negative scale
+					double rmin = source[i].getRangeMax(j);
+					source[i].setRangeMax(j, source[i].getRangeMin(j));
+					source[i].setRangeMin(j, rmin);
 				}
 				k++;
 			}
@@ -2797,7 +2808,9 @@ SpatVector SpatRaster::as_polygons(bool round, bool dissolve, bool values, bool 
 	std::iota (std::begin(cells), std::end(cells), 0);
 	std::vector< std::vector<double> > xy = xyFromCell(cells);
 	vect.reserve(cells.size());
-	for (int i=nc-1; i>=0; i--) {
+	std::vector<size_t> keep;
+	if (narm) keep.reserve(nc);
+	for (size_t i=0; i<nc; i++) {
 		if (narm) {
 			bool erase;
 			if (nall) {
@@ -2817,12 +2830,8 @@ SpatVector SpatRaster::as_polygons(bool round, bool dissolve, bool values, bool 
 					}
 				}
 			}
-			if (erase) {
-				for (size_t j=0; j<nl; j++) {
-					vect.df.dv[j].erase (vect.df.dv[j].begin()+i);
-				}
-				continue; // skip the geom
-			}
+			if (erase) continue; // skip the geom
+			keep.push_back(i);
 		}
 		getCorners(x, y, xy[0][i], xy[1][i], xr, yr);
 		SpatPart p(x, y);
@@ -2831,7 +2840,9 @@ SpatVector SpatRaster::as_polygons(bool round, bool dissolve, bool values, bool 
 		g.parts.resize(0);
 	}
 
-	std::reverse(std::begin(vect.geoms), std::end(vect.geoms));
+	if (narm && (keep.size() < nc)) {
+		vect.df = vect.df.subset_rows(keep);
+	}
 
 //	if (dissolve) {
 //		vect = vect.aggregate(vect.get_names()[0], true);
