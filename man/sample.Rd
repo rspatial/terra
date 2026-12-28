@@ -32,7 +32,7 @@ In order to assure regularity when requesting a regular sample, the number of ce
   \item{x}{SpatRaster, SpatVector or SpatExtent}
   \item{size}{numeric. The sample size. If \code{x} is a SpatVector, you can also provide a vector of the same length as \code{x} in which case sampling is done separately for each geometry. If \code{x} is a SpatRaster, and you are using \code{method="regular"} you can specify the size as two numbers (number of rows and columns). Note that when using \code{method="stratified"}, the sample size is returned for each stratum}
   \item{method}{character. Should be one of "regular", "random", or, if \code{x} is a \code{SpatRaster}, "stratified" (each value in \code{x} is a stratum), "weights" (each value in \code{x} is a probability weight), or "spread" (an approximately regular sample, using compact zones generated with \code{\link{k_means}} clustering of the raster cell locations). An additional method for \code{SpatRaster} is "display" which is used to quickly create a subsample for mapping. It uses regular sampling but this method should not be used in data analysis because the results may depend on whether the data are on-disk or in-memory}
-  \item{replace}{logical. If \code{TRUE}, sampling is with replacement (if \code{method="random"})}
+  \item{replace}{logical. If \code{TRUE}, sampling is with replacement. Not used with \code{method="regular"} or \code{method="spread"}}
   \item{na.rm}{logical. If \code{TRUE}, \code{NAs} are removed. Not used with \code{method="spread"} or \code{as.raster=TRUE}}
   \item{as.raster}{logical. If \code{TRUE}, a SpatRaster is returned}
   \item{as.df}{logical. If \code{TRUE}, a data.frame is returned instead of a matrix}
@@ -43,14 +43,14 @@ In order to assure regularity when requesting a regular sample, the number of ce
   \item{xy}{logical. If \code{TRUE}, cell coordinates are returned}
   \item{ext}{SpatExtent or NULL to restrict sampling to a subset of the area of \code{x}}
   \item{warn}{logical. Give a warning if the sample size returned is smaller than requested}
-  \item{weights}{SpatRaster. Used to provide weights when \code{method="stratified"}}
+  \item{weights}{SpatRaster. Used to provide weights when \code{method="stratified"}. Cells with a weight that is \code{NA}, zero or negative are not sampled}
 
-  \item{lonlat}{logical. If \code{TRUE}, sampling of a SpatExtent is weighted by \code{cos(latitude)}. For SpatRaster and SpatVector this done based on the \code{\link{crs}}, but it is ignored if \code{as.raster=TRUE}}
+  \item{lonlat}{logical. If \code{TRUE}, sampling of a SpatExtent is weighted by \code{cos(latitude)}. For SpatRaster and SpatVector this is done based on the \code{\link{crs}}, but it is ignored if \code{as.raster=TRUE}, if \code{method="weights"}, or if \code{weights} are used}
   
-  \item{exp}{numeric >= 1. "Expansion factor" that is multiplied with \code{size} to get an initial sample used for stratified samples and random samples with \code{na.rm=TRUE} to try to get at least \code{size} samples}
+  \item{exp}{ignored. It is no longer needed to get a sample of the requested size}
   
-  \item{exhaustive}{logical. If \code{TRUE} and (\code{method="random"} and \code{na.rm=TRUE}) or \code{method="stratified"}, all cells that are not \code{NA} are determined and a sample is taken from these cells. This is useful when you are dealing with a very large raster that is sparse (most cells are \code{NA}). Otherwise, the default approach may not find enough samples. This should not be used in other cases, especially not with large rasters that mostly have values}
-  \item{exact}{logical. If \code{TRUE} and \code{method="regular"}, the sample returned is exactly \code{size}, perhaps at the expense of some regularity. Otherwise you get at least \code{size} many samples. Ignored for lon/lat rasters}
+  \item{exhaustive}{ignored. With \code{na.rm=TRUE}, all cells that are not \code{NA} are now considered if that is needed to get a sample of the requested size}
+  \item{exact}{logical. If \code{TRUE} and \code{method="regular"}, the sample returned is exactly \code{size}, perhaps at the expense of some regularity (the number of samples may differ by one between rows). Otherwise you get at least \code{size} many samples. Ignored for lon/lat data}
   \item{each}{logical. If \code{TRUE} and \code{method="stratified"}, the sample returned is \code{size} for each stratum. Otherwise \code{size} is the total sample size}
   \item{...}{additional arguments passed to \code{\link{k_means}} when \code{method="spread"}}
 
