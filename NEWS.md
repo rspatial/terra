@@ -16,6 +16,8 @@
 - NetCDF time in "months since" was read as if the origin was January 1970, whatever the origin in the file [#2272](https://github.com/rspatial/terra/issues/2272) [#2273](https://github.com/rspatial/terra/pull/2273) by Claniel
 - NetCDF time in "seconds since" with a `noleap` (`365_day`) calendar was read as if the unit was minutes, and the minutes and seconds of the time of day were wrong for all time units with that calendar
 - `costDist` and `gridDist` returned wrong distances for lon/lat rasters that touch a pole (this could also crash R)
+- the time step was not read correctly from ".aux.json" files with Windows line endings on other platforms
+- `distance<SpatRaster,SpatVector>` with a lon/lat CRS returns `NA`, with a warning, if there are no points with valid coordinates
 
 
 ## enhancements

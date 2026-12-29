@@ -95,3 +95,49 @@ res <- withCallingHandlers(
 )
 expect_inherits(res, "SpatVector")
 expect_true(saw_warning)
+
+
+#######################################################################
+# Regressions reported via reverse-dependency checks (terra 1.9-70)
+#######################################################################
+
+# IsoriX, biomod2, RStoolbox, rangr, wingen: wrap with a crs without an EPSG code
+r <- rast(nrows=3, ncols=4, xmin=0, xmax=4, ymin=0, ymax=3, vals=1:12, names="it's")
+crs(r) <- "+proj=laea +lat_0=50 +lon_0=6"
+u <- unwrap(wrap(r))
+expect_equal(values(u), values(r))
+expect_equal(names(u), names(r))
+expect_true(same.crs(u, r))
+f <- tempfile(fileext=".rds")
+saveRDS(r, f)
+expect_equal(values(unwrap(readRDS(f))), values(r))
+
+# rtrend: time in an aux.json file with Windows line endings
+f <- tempfile(fileext=".tif")
+writeRaster(rast(nrows=2, ncols=2, nlyrs=2, vals=1:8), f)
+con <- file(paste0(f, ".aux.json"), "wb")
+writeLines(c('{', '"time":["2001-01-01","2002-01-01"],', '"timestep":"days"', '}'), con, sep="\r\n")
+close(con)
+x <- rast(f)
+expect_equal(timeInfo(x)$step, "days")
+expect_equal(time(x), as.Date(c("2001-01-01", "2002-01-01")))
+
+# The tests below are for temporary work-arounds. These can be removed when the packages are updated
+
+# gecko: distance to a point without valid coordinates
+r <- rast(nrows=5, ncols=5, xmin=0, xmax=5, ymin=0, ymax=5, crs="+proj=longlat")
+p <- vect(data.frame(x=NA_real_, y=NA_real_), geom=c("x", "y"), crs="+proj=longlat")
+expect_warning(d <- distance(r, p))
+expect_true(all(is.na(values(d))))
+
+# mapmisc: no coordinates for points that cannot be projected
+p <- vect(cbind(c(130, 0), c(15, 90)), crs="+proj=longlat")
+x <- suppressWarnings(project(p, tpers))
+expect_equal(nrow(x), 2)
+expect_equal(nrow(crds(x)), 1)
+
+# rLakeHabitat: z values that are all zero are dropped, others are kept
+p <- vect("POLYGON Z ((0 0 0, 1 0 0, 1 1 0, 0 0 0))", crs="EPSG:4326")
+expect_equal(ncol(crds(project(p, "EPSG:3857"))), 2)
+p <- vect("POLYGON Z ((0 0 1, 1 0 2, 1 1 3, 0 0 1))", crs="EPSG:4326")
+expect_equal(ncol(crds(project(p, "EPSG:3857"))), 3)
