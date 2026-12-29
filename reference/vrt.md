@@ -81,10 +81,10 @@ x <- rast(ncols=2, nrows=2)
 filename <- paste0(tempfile(), "_.tif")
 ff <- makeTiles(r, x, filename)
 ff
-#> [1] "/tmp/Rtmpa55aTn/file21aa51fd27eb_1.tif"
-#> [2] "/tmp/Rtmpa55aTn/file21aa51fd27eb_2.tif"
-#> [3] "/tmp/Rtmpa55aTn/file21aa51fd27eb_3.tif"
-#> [4] "/tmp/Rtmpa55aTn/file21aa51fd27eb_4.tif"
+#> [1] "/tmp/Rtmpvz49mn/file21eb611ccb43_1.tif"
+#> [2] "/tmp/Rtmpvz49mn/file21eb611ccb43_2.tif"
+#> [3] "/tmp/Rtmpvz49mn/file21eb611ccb43_3.tif"
+#> [4] "/tmp/Rtmpvz49mn/file21eb611ccb43_4.tif"
 
 #vrtfile <- paste0(tempfile(), ".vrt")
 #v <- vrt(ff, vrtfile)

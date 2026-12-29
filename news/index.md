@@ -43,6 +43,10 @@
   the time of day were wrong for all time units with that calendar
 - `costDist` and `gridDist` returned wrong distances for lon/lat rasters
   that touch a pole (this could also crash R)
+- the time step was not read correctly from “.aux.json” files with
+  Windows line endings on other platforms
+- `distance<SpatRaster,SpatVector>` with a lon/lat CRS returns `NA`,
+  with a warning, if there are no points with valid coordinates
 
 ### enhancements
 

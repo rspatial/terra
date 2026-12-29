@@ -1,11 +1,12 @@
 # Remove overlaps and small gaps between polygons
 
-Clean polygons that should fit together, such as administrative areas or
-parcels, but that have boundaries that do not match exactly. Nodes that
-are nearly the same are snapped together, areas covered by more than one
-polygon are given to one of them, and narrow gaps between polygons are
-filled. In the result, neighboring polygons have the same nodes along
-their shared boundary.
+Improve polygon geometries such that should form a tessalation (no
+overlaps or narrow gaps), such as administrative areas or parcels, but
+that have boundaries that do not match exactly. Nodes that are nearly
+the same are snapped together, areas covered by more than one polygon
+are given to one of them, and narrow gaps between polygons are filled.
+In the result, neighboring polygons have the same nodes along their
+shared boundary.
 
 ## Usage
 
