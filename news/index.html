@@ -64,9 +64,6 @@
 <li>NetCDF time in “seconds since” with a <code>noleap</code> (<code>365_day</code>) calendar was read as if the unit was minutes, and the minutes and seconds of the time of day were wrong for all time units with that calendar</li>
 <li>
 <code>costDist</code> and <code>gridDist</code> returned wrong distances for lon/lat rasters that touch a pole (this could also crash R)</li>
-<li>the time step was not read correctly from “.aux.json” files with Windows line endings on other platforms</li>
-<li>
-<code>distance&lt;SpatRaster,SpatVector&gt;</code> with a lon/lat CRS returns <code>NA</code>, with a warning, if there are no points with valid coordinates</li>
 </ul></div>
 <div class="section level3">
 <h3 id="enhancements-1-9-70">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-70"></a></h3>
@@ -85,6 +82,8 @@
 <code>spatSample&lt;SpatRaster&gt;</code> with <code>method="random"</code>, <code>"stratified"</code> or <code>"weights"</code>, and <code>spatSample&lt;SpatVector&gt;</code> with a SpatRaster as <code>strata</code>, are now done in C++. This is faster, and rasters are processed in blocks if they are too large for memory. The samples taken after <code>set.seed</code> are not the same as in previous versions. The arguments <code>exp</code> and <code>exhaustive</code> are now ignored</li>
 <li>argument <code>preserveTopology</code> of <code>simplifyGeom</code> can now be 0, 1, 2 or 3 (<code>FALSE</code> and <code>TRUE</code> are the same as 0 and 1). The default is now 3; use 1 to get the same results as before. There are new arguments <code>algorithm</code> and <code>fraction</code>. With 2 and 3, boundaries that are shared by polygons are simplified only once, so that neighbors still fit together. With 2, small polygons can disappear; with 3 they are kept <a href="https://github.com/rspatial/terra/issues/587" class="external-link">#587</a>
 </li>
+<li>
+<code>crds&lt;SpatVector&gt;</code> gained argument <code>na.rm=FALSE</code> to exclude coordinates with a missing x or y value</li>
 </ul></div>
 </div>
     <div class="section level2">

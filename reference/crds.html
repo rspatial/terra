@@ -41,7 +41,7 @@
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
     <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="co"># S4 method for class 'SpatVector'</span></span>
-<span><span class="fu">crds</span><span class="op">(</span><span class="va">x</span>, df<span class="op">=</span><span class="cn">FALSE</span>, list<span class="op">=</span><span class="cn">FALSE</span><span class="op">)</span></span>
+<span><span class="fu">crds</span><span class="op">(</span><span class="va">x</span>, df<span class="op">=</span><span class="cn">FALSE</span>, list<span class="op">=</span><span class="cn">FALSE</span>, na.rm<span class="op">=</span><span class="cn">FALSE</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># S4 method for class 'SpatRaster'</span></span>
 <span><span class="fu">crds</span><span class="op">(</span><span class="va">x</span>, df<span class="op">=</span><span class="cn">FALSE</span>, na.rm<span class="op">=</span><span class="cn">TRUE</span>, na.all<span class="op">=</span><span class="cn">FALSE</span><span class="op">)</span></span></code></pre></div>
@@ -60,7 +60,7 @@
 <dd><p>logical. If <code>TRUE</code> a <code>list</code> is returned instead of a matrix</p></dd>
 
   <dt id="arg-na-rm">na.rm<a class="anchor" aria-label="anchor" href="#arg-na-rm"></a></dt>
-<dd><p>logical. If <code>TRUE</code> cells that are <code>NA</code> are excluded. Ignored if the SpatRaster is a template with no associated cell values</p></dd>
+<dd><p>logical. If <code>x</code> is a SpatRaster and <code>na.rm=TRUE</code>, cells that are <code>NA</code> are excluded. Ignored if the SpatRaster is a template with no associated cell values. If <code>x</code> is a SpatVector and <code>na.rm=TRUE</code>, coordinates with a missing x or y value are excluded. In that case, the rows returned may not match the geometries of <code>x</code>. This cannot be used with <code>list=TRUE</code></p></dd>
 
   <dt id="arg-na-all">na.all<a class="anchor" aria-label="anchor" href="#arg-na-all"></a></dt>
 <dd><p>logical. If <code>TRUE</code> cells are only ignored if <code>na.rm=TRUE</code> and their value is <code>NA</code> for <b>all</b> layers instead of for <code>any</code> layer</p></dd>

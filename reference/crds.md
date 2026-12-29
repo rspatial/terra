@@ -8,7 +8,7 @@ returned.
 
 ``` r
 # S4 method for class 'SpatVector'
-crds(x, df=FALSE, list=FALSE)
+crds(x, df=FALSE, list=FALSE, na.rm=FALSE)
 
 # S4 method for class 'SpatRaster'
 crds(x, df=FALSE, na.rm=TRUE, na.all=FALSE)
@@ -30,8 +30,12 @@ crds(x, df=FALSE, na.rm=TRUE, na.all=FALSE)
 
 - na.rm:
 
-  logical. If `TRUE` cells that are `NA` are excluded. Ignored if the
-  SpatRaster is a template with no associated cell values
+  logical. If `x` is a SpatRaster and `na.rm=TRUE`, cells that are `NA`
+  are excluded. Ignored if the SpatRaster is a template with no
+  associated cell values. If `x` is a SpatVector and `na.rm=TRUE`,
+  coordinates with a missing x or y value are excluded. In that case,
+  the rows returned may not match the geometries of `x`. This cannot be
+  used with `list=TRUE`
 
 - na.all:
 
