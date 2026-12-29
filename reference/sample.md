@@ -61,8 +61,8 @@ spatSample(x, size, method="random", lonlat, as.points=FALSE, exact=FALSE)
 
 - replace:
 
-  logical. If `TRUE`, sampling is with replacement (if
-  `method="random"`)
+  logical. If `TRUE`, sampling is with replacement. Not used with
+  `method="regular"` or `method="spread"`
 
 - na.rm:
 
@@ -111,36 +111,32 @@ spatSample(x, size, method="random", lonlat, as.points=FALSE, exact=FALSE)
 
 - weights:
 
-  SpatRaster. Used to provide weights when `method="stratified"`
+  SpatRaster. Used to provide weights when `method="stratified"`. Cells
+  with a weight that is `NA`, zero or negative are not sampled
 
 - lonlat:
 
   logical. If `TRUE`, sampling of a SpatExtent is weighted by
-  `cos(latitude)`. For SpatRaster and SpatVector this done based on the
-  [`crs`](https://rspatial.github.io/terra/reference/crs.md), but it is
-  ignored if `as.raster=TRUE`
+  `cos(latitude)`. For SpatRaster and SpatVector this is done based on
+  the [`crs`](https://rspatial.github.io/terra/reference/crs.md), but it
+  is ignored if `as.raster=TRUE`, if `method="weights"`, or if `weights`
+  are used
 
 - exp:
 
-  numeric \>= 1. "Expansion factor" that is multiplied with `size` to
-  get an initial sample used for stratified samples and random samples
-  with `na.rm=TRUE` to try to get at least `size` samples
+  ignored. It is no longer needed to get a sample of the requested size
 
 - exhaustive:
 
-  logical. If `TRUE` and (`method="random"` and `na.rm=TRUE`) or
-  `method="stratified"`, all cells that are not `NA` are determined and
-  a sample is taken from these cells. This is useful when you are
-  dealing with a very large raster that is sparse (most cells are `NA`).
-  Otherwise, the default approach may not find enough samples. This
-  should not be used in other cases, especially not with large rasters
-  that mostly have values
+  ignored. With `na.rm=TRUE`, all cells that are not `NA` are now
+  considered if that is needed to get a sample of the requested size
 
 - exact:
 
   logical. If `TRUE` and `method="regular"`, the sample returned is
-  exactly `size`, perhaps at the expense of some regularity. Otherwise
-  you get at least `size` many samples. Ignored for lon/lat rasters
+  exactly `size`, perhaps at the expense of some regularity (the number
+  of samples may differ by one between rows). Otherwise you get at least
+  `size` many samples. Ignored for lon/lat data
 
 - each:
 
@@ -179,18 +175,18 @@ r <- rast(f)
 s <- spatSample(r, 10, as.raster=TRUE)
 spatSample(r, 5)
 #>   elevation
-#> 1       288
+#> 1       291
 #> 2        NA
-#> 3       497
-#> 4        NA
+#> 3        NA
+#> 4       328
 #> 5        NA
 spatSample(r, 5, na.rm=TRUE)
 #>   elevation
-#> 1       511
-#> 2       278
-#> 3       238
-#> 4       355
-#> 5       497
+#> 1       315
+#> 2       309
+#> 3       485
+#> 4       488
+#> 5       295
 spatSample(r, 5, "regular")
 #>   elevation
 #> 1       479
@@ -207,12 +203,12 @@ spatSample(r, 5, "regular")
 size <- 6
 spatSample(r, 6, "random", cells=TRUE, xy=TRUE, values=FALSE)
 #>      cell        x        y
-#> [1,] 7509 5.770833 49.52917
-#> [2,] 3331 5.787500 49.89583
-#> [3,]  839 6.395833 50.12083
-#> [4,] 3215 6.404167 49.91250
-#> [5,] 6177 5.754167 49.64583
-#> [6,] 5542 6.004167 49.70417
+#> [1,] 4067 6.379167 49.83750
+#> [2,] 8035 6.195833 49.48750
+#> [3,] 1996 5.745833 50.01250
+#> [4,]  252 6.254167 50.17083
+#> [5,] 3512 6.504167 49.88750
+#> [6,] 6327 6.212500 49.63750
 
 # regular, with values 
 spatSample(r, 6, "regular", cells=TRUE, xy=TRUE)
@@ -231,13 +227,13 @@ rr <- rast(ncol=10, nrow=10, names="stratum")
 set.seed(1)
 values(rr) <- round(runif(ncell(rr), 1, 3))
 spatSample(rr, 2, "stratified", xy=TRUE)
-#>         x   y stratum
-#> [1,] -162 -81       1
-#> [2,]  -54  45       1
-#> [3,] -126 -27       2
-#> [4,]   90 -81       2
-#> [5,] -162   9       3
-#> [6,]   54  27       3
+#>        x   y stratum
+#> [1,]  18  -9       1
+#> [2,]  54   9       1
+#> [3,] -90  45       2
+#> [4,] -90  -9       2
+#> [5,]  18 -45       3
+#> [6,] 162 -27       3
 
 s <- spatSample(rr, 5, "stratified", as.points=TRUE, each=FALSE)
 plot(rr, plg=list(title="raster"))
@@ -253,16 +249,16 @@ plot(r); points(s)
 e <- ext(r)
 spatSample(e, 10, "random", lonlat=TRUE)
 #>              x        y
-#>  [1,] 6.060745 49.45733
-#>  [2,] 6.389876 49.58025
-#>  [3,] 6.345150 50.02372
-#>  [4,] 5.901934 50.08592
-#>  [5,] 6.307978 49.52574
-#>  [6,] 6.234556 49.74633
-#>  [7,] 6.037959 50.11587
-#>  [8,] 5.892183 49.49884
-#>  [9,] 5.856140 49.48130
-#> [10,] 6.134349 49.84738
+#>  [1,] 6.240647 49.64025
+#>  [2,] 6.485050 49.81397
+#>  [3,] 5.885916 49.72566
+#>  [4,] 6.389876 49.75042
+#>  [5,] 6.307978 50.01339
+#>  [6,] 5.892183 49.90861
+#>  [7,] 6.132606 49.55011
+#>  [8,] 5.846582 49.84594
+#>  [9,] 6.359071 50.11472
+#> [10,] 5.769330 49.85284
 
 ## SpatVector
 f <- system.file("ex/lux.shp", package="terra")

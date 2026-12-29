@@ -72,7 +72,7 @@ In order to assure regularity when requesting a regular sample, the number of ce
 <dd><p>character. Should be one of "regular", "random", or, if <code>x</code> is a <code>SpatRaster</code>, "stratified" (each value in <code>x</code> is a stratum), "weights" (each value in <code>x</code> is a probability weight), or "spread" (an approximately regular sample, using compact zones generated with <code><a href="k_means.html">k_means</a></code> clustering of the raster cell locations). An additional method for <code>SpatRaster</code> is "display" which is used to quickly create a subsample for mapping. It uses regular sampling but this method should not be used in data analysis because the results may depend on whether the data are on-disk or in-memory</p></dd>
 
   <dt id="arg-replace">replace<a class="anchor" aria-label="anchor" href="#arg-replace"></a></dt>
-<dd><p>logical. If <code>TRUE</code>, sampling is with replacement (if <code>method="random"</code>)</p></dd>
+<dd><p>logical. If <code>TRUE</code>, sampling is with replacement. Not used with <code>method="regular"</code> or <code>method="spread"</code></p></dd>
 
   <dt id="arg-na-rm">na.rm<a class="anchor" aria-label="anchor" href="#arg-na-rm"></a></dt>
 <dd><p>logical. If <code>TRUE</code>, <code>NAs</code> are removed. Not used with <code>method="spread"</code> or <code>as.raster=TRUE</code></p></dd>
@@ -105,22 +105,22 @@ In order to assure regularity when requesting a regular sample, the number of ce
 <dd><p>logical. Give a warning if the sample size returned is smaller than requested</p></dd>
 
   <dt id="arg-weights">weights<a class="anchor" aria-label="anchor" href="#arg-weights"></a></dt>
-<dd><p>SpatRaster. Used to provide weights when <code>method="stratified"</code></p></dd>
+<dd><p>SpatRaster. Used to provide weights when <code>method="stratified"</code>. Cells with a weight that is <code>NA</code>, zero or negative are not sampled</p></dd>
 
 
   <dt id="arg-lonlat">lonlat<a class="anchor" aria-label="anchor" href="#arg-lonlat"></a></dt>
-<dd><p>logical. If <code>TRUE</code>, sampling of a SpatExtent is weighted by <code>cos(latitude)</code>. For SpatRaster and SpatVector this done based on the <code><a href="crs.html">crs</a></code>, but it is ignored if <code>as.raster=TRUE</code></p></dd>
+<dd><p>logical. If <code>TRUE</code>, sampling of a SpatExtent is weighted by <code>cos(latitude)</code>. For SpatRaster and SpatVector this is done based on the <code><a href="crs.html">crs</a></code>, but it is ignored if <code>as.raster=TRUE</code>, if <code>method="weights"</code>, or if <code>weights</code> are used</p></dd>
 
 
   <dt id="arg-exp">exp<a class="anchor" aria-label="anchor" href="#arg-exp"></a></dt>
-<dd><p>numeric &gt;= 1. "Expansion factor" that is multiplied with <code>size</code> to get an initial sample used for stratified samples and random samples with <code>na.rm=TRUE</code> to try to get at least <code>size</code> samples</p></dd>
+<dd><p>ignored. It is no longer needed to get a sample of the requested size</p></dd>
 
 
   <dt id="arg-exhaustive">exhaustive<a class="anchor" aria-label="anchor" href="#arg-exhaustive"></a></dt>
-<dd><p>logical. If <code>TRUE</code> and (<code>method="random"</code> and <code>na.rm=TRUE</code>) or <code>method="stratified"</code>, all cells that are not <code>NA</code> are determined and a sample is taken from these cells. This is useful when you are dealing with a very large raster that is sparse (most cells are <code>NA</code>). Otherwise, the default approach may not find enough samples. This should not be used in other cases, especially not with large rasters that mostly have values</p></dd>
+<dd><p>ignored. With <code>na.rm=TRUE</code>, all cells that are not <code>NA</code> are now considered if that is needed to get a sample of the requested size</p></dd>
 
   <dt id="arg-exact">exact<a class="anchor" aria-label="anchor" href="#arg-exact"></a></dt>
-<dd><p>logical. If <code>TRUE</code> and <code>method="regular"</code>, the sample returned is exactly <code>size</code>, perhaps at the expense of some regularity. Otherwise you get at least <code>size</code> many samples. Ignored for lon/lat rasters</p></dd>
+<dd><p>logical. If <code>TRUE</code> and <code>method="regular"</code>, the sample returned is exactly <code>size</code>, perhaps at the expense of some regularity (the number of samples may differ by one between rows). Otherwise you get at least <code>size</code> many samples. Ignored for lon/lat data</p></dd>
 
   <dt id="arg-each">each<a class="anchor" aria-label="anchor" href="#arg-each"></a></dt>
 <dd><p>logical. If <code>TRUE</code> and <code>method="stratified"</code>, the sample returned is <code>size</code> for each stratum. Otherwise <code>size</code> is the total sample size</p></dd>
@@ -149,18 +149,18 @@ In order to assure regularity when requesting a regular sample, the number of ce
 <span class="r-in"><span><span class="va">s</span> <span class="op">&lt;-</span> <span class="fu">spatSample</span><span class="op">(</span><span class="va">r</span>, <span class="fl">10</span>, as.raster<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">spatSample</span><span class="op">(</span><span class="va">r</span>, <span class="fl">5</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   elevation</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1       288</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1       291</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 2        NA</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3       497</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4        NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3        NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4       328</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 5        NA</span>
 <span class="r-in"><span><span class="fu">spatSample</span><span class="op">(</span><span class="va">r</span>, <span class="fl">5</span>, na.rm<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   elevation</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1       511</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2       278</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3       238</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4       355</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 5       497</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1       315</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2       309</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3       485</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4       488</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 5       295</span>
 <span class="r-in"><span><span class="fu">spatSample</span><span class="op">(</span><span class="va">r</span>, <span class="fl">5</span>, <span class="st">"regular"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   elevation</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1       479</span>
@@ -177,12 +177,12 @@ In order to assure regularity when requesting a regular sample, the number of ce
 <span class="r-in"><span><span class="va">size</span> <span class="op">&lt;-</span> <span class="fl">6</span></span></span>
 <span class="r-in"><span><span class="fu">spatSample</span><span class="op">(</span><span class="va">r</span>, <span class="fl">6</span>, <span class="st">"random"</span>, cells<span class="op">=</span><span class="cn">TRUE</span>, xy<span class="op">=</span><span class="cn">TRUE</span>, values<span class="op">=</span><span class="cn">FALSE</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>      cell        x        y</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1,] 7509 5.770833 49.52917</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [2,] 3331 5.787500 49.89583</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [3,]  839 6.395833 50.12083</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [4,] 3215 6.404167 49.91250</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [5,] 6177 5.754167 49.64583</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [6,] 5542 6.004167 49.70417</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1,] 4067 6.379167 49.83750</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [2,] 8035 6.195833 49.48750</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [3,] 1996 5.745833 50.01250</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [4,]  252 6.254167 50.17083</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [5,] 3512 6.504167 49.88750</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [6,] 6327 6.212500 49.63750</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># regular, with values </span></span></span>
 <span class="r-in"><span><span class="fu">spatSample</span><span class="op">(</span><span class="va">r</span>, <span class="fl">6</span>, <span class="st">"regular"</span>, cells<span class="op">=</span><span class="cn">TRUE</span>, xy<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span></span>
@@ -201,13 +201,13 @@ In order to assure regularity when requesting a regular sample, the number of ce
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed</a></span><span class="op">(</span><span class="fl">1</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="values.html">values</a></span><span class="op">(</span><span class="va">rr</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/Round.html" class="external-link">round</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Uniform.html" class="external-link">runif</a></span><span class="op">(</span><span class="fu"><a href="dimensions.html">ncell</a></span><span class="op">(</span><span class="va">rr</span><span class="op">)</span>, <span class="fl">1</span>, <span class="fl">3</span><span class="op">)</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">spatSample</span><span class="op">(</span><span class="va">rr</span>, <span class="fl">2</span>, <span class="st">"stratified"</span>, xy<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>         x   y stratum</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1,] -162 -81       1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [2,]  -54  45       1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [3,] -126 -27       2</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [4,]   90 -81       2</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [5,] -162   9       3</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [6,]   54  27       3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>        x   y stratum</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1,]  18  -9       1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [2,]  54   9       1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [3,] -90  45       2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [4,] -90  -9       2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [5,]  18 -45       3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [6,] 162 -27       3</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="va">s</span> <span class="op">&lt;-</span> <span class="fu">spatSample</span><span class="op">(</span><span class="va">rr</span>, <span class="fl">5</span>, <span class="st">"stratified"</span>, as.points<span class="op">=</span><span class="cn">TRUE</span>, each<span class="op">=</span><span class="cn">FALSE</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="plot.html">plot</a></span><span class="op">(</span><span class="va">rr</span>, plg<span class="op">=</span><span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span>title<span class="op">=</span><span class="st">"raster"</span><span class="op">)</span><span class="op">)</span></span></span>
@@ -223,16 +223,16 @@ In order to assure regularity when requesting a regular sample, the number of ce
 <span class="r-in"><span><span class="va">e</span> <span class="op">&lt;-</span> <span class="fu"><a href="ext.html">ext</a></span><span class="op">(</span><span class="va">r</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">spatSample</span><span class="op">(</span><span class="va">e</span>, <span class="fl">10</span>, <span class="st">"random"</span>, lonlat<span class="op">=</span><span class="cn">TRUE</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>              x        y</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [1,] 6.060745 49.45733</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [2,] 6.389876 49.58025</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [3,] 6.345150 50.02372</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [4,] 5.901934 50.08592</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [5,] 6.307978 49.52574</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [6,] 6.234556 49.74633</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [7,] 6.037959 50.11587</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [8,] 5.892183 49.49884</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>  [9,] 5.856140 49.48130</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [10,] 6.134349 49.84738</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [1,] 6.240647 49.64025</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [2,] 6.485050 49.81397</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [3,] 5.885916 49.72566</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [4,] 6.389876 49.75042</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [5,] 6.307978 50.01339</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [6,] 5.892183 49.90861</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [7,] 6.132606 49.55011</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [8,] 5.846582 49.84594</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  [9,] 6.359071 50.11472</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [10,] 5.769330 49.85284</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co">## SpatVector</span></span></span>
 <span class="r-in"><span><span class="va">f</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file</a></span><span class="op">(</span><span class="st">"ex/lux.shp"</span>, package<span class="op">=</span><span class="st">"terra"</span><span class="op">)</span></span></span>
