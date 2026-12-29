@@ -518,6 +518,8 @@ RCPP_MODULE(spat){
 		.method("rotate_longitude", &SpatVector::rotate_longitude)
 		.method("line_merge", &SpatVector::line_merge)
 		.method("simplify", &SpatVector::simplify)
+		.method("clean", &SpatVector::clean)
+		.method("simplify_shared", &SpatVector::simplify_shared)
 		.method("thin_geoms", &SpatVector::thin_geoms)
 		.method("nearby", &SpatVector::nearby)
 		.method("thin_nodes", &SpatVector::thin_nodes)

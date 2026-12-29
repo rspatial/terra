@@ -348,6 +348,10 @@ class SpatVector {
 		SpatVector boundary();
 		SpatVector line_merge();
 		SpatVector simplify(double tolerance, bool preserveTopology);
+		SpatVector clean(double snap, double gap, std::string overlap, bool outer, std::string method);
+		SpatVector simplify_shared(double tolerance, double fraction, std::string algorithm, bool keep);
+		SpatVector fix_polygons();
+		std::vector<SpatGeom> coverage_clean(double snap, double gap, std::string overlap);
 		SpatVector shared_paths(bool index);
 		SpatVector shared_paths(SpatVector x, bool index);
 		SpatVector snap(double tolerance);

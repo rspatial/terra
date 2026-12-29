@@ -1,4 +1,4 @@
-# version 1.9-69
+# version 1.9-70
 
 ## bug fixes
 
@@ -17,6 +17,7 @@
 - NetCDF time in "seconds since" with a `noleap` (`365_day`) calendar was read as if the unit was minutes, and the minutes and seconds of the time of day were wrong for all time units with that calendar
 - `costDist` and `gridDist` returned wrong distances for lon/lat rasters that touch a pole (this could also crash R)
 
+
 ## enhancements
 
 - the `360_day` and `noleap` (`365_day`) calendars of NetCDF files are now kept, such that dates like February 30 are not lost. The calendar is used by `tapp` (weeks are not defined for `360_day` and give an error), `fillTime`, `mergeTime` and `approximate`, and it is written by `writeCDF`, `writeRaster` and `wrap`. `time(x)` returns standard dates, with a warning if a date does not exist in the standard calendar; `time(x, "text")` returns the original dates. `timeInfo` has a new variable "calendar", and `time<-` has a new argument "calendar"
@@ -26,6 +27,13 @@
 - comparison operators now accept logical values, e.g. `x == TRUE`. As in base R, `TRUE` is compared as 1
 - `distance<SpatRaster>` and `distance<SpatRaster,SpatVector>` (points) are now much faster for lon/lat data.
 - `zonal` with `fun="modal"` now returns the lowest value if there are ties, instead of a random one
+- `spatSample<SpatRaster>` with `method="random"`, `"stratified"` or `"weights"`, and `spatSample<SpatVector>` with a SpatRaster as `strata`, are now done in C++. This is faster, and rasters are processed in blocks if they are too large for memory. The samples taken after `set.seed` are not the same as in previous versions. The arguments `exp` and `exhaustive` are now ignored
+- argument `preserveTopology` of `simplifyGeom` can now be 0, 1, 2 or 3 (`FALSE` and `TRUE` are the same as 0 and 1), and there are new arguments `algorithm` and `fraction`. With 2 and 3, boundaries that are shared by polygons are simplified only once, so that neighbors still fit together. With 2, small polygons can disappear; with 3 they are kept [#587](https://github.com/rspatial/terra/issues/587)
+
+
+# new 
+
+- `cleanGeom<SpatVector>` to remove overlaps and small gaps between polygons, with algorithms from mapshaper by Matthew Bloch, or with GEOS (>= 3.14)
 
 # version 1.9-67
 

@@ -25,7 +25,7 @@ SpatVector
 }
 
 \seealso{
-\code{\link{sharedPaths}}, \code{\link{topology}}, and 
+\code{\link{cleanGeom}} to remove gaps, \code{\link{sharedPaths}}, \code{\link{topology}}, and 
 \code{\link{fillHoles}} to get or remove polygon holes
 }
 

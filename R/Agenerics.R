@@ -108,6 +108,7 @@ if (!isGeneric("focalPairs")) { setGeneric("focalPairs", function(x, ...) standa
 
 if (!isGeneric("clearance")) {setGeneric("clearance", function(x, ...) standardGeneric("clearance"))}
 if (!isGeneric("width")) {setGeneric("width", function(x, ...) standardGeneric("width"))}
+if (!isGeneric("cleanGeom")) {setGeneric("cleanGeom", function(x, ...) standardGeneric("cleanGeom"))}
 if (!isGeneric("simplifyGeom")) {setGeneric("simplifyGeom", function(x, ...) standardGeneric("simplifyGeom"))}
 if (!isGeneric("thinNodes")) {setGeneric("thinNodes", function(x, ...) standardGeneric("thinNodes"))}
 if (!isGeneric("mergeLines")) {setGeneric("mergeLines", function(x, ...) standardGeneric("mergeLines"))}

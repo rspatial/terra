@@ -517,13 +517,63 @@ setMethod("removeDupNodes", signature(x="SpatVector"),
 
 
 setMethod("simplifyGeom", signature(x="SpatVector"),
-	function(x, tolerance=0.1, preserveTopology=TRUE, makeValid=TRUE) {
-		x@pntr <- x@pntr$simplify(tolerance, preserveTopology)
+	function(x, tolerance=0.1, preserveTopology=1, makeValid=TRUE, algorithm="weighted", fraction=NULL) {
+		# TRUE and FALSE are the same as 1 and 0
+		if (!((length(preserveTopology) == 1) && (preserveTopology %in% 0:3))) {
+			error("simplifyGeom", "'preserveTopology' must be 0, 1, 2, or 3")
+		}
+		if (preserveTopology >= 2) {
+			algorithm <- match.arg(tolower(algorithm), c("weighted", "visvalingam", "douglas"))
+			if (is.null(fraction)) {
+				if (!(is.numeric(tolerance) && (length(tolerance) == 1) && is.finite(tolerance) && (tolerance >= 0))) {
+					error("simplifyGeom", "'tolerance' must be a single number that is not negative")
+				}
+				fraction <- -1
+			} else {
+				if (!(is.numeric(fraction) && (length(fraction) == 1) && isTRUE((fraction >= 0) && (fraction <= 1)))) {
+					error("simplifyGeom", "'fraction' must be NULL or a single number between 0 and 1")
+				}
+				tolerance <- 0
+			}
+			x@pntr <- x@pntr$simplify_shared(tolerance, fraction, algorithm, preserveTopology == 3)
+			x <- messages(x, "simplifyGeom")
+			# not if it is not needed, to not change shared boundaries
+			if (isTRUE(makeValid) && !all(is.valid(x))) {
+				x <- makeValid(x)
+			}
+			return(x)
+		}
+		if (!is.null(fraction)) {
+			error("simplifyGeom", "'fraction' can only be used if preserveTopology is 2 or 3")
+		}
+		x@pntr <- x@pntr$simplify(tolerance, preserveTopology == 1)
 		x <- messages(x, "simplifyGeom")
 		if (makeValid) {
 			x <- makeValid(x)
 		}
 		x
+	}
+)
+
+setMethod("cleanGeom", signature(x="SpatVector"),
+	function(x, snap=NULL, gap=NULL, overlap="largest", outer=FALSE, method="mapshaper") {
+		get_dist <- function(d, name) {
+			if (is.null(d)) return(-1)
+			if (!(is.numeric(d) && (length(d) == 1) && is.finite(d) && (d >= 0))) {
+				error("cleanGeom", paste0("'", name, "' must be NULL or a single number that is not negative"))
+			}
+			as.numeric(d)
+		}
+		method <- match.arg(tolower(method), c("mapshaper", "geos"))
+		overlap <- match.arg(tolower(overlap), c("largest", "smallest", "first", "last", "border"))
+		outer <- isTRUE(outer)
+		if (outer && (method == "geos")) {
+			warn("cleanGeom", "'outer' is ignored with method='geos'")
+		}
+		snap <- get_dist(snap, "snap")
+		gap <- get_dist(gap, "gap")
+		x@pntr <- x@pntr$clean(snap, gap, overlap, outer, method)
+		messages(x, "cleanGeom")
 	}
 )
 

@@ -319,6 +319,126 @@ SpatVector SpatVector::make_valid2() {
 }
 
 
+// Make invalid polygons valid. Unlike make_valid2, this keeps all rows, including empty geometries
+SpatVector SpatVector::fix_polygons() {
+	SpatVector out = *this;
+#ifdef GEOS380
+	GEOSContextScope hGEOSCtxt(true);
+	std::vector<GeomPtr> x = geos_geoms(this, hGEOSCtxt);
+	std::vector<long> ids;
+	std::vector<GeomPtr> p;
+	for (size_t i=0; i<x.size(); i++) {
+		if (GEOSisEmpty_r(hGEOSCtxt, x[i].get()) || (GEOSisValid_r(hGEOSCtxt, x[i].get()) == 1)) continue;
+		GEOSGeometry* r = GEOSMakeValid_r(hGEOSCtxt, x[i].get());
+		if (r != NULL) {
+			p.push_back(geos_ptr(r, hGEOSCtxt));
+			ids.push_back(i);
+		}
+	}
+	if (p.empty()) return out;
+	SpatDataFrame rows;
+	std::vector<long> id(size());
+	std::iota(id.begin(), id.end(), 0);
+	rows.add_column(id, "id");
+	SpatVector v = geoms_with_rows(p, hGEOSCtxt, ids, rows, "polygons");
+	if (v.hasError()) {
+		out.setError(v.getError());
+		return out;
+	}
+	if (v.size() > 0) {
+		std::vector<long> r = v.df.as_long(0);
+		for (size_t i=0; i<r.size(); i++) {
+			out.geoms[r[i]] = v.geoms[i];
+		}
+		out.computeExtent();
+	}
+#endif
+	return out;
+}
+
+
+// A geometry for each row; without parts if the input is empty or if nothing was left.
+// The distances are in the units of the coordinates. snap < 0 uses the GEOS default
+std::vector<SpatGeom> SpatVector::coverage_clean(double snap, double gap, std::string overlap) {
+	std::vector<SpatGeom> out(size(), SpatGeom(polygons));
+#ifndef GEOS3140
+	setError("GEOS >= 3.14 is needed for method='geos'");
+#else
+	int merge;
+	if (overlap == "largest") {
+		merge = GEOS_MERGE_MAX_AREA;
+	} else if (overlap == "smallest") {
+		merge = GEOS_MERGE_MIN_AREA;
+	} else if (overlap == "first") {
+		merge = GEOS_MERGE_MIN_INDEX;
+	} else if (overlap == "border") {
+		merge = GEOS_MERGE_LONGEST_BORDER;
+	} else {
+		setError("overlap='" + overlap + "' is not available for method='geos'");
+		return out;
+	}
+
+	GEOSContextScope hGEOSCtxt;
+	std::vector<GeomPtr> x = geos_geoms(this, hGEOSCtxt);
+	std::vector<GEOSGeometry*> g;
+	std::vector<long> rows;
+	for (size_t i=0; i<x.size(); i++) {
+		if (!GEOSisEmpty_r(hGEOSCtxt, x[i].get())) {
+			g.push_back(x[i].release());
+			rows.push_back(i);
+		}
+	}
+	if (g.empty()) return out;
+	// the collection owns the geometries
+	GeomPtr input = geos_ptr(GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_GEOMETRYCOLLECTION, g.data(), g.size()), hGEOSCtxt);
+
+	std::unique_ptr<GEOSCoverageCleanParams, std::function<void(GEOSCoverageCleanParams*)>> par(
+		GEOSCoverageCleanParams_create_r(hGEOSCtxt),
+		std::bind(GEOSCoverageCleanParams_destroy_r, hGEOSCtxt.hctx, std::placeholders::_1));
+	GEOSCoverageCleanParams_setOverlapMergeStrategy_r(hGEOSCtxt, par.get(), merge);
+	GEOSCoverageCleanParams_setGapMaximumWidth_r(hGEOSCtxt, par.get(), gap);
+	if (snap >= 0) {
+		GEOSCoverageCleanParams_setSnappingDistance_r(hGEOSCtxt, par.get(), snap);
+	}
+	GEOSGeometry* r = GEOSCoverageCleanWithParams_r(hGEOSCtxt, input.get(), par.get());
+	if (r == NULL) {
+		setError("GEOS could not clean the polygons");
+		return out;
+	}
+	GeomPtr result = geos_ptr(r, hGEOSCtxt);
+	int n = GEOSGetNumGeometries_r(hGEOSCtxt, r);
+	if (n != (int)rows.size()) {
+		setError("GEOS returned an unexpected number of polygons");
+		return out;
+	}
+	std::vector<GeomPtr> p;
+	std::vector<long> ids;
+	for (int i=0; i<n; i++) {
+		const GEOSGeometry* gi = GEOSGetGeometryN_r(hGEOSCtxt, r, i);
+		if (GEOSisEmpty_r(hGEOSCtxt, gi)) continue;
+		p.push_back(geos_ptr(GEOSGeom_clone_r(hGEOSCtxt, gi), hGEOSCtxt));
+		ids.push_back(rows[i]);
+	}
+	SpatDataFrame d;
+	std::vector<long> id(size());
+	std::iota(id.begin(), id.end(), 0);
+	d.add_column(id, "id");
+	SpatVector v = geoms_with_rows(p, hGEOSCtxt, ids, d, "polygons");
+	if (v.hasError()) {
+		setError(v.getError());
+		return out;
+	}
+	if (v.size() > 0) {
+		std::vector<long> row = v.df.as_long(0);
+		for (size_t i=0; i<row.size(); i++) {
+			out[row[i]] = v.geoms[i];
+		}
+	}
+#endif
+	return out;
+}
+
+
 /*
 need to find the correct version required 
 does not work with 3.4.2 (see #734)

@@ -536,6 +536,7 @@ We use the term "attributes" for the tabular data (data.frame) associated with v
   \code{\link{clearance}} \tab the minimum clearance of the geometries \cr
   \code{\link{sharedPaths}} \tab shared paths (arcs) between line or polygon geometries\cr
   \code{\link{simplifyGeom}} \tab simplify geometries\cr
+  \code{\link{cleanGeom}} \tab remove overlaps and small gaps between polygons\cr
   \code{\link{gaps}} \tab find gaps between polygon geometries \cr
   \code{\link{fillHoles}} \tab get or remove the polygon holes\cr
   \code{\link{makeNodes}} \tab create nodes on lines \cr
@@ -721,6 +722,7 @@ Geometric "vector overlay" operations such as \code{\link{intersect}}, \code{\li
 \code{\link{viewshed}} \tab Requires a planar CRS (not lon/lat)\cr
 \code{\link{surfArea}} \tab Requires a planar CRS with elevation in the same units\cr
 \code{\link{simplifyGeom}}, \code{\link{snap}} \tab \code{tolerance} is in CRS units (degrees for lon/lat)\cr
+\code{\link{cleanGeom}} \tab \code{snap} is in CRS units (degrees for lon/lat); \code{gap} is in m for lon/lat and in CRS units otherwise\cr
 \code{\link{voronoi}} \tab Snapping \code{tolerance} is in CRS units; the diagram is planar\cr
 \code{\link{rasterizeWin}} \tab Window size is in CRS units (no degree-to-meter conversion)\cr
 \code{\link{focalMat}} \tab Filter size is in CRS units\cr
