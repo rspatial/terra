@@ -76,8 +76,11 @@ setMethod("geom", signature(x="SpatVector"),
 )
 
 setMethod("crds", signature(x="SpatVector"),
-	function(x, df=FALSE, list=FALSE){
+	function(x, df=FALSE, list=FALSE, na.rm=FALSE){
 		if (list) {
+			if (isTRUE(na.rm)) {
+				error("crds", "you cannot use 'na.rm=TRUE' with 'list=TRUE'")
+			}
 			gt <- geomtype(x) 
 			if (gt == "lines") {
 				x@pntr$linesNA()
@@ -90,6 +93,9 @@ setMethod("crds", signature(x="SpatVector"),
 			g <- x@pntr$coordinates()
 			g <- do.call(cbind, g)
 			colnames(g) <- c("x", "y", "z")[1:ncol(g)]
+			if (isTRUE(na.rm)) {
+				g <- g[!(is.na(g[,1]) | is.na(g[,2])), , drop=FALSE]
+			}
 			if (df) {
 				data.frame(g)
 			} else {
