@@ -65,7 +65,7 @@ expect_true(same.crs(cleanGeom(v), v))
 # real data
 lux <- vect(system.file("ex/lux.shp", package="terra"))
 expect_equal(area(cleanGeom(lux)), area(lux))
-s <- simplifyGeom(lux, .02)
+s <- simplifyGeom(lux, .02, preserveTopology=1)
 expect_true(overlap(s) > 0.001)
 x <- cleanGeom(s, gap=3000)
 expect_equal(values(x), values(lux))

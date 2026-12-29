@@ -8,9 +8,11 @@ nn <- function(x) nrow(geom(x))
 
 v <- vect(system.file("ex/lux.shp", package="terra"))
 
-# the default did not change
-s <- simplifyGeom(v, .02)
-expect_equal(geom(s), geom(simplifyGeom(v, .02, preserveTopology=1)))
+# the default
+expect_equal(geom(simplifyGeom(v, .02)), geom(simplifyGeom(v, .02, preserveTopology=3)))
+
+# each geometry separately
+s <- simplifyGeom(v, .02, preserveTopology=1)
 expect_equal(geom(s), geom(simplifyGeom(v, .02, preserveTopology=TRUE)))
 expect_true(overlap(s) > 0.001)
 
@@ -67,14 +69,24 @@ expect_equal(nrow(x), nrow(y))
 expect_true(nn(x) < nn(y))
 expect_equal(nrow(unique(crds(x))), nrow(unique(crds(simplifyGeom(v, .02, preserveTopology=3)))))
 
+# z coordinates are kept
+z <- vect("POLYGON Z ((0 0 1, 0 50 2, 0 100 3, 100 100 4, 100 0 5, 0 0 1), (40 40 6, 60 40 7, 60 60 8, 40 60 9, 40 40 6))", crs="local")
+expect_silent(x <- simplifyGeom(z, 1))
+expect_true(has.z(x))
+g <- geom(x)
+expect_equal(nrow(g), 10)
+expect_equal(sort(unique(g[,"z"])), c(1, 3:9))
+expect_equal(unique(g[g[,"x"] == 100 & g[,"y"] == 0, "z"]), 5)
+
 # empty and other input
 e <- vect(c("POLYGON ((0 0, 0 1, 1 1, 0 0))", "POLYGON EMPTY"))
 expect_equal(nrow(simplifyGeom(e, .01, preserveTopology=3)), 2)
 expect_equal(nrow(simplifyGeom(v[0], preserveTopology=3)), 0)
-expect_error(simplifyGeom(as.points(v), preserveTopology=3))
+p <- as.points(v)
+expect_equal(crds(simplifyGeom(p)), crds(p))
 expect_error(simplifyGeom(v, fraction=2, preserveTopology=3))
 expect_error(simplifyGeom(v, -1, preserveTopology=3))
-expect_error(simplifyGeom(v, fraction=.1))
+expect_error(simplifyGeom(v, fraction=.1, preserveTopology=1))
 expect_error(simplifyGeom(v, preserveTopology=4))
 expect_error(simplifyGeom(v, preserveTopology=NA))
 expect_error(simplifyGeom(v, preserveTopology=1:2))

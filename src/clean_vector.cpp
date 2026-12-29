@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <map>
+#include <utility>
 
 #include "spatVector.h"
 #include "mapshp.h"
@@ -142,8 +144,9 @@ static SpatGeom arcs_to_geom(const mapshp::ArcCollection &arcs, const mapshp::Sh
 
 
 // Set the output: "v" with new geometries, and without the rows for which nothing is left.
-// Empty geometries in "v" are kept. Returns the number of rows that were removed
-static size_t replace_geoms(SpatVector &v, const std::vector<SpatGeom> &g, SpatVector &out) {
+// Empty geometries in "v" are kept. If "v" has z coordinates, they should be in "g", or they are dropped,
+// with a warning, if keep_z is false. Returns the number of rows that were removed
+static size_t replace_geoms(SpatVector &v, const std::vector<SpatGeom> &g, SpatVector &out, bool keep_z) {
 	std::vector<bool> na = v.naGeoms();
 	std::vector<size_t> rows;
 	size_t n = v.size();
@@ -165,7 +168,7 @@ static size_t replace_geoms(SpatVector &v, const std::vector<SpatGeom> &g, SpatV
 		out.df = v.df;
 	}
 	out.srs = v.srs;
-	if (v.has_z()) {
+	if (!keep_z && v.has_z()) {
 		for (SpatGeom &geom : out.geoms) {
 			for (SpatPart &p : geom.parts) {
 				p.z.clear();
@@ -175,6 +178,32 @@ static size_t replace_geoms(SpatVector &v, const std::vector<SpatGeom> &g, SpatV
 		out.addWarning("the z coordinates were dropped");
 	}
 	return n - rows.size();
+}
+
+
+// Simplification only removes nodes, so that the z coordinates can be found in the original geometry
+static void copy_z(const SpatGeom &from, SpatGeom &to) {
+	std::map<std::pair<double, double>, double> zxy;
+	auto add = [&](const std::vector<double> &x, const std::vector<double> &y, const std::vector<double> &z) {
+		if (z.size() != x.size()) return;
+		for (size_t i=0; i<x.size(); i++) zxy[{x[i], y[i]}] = z[i];
+	};
+	for (const SpatPart &p : from.parts) {
+		add(p.x, p.y, p.z);
+		for (const SpatHole &h : p.holes) add(h.x, h.y, h.z);
+	}
+	if (zxy.empty()) return;
+	auto get = [&](const std::vector<double> &x, const std::vector<double> &y, std::vector<double> &z) {
+		z.resize(x.size());
+		for (size_t i=0; i<x.size(); i++) {
+			auto it = zxy.find({x[i], y[i]});
+			z[i] = (it == zxy.end()) ? NAN : it->second;
+		}
+	};
+	for (SpatPart &p : to.parts) {
+		get(p.x, p.y, p.z);
+		for (SpatHole &h : p.holes) get(h.x, h.y, h.z);
+	}
 }
 
 
@@ -247,7 +276,7 @@ SpatVector SpatVector::clean(double snap, double gap, std::string overlap, bool 
 			return out;
 		}
 
-		size_t lost = replace_geoms(*this, g, out);
+		size_t lost = replace_geoms(*this, g, out, false);
 		if (lost > 0) {
 			out.addWarning(std::to_string(lost) + (lost == 1 ? " geometry was" : " geometries were") + " removed because nothing was left after cleaning");
 		}
@@ -304,7 +333,10 @@ SpatVector SpatVector::simplify_shared(double tolerance, double fraction, std::s
 		for (const mapshp::Shape &shape : d.layers[0].shapes) {
 			g.push_back(arcs_to_geom(d.arcs, shape, gt));
 		}
-		size_t lost = replace_geoms(*this, g, out);
+		if (has_z()) {
+			for (size_t i=0; i<g.size(); i++) copy_z(geoms[i], g[i]);
+		}
+		size_t lost = replace_geoms(*this, g, out, true);
 		if (keep && (lost > 0)) {
 			out.addWarning(std::to_string(lost) + (lost == 1 ? " geometry was" : " geometries were") + " removed because nothing was left after simplification");
 		}

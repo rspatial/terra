@@ -517,11 +517,13 @@ setMethod("removeDupNodes", signature(x="SpatVector"),
 
 
 setMethod("simplifyGeom", signature(x="SpatVector"),
-	function(x, tolerance=0.1, preserveTopology=1, makeValid=TRUE, algorithm="weighted", fraction=NULL) {
+	function(x, tolerance=0.1, preserveTopology=3, makeValid=TRUE, algorithm="weighted", fraction=NULL) {
 		# TRUE and FALSE are the same as 1 and 0
 		if (!((length(preserveTopology) == 1) && (preserveTopology %in% 0:3))) {
 			error("simplifyGeom", "'preserveTopology' must be 0, 1, 2, or 3")
 		}
+		# nothing to simplify
+		if (geomtype(x) == "points") return(x)
 		if (preserveTopology >= 2) {
 			algorithm <- match.arg(tolower(algorithm), c("weighted", "visvalingam", "douglas"))
 			if (is.null(fraction)) {

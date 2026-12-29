@@ -374,7 +374,7 @@ setMethod("text", signature(x="SpatRaster"),
 	if (!inherits(nv, "try-error") && nv > 400) {
 		tol <- stats::median(rad[is.finite(rad) & rad > 0], na.rm=TRUE) * 0.01
 		if (is.finite(tol) && tol > 0) {
-			xs <- try(simplifyGeom(x, tol), silent=TRUE)
+			xs <- try(simplifyGeom(x, tol, preserveTopology=1), silent=TRUE)
 			if (!inherits(xs, "try-error") && nrow(xs) == n) {
 				x <- xs
 				rad <- sqrt(expanse(x, transform=FALSE) / pi)

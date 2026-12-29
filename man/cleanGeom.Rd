@@ -52,8 +52,8 @@ The algorithms for \code{method="mapshaper"} are from mapshaper by Matthew Bloch
 f <- system.file("ex/lux.shp", package="terra")
 v <- vect(f)
 
-# simplifying creates gaps and overlaps
-s <- simplifyGeom(v, .02)
+# simplifying each polygon separately creates gaps and overlaps
+s <- simplifyGeom(v, .02, preserveTopology=1)
 x <- cleanGeom(s, gap=3000)
 
 plot(s, col=rainbow(12, alpha=.5))
