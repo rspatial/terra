@@ -268,3 +268,15 @@ i <- cellFromXY(g, crds(spatSample(p, 1, strata=g, chess="white")))
 expect_equal(sort(i), seq(1, 25, 2))
 i <- cellFromXY(g, crds(spatSample(p, 1, strata=g, chess="black")))
 expect_equal(sort(i), seq(2, 24, 2))
+
+## random points from a lon/lat extent; all latitudes are used, by area, and none are outside
+set.seed(1)
+e <- c(0, 10, 0, 80)
+y <- spatSample(ext(e), 20000, lonlat=TRUE)
+expect_true(all(y[,1] >= e[1] & y[,1] <= e[2] & y[,2] >= e[3] & y[,2] <= e[4]))
+expect_true(ks.test(y[,2], function(q) sin(q * pi / 180) / sin(80 * pi / 180))$p.value > 0.001)
+# the latitudes are not in bands
+expect_equal(as.vector(table(floor((y[,2] %% 0.08) / 0.02))) / 20000, rep(0.25, 4), tolerance=0.1)
+y <- spatSample(ext(0, 360, -90, 90.5), 5000, lonlat=TRUE)[,2]
+expect_true(all(abs(y) <= 90))
+expect_equal(mean(abs(y) > 60), 1 - sin(pi/3), tolerance=0.15)

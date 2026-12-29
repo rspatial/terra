@@ -1131,7 +1131,6 @@ RCPP_MODULE(spat){
 		.method("sampleStratified", &SpatRaster::sampleStratified)
 		.method("samplePointsByCell", &SpatRaster::samplePointsByCell)
 
-		.method("sampleStratifiedCells", &SpatRaster::sampleStratifiedCells)
 		.method("sampleRegularRaster", &SpatRaster::sampleRegularRaster)
 		.method("sampleRowColRaster", &SpatRaster::sampleRowColRaster)
 		.method("sampleRegularValues", &SpatRaster::sampleRegularValues)

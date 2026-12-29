@@ -425,13 +425,6 @@ std::vector<std::vector<double>> SpatRaster::sampleStratified(double size, bool 
 }
 
 
-std::vector<std::vector<double>> SpatRaster::sampleStratifiedCells(double size, bool each, bool replace, unsigned seed, SpatOptions &opt) {
-	std::vector<std::vector<double>> out = sampleStratified(size, each, replace, could_be_lonlat(), SpatRaster(), {}, seed, opt);
-	if (out.size() > 2) out.resize(2);
-	return out;
-}
-
-
 // Up to "n" randomly selected points for each cell that has points. If "chess" is "white" or "black",
 // only alternate cells are used. Returns the index of the points, ordered by cell of first occurrence
 std::vector<double> SpatRaster::samplePointsByCell(std::vector<double> x, std::vector<double> y, double n, std::string chess, unsigned seed) {
@@ -946,31 +939,28 @@ std::vector<std::vector<double>> SpatExtent::sampleRandom(size_t size, bool lonl
 	if (size == 0) return out;
 	std::default_random_engine gen(seed);
 
-
 	if (lonlat) {
-		double d = (ymax - ymin) / 1000.0;
-		std::vector<double> r = seq(ymin, ymax, d);
-		std::vector<double> w;
-		w.reserve(r.size());
-		for (size_t i=0; i<r.size(); i++) {
-			double ww = std::abs(cos(M_PI * r[i]/180.0));
-			w.push_back(ww );
+		// The probability of a latitude is proportional to its cosine. Draw latitudes from 
+		// a uniform distribution, and reject some of these
+		double lo = std::max(ymin, -90.0);
+		double hi = std::min(ymax, 90.0);
+		if (lo > hi) {
+			lo = ymin;
+			hi = ymax;
 		}
-
-		std::vector	<size_t> x = sample(size, r.size(), true, w, seed);
-		std::vector <double> lat, lon;
+		auto coslat = [](double y) { return std::abs(std::cos(M_PI * y / 180.0)); };
+		double maxw = ((lo < 0) && (hi > 0)) ? 1.0 : std::max(coslat(lo), coslat(hi));
+		std::uniform_real_distribution<> runifx(xmin, xmax);
+		std::uniform_real_distribution<> runify(lo, hi);
+		std::uniform_real_distribution<> runifw(0, maxw);
+		std::vector<double> lat, lon;
 		lat.reserve(size);
 		lon.reserve(size);
-		std::uniform_real_distribution<> U1(-0.5, 0.5);
-
-		double dx = 0.5 * d;
-		for (size_t i=0; i<x.size(); i++) {
-			double v = r[x[i]] + dx * U1(gen);
-			lat.push_back(v);
-		}
-		std::uniform_real_distribution<> U2(xmin, xmax);
-		for (size_t i=0; i<size; i++) {
-			lon.push_back(U2(gen));
+		while (lat.size() < size) {
+			double y = runify(gen);
+			if (runifw(gen) > coslat(y)) continue;
+			lat.push_back(y);
+			lon.push_back(runifx(gen));
 		}
 		out[0] = lon;
 		out[1] = lat;
