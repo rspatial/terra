@@ -150,6 +150,10 @@ bool read_aux_json(std::string filename, std::vector<int64_t> &time, std::string
 	filename += ".aux.json";
 	if (!file_exists(filename)) return false;
 	std::vector<std::string> s = read_text(filename);
+	// files with Windows line endings
+	for (std::string &line : s) {
+		if (!line.empty() && (line.back() == '\r')) line.pop_back();
+	}
 	int itime=-1, istep=-1, iunit=-1, ical=-1;
 	for (size_t i=0; i<s.size(); i++) {
 		std::vector<std::string> x = strsplit_first(s[i], ":");

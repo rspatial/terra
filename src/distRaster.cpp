@@ -425,7 +425,9 @@ SpatRaster SpatRaster::distance_crds_lonlat(std::vector<double>& px, std::vector
 	}
 	const LonLatTree tree(px, py, method, a, f);
 	if (tree.empty()) {
-		out.setError("no locations to compute distance from");
+		// not an error, for package gecko (<= 1.0.3)
+		out = out.init({NAN}, opt);
+		out.addWarning("no valid locations to compute distance from");
 		return out;
 	}
 

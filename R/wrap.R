@@ -119,6 +119,7 @@ setMethod("vect", signature(x="PackedSpatVector"),
 
 setMethod("as.character", signature(x="SpatRaster"),
 	function(x) {
+		quoted <- function(s) paste0("'", gsub("'", "\\'", gsub("\\", "\\\\", s, fixed=TRUE), fixed=TRUE), "'")
 		e <- as.vector(ext(x))
 		d <- crs(x, describe=TRUE)
 		if (!(is.na(d$authority) || is.na(d$code))) {
@@ -128,7 +129,6 @@ setMethod("as.character", signature(x="SpatRaster"),
 			crs <- ifelse(d=="", ", crs=''", paste0(", crs=", quoted(d)))
 			crs <- gsub("\n[ ]+", "", crs)
 		}
-		quoted <- function(s) paste0("'", gsub("'", "\\'", gsub("\\", "\\\\", s, fixed=TRUE), fixed=TRUE), "'")
 		nms <- paste0(", names=c(", paste(quoted(names(x)), collapse=", "), ")")
 		paste0("rast(",
 				"ncols=", ncol(x),

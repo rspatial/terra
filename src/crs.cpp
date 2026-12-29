@@ -570,6 +570,21 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 	s.df = df;
 	std::vector<size_t> keeprows;
 
+	// ignore z values if they are all zero, for package rLakeHabitat (<= 1.0.4)
+	bool usez = false;
+	for (size_t i=0; (i<size()) && (!usez); i++) {
+		for (const SpatPart &p : geoms[i].parts) {
+			for (double z : p.z) {
+				if (z != 0) {
+					usez = true;
+					break;
+				}
+			}
+			if (usez) break;
+		}
+	}
+	const std::vector<double> noz;
+
 	if (partial) {
 		#if GDAL_VERSION_NUM >= 2020000
 		poCT->SetEmitErrors(false);
@@ -586,13 +601,13 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 				SpatPart p = g.getPart(j);
 				transform_coordinates_partial(p.x, p.y, p.z, ring, poCT);
 				if (p.x.size() >= minpts) {
-					SpatPart pp(p.x, p.y, p.z);
+					SpatPart pp(p.x, p.y, usez ? p.z : noz);
 					if (p.hasHoles()) {
 						for (size_t k=0; k < p.nHoles(); k++) {
 							SpatHole h = p.getHole(k);
 							transform_coordinates_partial(h.x, h.y, h.z, true, poCT);
 							if (h.x.size() >= 4) {
-								pp.addHole(h.x, h.y, h.z);
+								pp.addHole(h.x, h.y, usez ? h.z : noz);
 							}
 						}
 					}
@@ -604,10 +619,6 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 				if (remove_empty) {
 					keeprows.push_back(i);
 				} else {
-					if (g.gtype == points) {
-						// such that there are coordinates for each point
-						gg.addPart(SpatPart(NAN, NAN));
-					}
 					s.addGeom(gg);
 				}
 			} else {	
@@ -626,12 +637,12 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 			for (size_t j=0; j < g.size(); j++) {
 				SpatPart p = g.getPart(j);
 				if (poCT->Transform(p.x.size(), &p.x[0], &p.y[0]) ) {
-					SpatPart pp(p.x, p.y, p.z);
+					SpatPart pp(p.x, p.y, usez ? p.z : noz);
 					if (p.hasHoles()) {
 						for (size_t k=0; k < p.nHoles(); k++) {
 							SpatHole h = p.getHole(k);
 							if (poCT->Transform(h.x.size(), &h.x[0], &h.y[0])) {
-								pp.addHole(h.x, h.y, h.z);
+								pp.addHole(h.x, h.y, usez ? h.z : noz);
 							}
 						}
 					}
@@ -643,10 +654,6 @@ SpatVector SpatVector::project(std::string crs, bool partial, std::string pipeli
 				if (remove_empty) {
 					keeprows.push_back(i);
 				} else {
-					if (g.gtype == points) {
-						// such that there are coordinates for each point
-						gg.addPart(SpatPart(NAN, NAN));
-					}
 					s.addGeom(gg);
 				}
 			} else {
