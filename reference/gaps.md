@@ -21,6 +21,8 @@ SpatVector
 
 ## See also
 
+[`cleanGeom`](https://rspatial.github.io/terra/reference/cleanGeom.md)
+to remove gaps,
 [`sharedPaths`](https://rspatial.github.io/terra/reference/sharedPaths.md),
 [`topology`](https://rspatial.github.io/terra/reference/topology.md),
 and [`fillHoles`](https://rspatial.github.io/terra/reference/fill.md) to

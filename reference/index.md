@@ -225,6 +225,9 @@
 - [`classify(`*`<SpatRaster>`*`)`](https://rspatial.github.io/terra/reference/classify.md)
   : Classify (or reclassify) cell values
 
+- [`cleanGeom(`*`<SpatVector>`*`)`](https://rspatial.github.io/terra/reference/cleanGeom.md)
+  : Remove overlaps and small gaps between polygons
+
 - [`click(`*`<SpatRaster>`*`)`](https://rspatial.github.io/terra/reference/click.md)
   [`click(`*`<SpatVector>`*`)`](https://rspatial.github.io/terra/reference/click.md)
   [`click(`*`<missing>`*`)`](https://rspatial.github.io/terra/reference/click.md)

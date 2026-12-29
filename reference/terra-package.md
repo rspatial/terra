@@ -534,6 +534,7 @@ associated with vector geometries.
 | [`clearance`](https://rspatial.github.io/terra/reference/width.md) | the minimum clearance of the geometries |
 | [`sharedPaths`](https://rspatial.github.io/terra/reference/sharedPaths.md) | shared paths (arcs) between line or polygon geometries |
 | [`simplifyGeom`](https://rspatial.github.io/terra/reference/simplify.md) | simplify geometries |
+| [`cleanGeom`](https://rspatial.github.io/terra/reference/cleanGeom.md) | remove overlaps and small gaps between polygons |
 | [`gaps`](https://rspatial.github.io/terra/reference/gaps.md) | find gaps between polygon geometries |
 | [`fillHoles`](https://rspatial.github.io/terra/reference/fill.md) | get or remove the polygon holes |
 | [`makeNodes`](https://rspatial.github.io/terra/reference/topology.md) | create nodes on lines |
@@ -750,6 +751,7 @@ longitude/latitude coordinates as if they were planar.
 | [`viewshed`](https://rspatial.github.io/terra/reference/viewshed.md) | Requires a planar CRS (not lon/lat) |
 | [`surfArea`](https://rspatial.github.io/terra/reference/surfArea.md) | Requires a planar CRS with elevation in the same units |
 | [`simplifyGeom`](https://rspatial.github.io/terra/reference/simplify.md), [`snap`](https://rspatial.github.io/terra/reference/topology.md) | `tolerance` is in CRS units (degrees for lon/lat) |
+| [`cleanGeom`](https://rspatial.github.io/terra/reference/cleanGeom.md) | `snap` is in CRS units (degrees for lon/lat); `gap` is in m for lon/lat and in CRS units otherwise |
 | [`voronoi`](https://rspatial.github.io/terra/reference/voronoi.md) | Snapping `tolerance` is in CRS units; the diagram is planar |
 | [`rasterizeWin`](https://rspatial.github.io/terra/reference/rasterizeWin.md) | Window size is in CRS units (no degree-to-meter conversion) |
 | [`focalMat`](https://rspatial.github.io/terra/reference/focalMat.md) | Filter size is in CRS units |

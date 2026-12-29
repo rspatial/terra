@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">terra</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-69</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-70</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -34,9 +34,9 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="1.9-69" id="version-19-69">version 1.9-69<a class="anchor" aria-label="anchor" href="#version-19-69"></a></h2>
+<h2 class="pkg-version" data-toc-text="1.9-70" id="version-19-70">version 1.9-70<a class="anchor" aria-label="anchor" href="#version-19-70"></a></h2>
 <div class="section level3">
-<h3 id="bug-fixes-1-9-69">bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-1-9-69"></a></h3>
+<h3 id="bug-fixes-1-9-70">bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-1-9-70"></a></h3>
 <ul><li>
 <code>360_day</code> time axes could be out of order around month boundaries <a href="https://github.com/rspatial/terra/issues/2268" class="external-link">#2268</a> by Kush Choudhary; with a fix for the dates by Claniel <a href="https://github.com/rspatial/terra/issues/2274" class="external-link">#2274</a> <a href="https://github.com/rspatial/terra/pull/2275" class="external-link">#2275</a>
 </li>
@@ -66,7 +66,7 @@
 <code>costDist</code> and <code>gridDist</code> returned wrong distances for lon/lat rasters that touch a pole (this could also crash R)</li>
 </ul></div>
 <div class="section level3">
-<h3 id="enhancements-1-9-69">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-69"></a></h3>
+<h3 id="enhancements-1-9-70">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-70"></a></h3>
 <ul><li>the <code>360_day</code> and <code>noleap</code> (<code>365_day</code>) calendars of NetCDF files are now kept, such that dates like February 30 are not lost. The calendar is used by <code>tapp</code> (weeks are not defined for <code>360_day</code> and give an error), <code>fillTime</code>, <code>mergeTime</code> and <code>approximate</code>, and it is written by <code>writeCDF</code>, <code>writeRaster</code> and <code>wrap</code>. <code>time(x)</code> returns standard dates, with a warning if a date does not exist in the standard calendar; <code>time(x, "text")</code> returns the original dates. <code>timeInfo</code> has a new variable “calendar”, and <code>time&lt;-</code> has a new argument “calendar”</li>
 <li>
 <code>hull</code> now has default <code>param=NULL</code> and warns if <code>param</code> is not set for the “concave_” methods. It still uses <code>param=1</code> in that case, but for “concave_ratio” that returns the convex hull <a href="https://github.com/rspatial/terra/issues/2221" class="external-link">#2221</a> by Márcia Barbosa and Krzysztof Dyba</li>
@@ -78,6 +78,10 @@
 <code>distance&lt;SpatRaster&gt;</code> and <code>distance&lt;SpatRaster,SpatVector&gt;</code> (points) are now much faster for lon/lat data.</li>
 <li>
 <code>zonal</code> with <code>fun="modal"</code> now returns the lowest value if there are ties, instead of a random one</li>
+<li>
+<code>spatSample&lt;SpatRaster&gt;</code> with <code>method="random"</code>, <code>"stratified"</code> or <code>"weights"</code>, and <code>spatSample&lt;SpatVector&gt;</code> with a SpatRaster as <code>strata</code>, are now done in C++. This is faster, and rasters are processed in blocks if they are too large for memory. The samples taken after <code>set.seed</code> are not the same as in previous versions. The arguments <code>exp</code> and <code>exhaustive</code> are now ignored</li>
+<li>argument <code>preserveTopology</code> of <code>simplifyGeom</code> can now be 0, 1, 2 or 3 (<code>FALSE</code> and <code>TRUE</code> are the same as 0 and 1), and there are new arguments <code>algorithm</code> and <code>fraction</code>. With 2 and 3, boundaries that are shared by polygons are simplified only once, so that neighbors still fit together. With 2, small polygons can disappear; with 3 they are kept <a href="https://github.com/rspatial/terra/issues/587" class="external-link">#587</a>
+</li>
 </ul></div>
 </div>
     <div class="section level2">

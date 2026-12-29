@@ -1,6 +1,6 @@
 # Changelog
 
-## version 1.9-69
+## version 1.9-70
 
 ### bug fixes
 
@@ -72,6 +72,18 @@
   are now much faster for lon/lat data.
 - `zonal` with `fun="modal"` now returns the lowest value if there are
   ties, instead of a random one
+- `spatSample<SpatRaster>` with `method="random"`, `"stratified"` or
+  `"weights"`, and `spatSample<SpatVector>` with a SpatRaster as
+  `strata`, are now done in C++. This is faster, and rasters are
+  processed in blocks if they are too large for memory. The samples
+  taken after `set.seed` are not the same as in previous versions. The
+  arguments `exp` and `exhaustive` are now ignored
+- argument `preserveTopology` of `simplifyGeom` can now be 0, 1, 2 or 3
+  (`FALSE` and `TRUE` are the same as 0 and 1), and there are new
+  arguments `algorithm` and `fraction`. With 2 and 3, boundaries that
+  are shared by polygons are simplified only once, so that neighbors
+  still fit together. With 2, small polygons can disappear; with 3 they
+  are kept [\#587](https://github.com/rspatial/terra/issues/587)
 
 ## version 1.9-67
 
