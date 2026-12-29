@@ -80,7 +80,7 @@
 <code>zonal</code> with <code>fun="modal"</code> now returns the lowest value if there are ties, instead of a random one</li>
 <li>
 <code>spatSample&lt;SpatRaster&gt;</code> with <code>method="random"</code>, <code>"stratified"</code> or <code>"weights"</code>, and <code>spatSample&lt;SpatVector&gt;</code> with a SpatRaster as <code>strata</code>, are now done in C++. This is faster, and rasters are processed in blocks if they are too large for memory. The samples taken after <code>set.seed</code> are not the same as in previous versions. The arguments <code>exp</code> and <code>exhaustive</code> are now ignored</li>
-<li>argument <code>preserveTopology</code> of <code>simplifyGeom</code> can now be 0, 1, 2 or 3 (<code>FALSE</code> and <code>TRUE</code> are the same as 0 and 1), and there are new arguments <code>algorithm</code> and <code>fraction</code>. With 2 and 3, boundaries that are shared by polygons are simplified only once, so that neighbors still fit together. With 2, small polygons can disappear; with 3 they are kept <a href="https://github.com/rspatial/terra/issues/587" class="external-link">#587</a>
+<li>argument <code>preserveTopology</code> of <code>simplifyGeom</code> can now be 0, 1, 2 or 3 (<code>FALSE</code> and <code>TRUE</code> are the same as 0 and 1). The default is now 3; use 1 to get the same results as before. There are new arguments <code>algorithm</code> and <code>fraction</code>. With 2 and 3, boundaries that are shared by polygons are simplified only once, so that neighbors still fit together. With 2, small polygons can disappear; with 3 they are kept <a href="https://github.com/rspatial/terra/issues/587" class="external-link">#587</a>
 </li>
 </ul></div>
 </div>

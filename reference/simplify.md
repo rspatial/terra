@@ -2,16 +2,16 @@
 
 Reduce the number of nodes used to represent geometries.
 
-By default, each geometry is simplified separately. That can create gaps
-and overlaps between neighboring polygons. With `preserveTopology=2` or
-`3`, boundaries that are shared by geometries are simplified only once,
-so that neighbors still fit together.
+By default, boundaries that are shared by geometries are simplified only
+once, so that neighboring polygons still fit together. With
+`preserveTopology` 0 or 1, each geometry is simplified separately. That
+can create gaps and overlaps between neighbors.
 
 ## Usage
 
 ``` r
 # S4 method for class 'SpatVector'
-simplifyGeom(x, tolerance=0.1, preserveTopology=1, makeValid=TRUE, 
+simplifyGeom(x, tolerance=0.1, preserveTopology=3, makeValid=TRUE, 
     algorithm="weighted", fraction=NULL)
 ```
 
@@ -90,8 +90,9 @@ before you use `preserveTopology` 2 or 3; otherwise existing gaps and
 overlaps remain, and may get larger.
 
 After simplification, nodes are put back where boundaries would
-otherwise cross. z coordinates are not kept if `preserveTopology` is 2
-or 3.
+otherwise cross.
+
+Before version 1.9-70, the default was the same as `preserveTopology=1`.
 
 ## Value
 
@@ -115,27 +116,29 @@ Matthew Bloch, <https://github.com/mbloch/mapshaper/>
 ``` r
 f <- system.file("ex/lux.shp", package="terra")
 v <- vect(f)
-w <- simplifyGeom(v, .02, makeValid=FALSE)
+
+# no gaps or overlaps
+m <- simplifyGeom(v, .02)
+plot(m, lwd=5, border="light gray")
+
+nrow(gaps(m))
+#> [1] 0
+
+# simplify each polygon separately
+w <- simplifyGeom(v, .02, preserveTopology=1, makeValid=FALSE)
 e <- erase(w)
 g <- gaps(e)
 plot(e, lwd=5, border="light gray")
 polys(g, col="red", border="red")
 
 
-# no gaps or overlaps
-m <- simplifyGeom(v, .02, preserveTopology=3)
-plot(m, lwd=5, border="light gray")
-
-nrow(gaps(m))
-#> [1] 0
-
 # keep 5 percent of the nodes
-k <- simplifyGeom(v, fraction=0.05, preserveTopology=3)
+k <- simplifyGeom(v, fraction=0.05)
 nrow(crds(v))
 #> [1] 3995
 nrow(crds(k))
 #> [1] 232
 
 # for polygons with boundaries that do not match, first use cleanGeom
-x <- simplifyGeom(cleanGeom(w), .05, preserveTopology=3)
+x <- simplifyGeom(cleanGeom(w), .05)
 ```
