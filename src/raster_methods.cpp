@@ -3291,13 +3291,15 @@ SpatRaster SpatRaster::roll(size_t n, std::string fun, std::string type, bool ci
 						std::vector<double> se;
 						size_t start = offset + k;
 						size_t end = k + n;
+						size_t cend = 0;
 						if (end > nl) {
-							size_t cend = end - nl;
-							se = {v.begin()+offset, v.begin()+offset+cend};
+							cend = end - nl;
 							end = nl;
 						}
 						end += offset;
 						se.insert(se.end(), v.begin()+start, v.begin()+end);
+						// the first layers come after the last layer
+						se.insert(se.end(), v.begin()+offset, v.begin()+offset+cend);
 						vv[ncell * k + j] = theFun(se, narm);
 					}
 				}
@@ -3308,6 +3310,7 @@ SpatRaster SpatRaster::roll(size_t n, std::string fun, std::string type, bool ci
 					for (size_t k=0; k<nl; k++) {
 						std::vector<double> se;
 						size_t start, end;
+						size_t cend = 0;
 						if (k < halfn) {
 							start = 0;
 							end = n + k - halfn;
@@ -3318,13 +3321,13 @@ SpatRaster SpatRaster::roll(size_t n, std::string fun, std::string type, bool ci
 							end = start + n;
 						}
 						if (end > nl) {
+							cend = end - nl;
 							end = nl;
-							size_t cend = end - nl + 1;
-							se = {v.begin()+offset, v.begin()+offset+cend};
 						}
 						start += offset;
 						end += offset;
 						se.insert(se.end(), v.begin()+start, v.begin()+end);
+						se.insert(se.end(), v.begin()+offset, v.begin()+offset+cend);
 						vv[ncell * k + j] = theFun(se, narm);
 					}
 				}
