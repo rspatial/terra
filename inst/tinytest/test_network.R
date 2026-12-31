@@ -257,6 +257,13 @@ e <- net_edges(netw(v, directed=TRUE))
 expect_equal(nrow(e), 1)
 expect_equivalent(geom(e)[c(1, nrow(geom(e))), "x"], c(10, 0))
 
+# directed lines keep their direction
+v <- vect(c("LINESTRING(5 0, 0 0)", "LINESTRING(5 0, 10 0)"), crs="local")
+for (m in c(TRUE, FALSE)) {
+	n <- netw(v, directed=TRUE, merge=m)
+	expect_equal(sort(geom(net_edges(n), wkt=TRUE)), c("LINESTRING (5 0, 0 0)", "LINESTRING (5 0, 10 0)"))
+}
+
 # edges beyond the nodes
 v <- vect("LINESTRING(0 0, 5 9, 10 0)", crs="local")
 expect_equivalent(as.vector(ext(netw(v))), c(0, 10, 0, 9))

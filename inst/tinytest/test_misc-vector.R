@@ -228,6 +228,11 @@ f <- vect("LINESTRING (5 -1, 5 2)", crs="local")
 x <- split(l, f)
 expect_equal(as.vector(table(x$id)), c(2,2,1,1))
 expect_equal(sum(perim(x)), 40, tolerance=1e-6)
+# shared segments are removed, and closed lines are split
+x <- split(vect("LINESTRING (0 0, 10 0)", crs="local"), vect("LINESTRING (4 0, 6 0)", crs="local"))
+expect_equal(sort(geom(x, wkt=TRUE)), c("LINESTRING (0 0, 4 0)", "LINESTRING (6 0, 10 0)"))
+x <- split(vect("LINESTRING (0 0, 4 0, 4 4, 0 4, 0 0)", crs="local"), vect("LINESTRING (2 -1, 2 5)", crs="local"))
+expect_equal(nrow(x), 3)
 
 expect_equal(nrow(union(v1[3,], ext(6.5, 8, 0, 1))), 3)
 

@@ -646,6 +646,7 @@ RCPP_MODULE(spat){
 		.method("rotate", &SpatVector::rotate)
 		.method("combine_geoms", &SpatVector::combine_geoms)
 		.method("erase_agg", &SpatVector::erase_agg)
+		.method("split_lines", &SpatVector::split_lines)
 		.method("erase", ( SpatVector (SpatVector::*)(SpatVector))( &SpatVector::erase ))
 		.method("erase_self", ( SpatVector (SpatVector::*)(bool))( &SpatVector::erase ))
 		.method("elongate", &SpatVector::elongate)

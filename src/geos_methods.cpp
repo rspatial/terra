@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <limits>
 #include <map>
+#include <set>
 #include <numeric>
 #include <functional>
 #include <unordered_map>
@@ -917,39 +918,107 @@ bool find_segments(GEOSContextHandle_t hGEOSCtxt, std::vector<double> &x, std::v
 }
 #endif
 
+static void get_line_ends(GEOSContextHandle_t hGEOSCtxt, const GEOSGeometry *g, std::set<std::pair<double, double>> &xy) {
+	if ((g == NULL) || GEOSisEmpty_r(hGEOSCtxt, g)) return;
+	int id = GEOSGeomTypeId_r(hGEOSCtxt, g);
+	if ((id == GEOS_POINT) || (id == GEOS_LINESTRING) || (id == GEOS_LINEARRING)) {
+		const GEOSCoordSequence *cs = GEOSGeom_getCoordSeq_r(hGEOSCtxt, g);
+		unsigned int n = 0;
+		if (!GEOSCoordSeq_getSize_r(hGEOSCtxt, cs, &n) || (n == 0)) return;
+		for (unsigned int i : {0u, n-1}) {
+			double x, y;
+			GEOSCoordSeq_getX_r(hGEOSCtxt, cs, i, &x);
+			GEOSCoordSeq_getY_r(hGEOSCtxt, cs, i, &y);
+			xy.insert(std::make_pair(x, y));
+		}
+	} else {
+		int n = GEOSGetNumGeometries_r(hGEOSCtxt, g);
+		for (int i=0; i<n; i++) {
+			get_line_ends(hGEOSCtxt, GEOSGetGeometryN_r(hGEOSCtxt, g, i), xy);
+		}
+	}
+}
+
+
+// Remove the parts of the lines that are shared with the lines in v, and split them where they meet v. 
+// The difference alone is not sufficient, because GEOS >= 3.15 joins contiguous lines in overlay output.
 SpatVector SpatVector::split_lines(SpatVector v) {
 
-// check GEOS version 
-
 	SpatVector out;
-	#ifndef GEOS370
-	out.setError("not available with GEOS < 3.7");
-	return out;
-	#endif
+	if ((type() != "lines") || (v.type() != "lines")) {
+		out.setError("expected lines");
+		return out;
+	}
 
-/*
-	std::vector<size_t> si;
-	std::vector<double> sx, sy;
 	GEOSContextScope hGEOSCtxt;
+	std::vector<GeomPtr> x = geos_geoms(this, hGEOSCtxt);
+	v = v.aggregate(true);
+	v = v.disaggregate(false);
+	std::vector<GeomPtr> y = geos_geoms(&v, hGEOSCtxt);
+	std::vector<std::vector<size_t>> cand = geos_candidates(x, y, hGEOSCtxt);
 
-	for (size_t i=0; i<v.size(); i++) {
-		SpatVector tmp = v.subset_rows(i);
-		std::vector<int> x = relate(tmp, "intersects", true, true);
-		std::vector<std::vector<double>> xy1 = tmp.coordinates();
-		for (size_t j=0; j<x.size(); j++) {
-			if (x[j] == 1) {
-				std::vector<std::vector<double>> xy2 = tmp.coordinates();
-				if (find_segments(hGEOSCtxt, xy1[0], xy1[1], xy2[0], xy2[1], si, sx, sy)) {
+	std::vector<GeomPtr> result;
+	std::vector<long> ids;
+	std::vector<std::set<std::pair<double, double>>> nodes(x.size());
 
+	for (size_t i = 0; i < x.size(); i++) {
+		std::vector<GEOSGeometry*> parts;
+		parts.reserve(cand[i].size());
+		for (size_t j : cand[i]) {
+			parts.push_back(GEOSGeom_clone_r(hGEOSCtxt, y[j].get()));
+		}
+		GeomPtr yy = geos_ptr(GEOSGeom_createCollection_r(hGEOSCtxt, GEOS_MULTILINESTRING, parts.data(), parts.size()), hGEOSCtxt);
+		if (!yy) {
+			out.setError("GEOS exception");
+			return out;
+		}
+		GeomPtr dif = geos_ptr(GEOSDifference_r(hGEOSCtxt, x[i].get(), yy.get()), hGEOSCtxt);
+		GeomPtr shared = geos_ptr(GEOSIntersection_r(hGEOSCtxt, x[i].get(), yy.get()), hGEOSCtxt);
+		if ((!dif) || (!shared)) {
+			out.setError("GEOS exception");
+			return out;
+		}
+		if (GEOSisEmpty_r(hGEOSCtxt, dif.get())) continue;
+		if (!GEOSisEmpty_r(hGEOSCtxt, shared.get())) {
+			get_line_ends(hGEOSCtxt, shared.get(), nodes[i]);
+			// for closed lines
+			get_line_ends(hGEOSCtxt, x[i].get(), nodes[i]);
+		}
+		result.push_back(std::move(dif));
+		ids.push_back(i);
+	}
+
+	if (result.empty()) {
+		std::vector<long> none(1, -1);
+		return subset_rows(none);
+	}
+
+	SpatVectorCollection coll = coll_from_geos(result, hGEOSCtxt, ids, true, false);
+	out = coll.get(0);
+	out.srs = srs;
+	std::vector<long> rows = out.df.iv[0];
+	out.df = df.subset_rows(rows);
+
+	for (size_t i=0; i<out.geoms.size(); i++) {
+		const std::set<std::pair<double, double>> &nds = nodes[rows[i]];
+		if (nds.empty()) continue;
+		SpatGeom g;
+		g.gtype = lines;
+		for (const SpatPart &p : out.geoms[i].parts) {
+			size_t start = 0;
+			size_t n = p.x.size();
+			for (size_t j=1; j<n; j++) {
+				if ((j == (n-1)) || (nds.count(std::make_pair(p.x[j], p.y[j])) > 0)) {
+					g.addPart(SpatPart(std::vector<double>(p.x.begin()+start, p.x.begin()+j+1),
+					                   std::vector<double>(p.y.begin()+start, p.y.begin()+j+1)));
+					start = j;
 				}
 			}
 		}
+		out.geoms[i] = g;
 	}
-
-*/	
 	return out;
-
-}	
+}
 
 
 /*
@@ -4516,8 +4585,21 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 		return net;
 	}
 
-	// 4. Node by union-self.
-	GEOSGeometry *noded = GEOSUnaryUnion_r(hGEOSCtxt, bigml);
+	// 4. Node the lines
+	GEOSGeometry *noded = NULL;
+#ifdef GEOS3150
+	// GEOS >= 3.15 joins contiguous linestrings in overlay/union output, whatever 
+	// their direction. GEOSNode keeps them separate, and keeps their direction.
+	noded = GEOSNode_r(hGEOSCtxt, bigml);
+	if (noded == NULL) {
+		noded = GEOSUnaryUnion_r(hGEOSCtxt, bigml);
+		if (directed) {
+			net.addWarning("noding failed; the direction of some edges may be wrong");
+		}
+	}
+#else
+	noded = GEOSUnaryUnion_r(hGEOSCtxt, bigml);
+#endif
 	GEOSGeom_destroy_r(hGEOSCtxt, bigml);
 	if (noded == NULL) {
 		net.setError("noding failed");
@@ -4624,7 +4706,7 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 		return id;
 	};
 
-	// GEOS >= 3.15 merges contiguous linestrings in overlay/union output
+	// GEOS >= 3.15 merges contiguous linestrings in overlay/union output (used if GEOSNode fails)
 	// the noded result no longer breaks at the endpoints of the input segments. 
 	// If merge=false, these must remain nodes.
 	// collect the (possibly snapped) input endpoints so edges can be split at them below. 
@@ -4649,6 +4731,12 @@ SpatNetwork SpatVector::as_network(double snap, bool merge, bool directed, bool 
 
 	auto add_edge = [&](std::vector<double> xs, std::vector<double> ys) {
 		if (xs.size() < 2) return;
+		// GEOSNode keeps lines without length
+		bool haslen = false;
+		for (size_t i = 1; (i < xs.size()) && (!haslen); i++) {
+			haslen = (xs[i] != xs[0]) || (ys[i] != ys[0]);
+		}
+		if (!haslen) return;
 		size_t a = add_node(xs.front(), ys.front());
 		size_t b = add_node(xs.back(),  ys.back());
 		if (snap > 0.0) {

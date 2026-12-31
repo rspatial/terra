@@ -749,8 +749,8 @@ setMethod("split", signature(x="SpatVector", f="SpatVector"),
 			values(x) <- data.frame(ID1=1:nrow(x))
 			x <- disagg(x)
 			x$ID2 <- 1:nrow(x)
-			e <- erase(x, f)
-			out <- disagg(e)
+			x@pntr <- x@pntr$split_lines(f@pntr)
+			out <- disagg(messages(x, "split"))
 			b <- table(out$ID2)
 			i <- as.numeric(names(b[b==1]))
 			if (length(i) > 0) {
