@@ -289,6 +289,9 @@ SpatVectorCollection SpatVector::split(std::string field) {
 		out.push_back(v);
 	}
 	out.names = uv.as_string(0);
+	for (std::string &s : out.names) {
+		if (s == df.NAS) s = "NA";
+	}
 	return out;
 }
 

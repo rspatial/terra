@@ -119,6 +119,7 @@ bool SpatFactor::set_labels(std::vector<std::string> _labels) {
 SpatFactor SpatFactor::subset(std::vector<size_t> i) {
 	SpatFactor out;
 	out.labels = labels;
+	out.ordered = ordered;
 	size_t n = i.size();
 	out.reserve(n);
 	for (size_t j=0; j<n; j++) {

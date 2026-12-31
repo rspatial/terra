@@ -69,7 +69,7 @@ function(x, index, fun, ..., cores=1, filename="", overwrite=FALSE, wopt=list())
 	}
 	
 
-	test <- apply(v, 1, FUN=fun, ...)
+	test <- apply(v[, ind==uin[1], drop=FALSE], 1, FUN=fun, ...)
 	transpose = FALSE
 	nlout <- 1
 	# apply returns a matrix with a column for each cell if fun returns multiple values 

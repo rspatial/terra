@@ -1132,11 +1132,14 @@ double area_polygon_lonlat(geod_geodesic &g, const std::vector<double> &lon, con
 double area_polygon_plane(std::vector<double> x, std::vector<double> y) {
 // based on http://paulbourke.net/geometry/polygonmesh/source1.c
 	size_t n = x.size();
-	double area = x[n-1] * y[0];
-	area -= y[n-1] * x[0];
-	for (size_t i=0; i < (n-1); i++) {
-		area += x[i] * y[i+1];
-		area -= x[i+1] * y[i];
+	if (n < 3) return 0;
+	// relative to the first node, to avoid loss of precision with large coordinates
+	const double x0 = x[0];
+	const double y0 = y[0];
+	double area = 0;
+	for (size_t i=1; i < (n-1); i++) {
+		area += (x[i] - x0) * (y[i+1] - y0);
+		area -= (x[i+1] - x0) * (y[i] - y0);
 	}
 	area /= 2;
 	return(area < 0 ? -area : area);

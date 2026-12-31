@@ -50,6 +50,18 @@ void SpatRasterCollection::push_back(SpatRaster r, std::string name) {
 }
 
 
+void SpatRasterCollection::replace(size_t i, SpatRaster x, bool setname) {
+	if (i >= ds.size()) {
+		setError("invalid index");
+		return;
+	}
+	ds[i] = x;
+	if (setname) {
+		names[i] = x.getNames()[0];
+	}
+}
+
+
 bool SpatRasterCollection::readStop() {
 	for (size_t i = 0; i < ds.size(); i++) {
 		ds[i].readStop();
@@ -145,12 +157,19 @@ std::string SpatRasterCollection::make_vrt(std::vector<std::string> options, boo
 	for (size_t i=0; i<size(); i++) {
 //		if (!ds[i].hasValues()) continue;
 		std::vector<std::string> f = ds[i].filenames();
-		if ((ds[i].nsrc() == 1) && f[0] != "") {
+		// do not use the file if "ds[i]" is not the same as the file
+		SpatRasterSource &src = ds[i].source[0];
+		if ((ds[i].nsrc() == 1) && (f[0] != "") && src.in_order(true) && (!src.extset) && (!src.flipped) && (!src.hasWindow)) {
 			ff.push_back(f[0]);
 		} else {
 			std::string tmpf = tempFile(xopt.get_tempdir(), xopt.tmpfile, "_temp_raster.tif");
 			xopt.set_filenames({tmpf});
-			SpatRaster out = ds[i].writeRaster(xopt);
+			SpatRaster out;
+			if (ds[i].hasValues()) {
+				out = ds[i].writeRaster(xopt);
+			} else {
+				out = ds[i].init(std::vector<double>{NAN}, false, xopt);
+			}
 			if (out.hasError()) {
 				setError(out.getError());
 				return "";
@@ -311,11 +330,15 @@ bool SpatRasterCollection::addTag(std::string name, std::string value, std::stri
 		if (tags.size() == 0) {
 			tags.resize(3);
 		}
+		for (size_t i =0; i<tags[0].size(); i++) {
+			if ((tags[0][i] == domain) && (tags[1][i] == name)) {
+				tags[2][i] = value;
+				return true;
+			}
+		}
 		tags[0].push_back(domain);
 		tags[1].push_back(name);
 		tags[2].push_back(value);
-		std::sort(tags.begin(), tags.end());
-		tags.erase(std::unique(tags.begin(), tags.end()), tags.end());
 		return true;
 	} 
 	return false;
@@ -337,6 +360,7 @@ bool SpatRasterCollection::removeTag(std::string name, std::string domain) {
 
 
 std::string SpatRasterCollection::getTag(std::string name, std::string domain) {
+	if (tags.empty()) return "";
 	for (size_t i =0; i<tags[0].size(); i++) {
 		if ((tags[0][i] == domain) && (tags[1][i] == name)) {
 			return tags[2][i];
@@ -640,11 +664,15 @@ bool SpatRasterStack::addTag(std::string name, std::string value, std::string do
 		if (tags.size() == 0) {
 			tags.resize(3);
 		}
+		for (size_t i =0; i<tags[0].size(); i++) {
+			if ((tags[0][i] == domain) && (tags[1][i] == name)) {
+				tags[2][i] = value;
+				return true;
+			}
+		}
 		tags[0].push_back(domain);
 		tags[1].push_back(name);
 		tags[2].push_back(value);
-		std::sort(tags.begin(), tags.end());
-		tags.erase(std::unique(tags.begin(), tags.end()), tags.end());
 		return true;
 	} 
 	return false;
@@ -666,6 +694,7 @@ bool SpatRasterStack::removeTag(std::string name, std::string domain) {
 
 
 std::string SpatRasterStack::getTag(std::string name, std::string domain) {
+	if (tags.empty()) return "";
 	for (size_t i =0; i<tags[0].size(); i++) {
 		if ((tags[0][i] == domain) && (tags[1][i] == name)) {
 			return tags[2][i];

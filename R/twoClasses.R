@@ -25,7 +25,7 @@ setMethod("thresh", signature(x="SpatRaster"),
 		nl <- nlyr(x)
 		if (combine) {
 			if (method == "otsu") {
-				rng <- minmax(x, compute=TRUE)
+				rng <- range(minmax(x, compute=TRUE))
 				breaks <- seq(rng[1], rng[2], length.out=257)
 				h <- classify(x, breaks, include.lowest=TRUE, right=FALSE)
 				f <- freq(h)

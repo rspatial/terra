@@ -396,13 +396,26 @@ function(x, i, j, ... ,drop=TRUE) {
 		x@pntr <- tptr
 	} else {
 		s <- x@pntr$x[i]
+		nms <- names(x)[i]
 		tptr <- SpatRasterCollection$new()
-		for (i in 1:length(s)) {
-			tptr$add(s[[i]], "")
+		for (j in seq_along(s)) {
+			tptr$add(s[[j]], nms[j])
 		}
 		x@pntr <- tptr
 	}
 	messages(x, "`[`")
+})
+
+
+setMethod("[[", c("SpatRasterCollection", "ANY", "missing"),
+function(x, i, j, drop=TRUE) {
+	if (is.character(i)) {
+		i <- match(i, names(x))
+		if (any(is.na(i))) {
+			error("`[[`", "unknown name(s) provided")
+		}
+	}
+	x[i, drop=drop]
 })
 
 

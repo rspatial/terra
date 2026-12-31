@@ -91,11 +91,13 @@ setReplaceMethod("[", c("SpatVectorCollection", "numeric", "missing"),
 			error("`[<-`", "invalid index")
 		}
 		i <- sort(i)
+		# copy, to not change the original object 
+		x@pntr <- x@pntr$deepcopy()
 		for (j in i) {
 			if (j == (length(x)+1)) {
 				x@pntr$push_back(value@pntr)
-			} else {
-				x@pntr$replace(value@pntr, j-1)
+			} else if (!x@pntr$replace(value@pntr, j-1)) {
+				error("`[<-`", "invalid index")
 			}
 		}
 		messages(x, "`[<-`")
@@ -158,7 +160,7 @@ setMethod("c", signature(x="SpatVector"),
 setMethod("c", signature(x="SpatVectorCollection"),
 	function(x, ...) {
 
-		x@pntr <- x@pntr$subset(0:(x@pntr$size()-1) ) ## deep copy
+		x@pntr <- x@pntr$deepcopy()
 		dots <- list(...)
 		for (i in seq_along(dots)) {
 			if (inherits(dots[[i]], "SpatVectorCollection")) {

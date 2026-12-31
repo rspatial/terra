@@ -82,7 +82,7 @@ setReplaceMethod("[[", c("SpatRaster", "character"),
 
 setReplaceMethod("[[", c("SpatRaster", "numeric"),
 	function(x, i, value) {
-		if (inherits(value, "numeric")) {
+		if (is.numeric(value) || is.logical(value)) {
 			r <- rast(x, nlyr=length(i))
 			value <- init(r, value)
 		} else if (!inherits(value, "SpatRaster")) {

@@ -32,3 +32,9 @@ expect_equal(values(a^c(-1,2))[,1], (1:20)^-1)
 expect_equal(values(2^(a-10L))[,1], 2^(1:20-10))
 expect_equal(values(a^(a-10L))[,1], (1:20)^(1:20-10))
 expect_equal(values(a^2L)[,1], (1:20)^2)
+
+# signif with negative numbers and numbers smaller than one
+x <- c(0.00123456, -123.456, -0.0987, 123456, 0, NA, 1e-20, 9.996, 10, 1)
+r <- rast(nrows=1, ncols=length(x), vals=x)
+for (i in 1:4) expect_equal(as.vector(values(signif(r, i))), signif(x, i), tolerance=1e-12)
+expect_equal(as.vector(values(as.integer(r)))[2], -123)

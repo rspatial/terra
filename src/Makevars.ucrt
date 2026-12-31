@@ -13,6 +13,9 @@ endif
 ##PKG_CXXFLAGS += -Wconversion -Wno-sign-conversion 
 ##CXX_STD = CXX
 
+# instead of below you can use 
+# R CMD INSTALL terra --preclean
+
 #all: clean winlibs
 
 #winlibs:

@@ -4,15 +4,20 @@
 # License GPL v3
 
 
+# number of cells within distance d. With some tolerance because, for example, floor(0.3/0.1) is 2
+.nstep <- function(d, r) {
+	floor(d / r + 1e-6)
+}
+
 .circular.weight <- function(rs, d, fillNA=FALSE) {
-	nx <- 1 + 2 * floor(d/rs[1])
-	ny <- 1 + 2 * floor(d/rs[2])
+	nx <- 1 + 2 * .nstep(d, rs[1])
+	ny <- 1 + 2 * .nstep(d, rs[2])
 	m <- matrix(ncol=nx, nrow=ny)
 	m[ceiling(ny/2), ceiling(nx/2)] <- 1
 	if ((nx != 1) || (ny != 1)) {
 		x <- rast(m, crs="+proj=utm +zone=1 +datum=WGS84")
 		ext(x) <- c(xmin=0, xmax=nx*rs[1], ymin=0, ymax=ny*rs[2])
-		d <- as.matrix(distance(x), wide=TRUE) <= d
+		d <- as.matrix(distance(x), wide=TRUE) <= (d + 1e-6 * min(rs))
 		m <- d / sum(d)
 	}
 	if (fillNA) {
@@ -30,8 +35,8 @@
 		d <- sigma[2]
 		sigma <- sigma[1]
 	}
-	nx <- 1 + 2 * floor(d/rs[1])
-	ny <- 1 + 2 * floor(d/rs[2])
+	nx <- 1 + 2 * .nstep(d, rs[1])
+	ny <- 1 + 2 * .nstep(d, rs[2])
 	m <- matrix(ncol=nx, nrow=ny)
 	xr <- (nx * rs[1]) / 2
 	yr <- (ny * rs[2]) / 2
@@ -48,8 +53,8 @@
 
 .rectangle.weight <- function(rs, d) {
 	d <- rep(d, length.out=2)
-	nx <- 1 + 2 * floor(d[1]/rs[1])
-	ny <- 1 + 2 * floor(d[2]/rs[2])
+	nx <- 1 + 2 * .nstep(d[1], rs[1])
+	ny <- 1 + 2 * .nstep(d[2], rs[2])
 	m <- matrix(1, ncol=nx, nrow=ny)
 	m / sum(m)
 }

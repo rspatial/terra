@@ -33,3 +33,10 @@ time(s) <- list(d, d+5)
 expect_equivalent(time(s), list(d, d+5))
 names(s) <- list(c("a","b"), c("c","d"))
 expect_equal(names(s[2]), c("c","d"))
+
+## subsetting a SpatRasterCollection
+r <- rast(nrows=2, ncols=2, vals=1:4)
+s <- sprc(list(a=r, b=r*2, c=r*3))
+expect_equal(names(s[2:3]), c("b", "c"))
+expect_equal(values(s[["c"]]), values(r*3), check.attributes=FALSE)
+expect_equal(length(c(s, s)), 6)

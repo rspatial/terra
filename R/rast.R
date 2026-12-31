@@ -213,18 +213,16 @@ setMethod("rast", signature(x="SpatVector"),
 	}
 	if (all(i)) return(x)
 
-	i <- grepl(":", x)
-	if (all(i)) return(x)
+	i <- which(!(i | grepl(":", x)))
+	if (length(i) == 0) return(x)
 	
-	p <- normalizePath(x[!i], winslash = "/", mustWork = FALSE)
+	p <- normalizePath(x[i], winslash = "/", mustWork = FALSE)
 	if (mustExist) {
 		j <- file.exists(dirname(p))
-		x[j] <- p[j]
 	} else {
-		i <- !file.exists(p)
-		p[i] <- x[i]
-		return(p)
+		j <- file.exists(p)
 	}
+	x[i[j]] <- p[j]
 	#if (identical(basename(x), x)) {
 	#	x <- file.path(getwd(), x)
 	#}
@@ -521,7 +519,9 @@ setMethod("rast", signature(x="ANY"),
 	x <- as.data.frame(x) # so that this also works for tibble #1582
 	w <- stats::reshape(x, timevar="l", idvar=c("x", "y"), direction="wide")
 	w <- rast(w, type="xyz", digits=digits, crs=crs, extent=extent)
-	names(w) <- gsub(paste0(nms[4], "."), "", names(w))
+	# remove the prefix that was added by reshape
+	prefix <- startsWith(names(w), paste0(nms[4], "."))
+	names(w)[prefix] <- substring(names(w)[prefix], nchar(nms[4]) + 2)
 	if (inherits(x[,3], "Date") || inherits(x[,3], "POSIXlt") || inherits(x[,3], "POSIXct")) {
 		time(w) <- unique(x[,3])
 		names(w) <- paste0(nms[4], ".", 1:nlyr(w))

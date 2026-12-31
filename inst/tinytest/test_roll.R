@@ -12,3 +12,11 @@ for (type in c("around", "from", "to")) {
 		}
 	}
 }
+
+# wopt, and functions that are not implemented in C++
+r <- rast(nrows=2, ncols=2, nlyrs=7, vals=c(1:27, 5))
+f <- tempfile(fileext=".tif")
+x <- roll(r, 3, "mean", filename=f, wopt=list(datatype="INT2S"))
+expect_equal(unique(datatype(x)), "INT2S")
+expect_silent(x <- roll(r, 3, function(i) sum(i), filename=f, overwrite=TRUE))
+expect_equal(values(x), values(roll(r, 3, "sum")))

@@ -30,7 +30,7 @@ setMethod("init", signature(x="SpatRaster"),
 			out <- rast(x)
 			nc <- ncol(out) * nlyr(out)
 			fname <- ifelse(mask, "", filename)
-			b <- writeStart(out, fname, sources=sources(x), wopt=wopt)
+			b <- writeStart(out, fname, overwrite=overwrite, sources=sources(x), wopt=wopt)
 			for (i in 1:b$n) {
 				n <- b$nrows[i] * nc;
 				r <- fun(n, ...)
@@ -40,7 +40,7 @@ setMethod("init", signature(x="SpatRaster"),
 				writeValues(out, r, b$row[i], b$nrows[i])
 			}
 			out <- writeStop(out)
-			if (mask) out <- mask(out, x, filename=filename, wopt=wopt)
+			if (mask) out <- do.call(terra::mask, c(list(out, x, filename=filename, overwrite=overwrite), wopt))
 			out
 		}
 	}

@@ -37,6 +37,14 @@ SpatDataFrame SpatDataFrame::skeleton() {
 	out.bv = std::vector<std::vector<int8_t>>(bv.size());
 	out.tv = std::vector<SpatTime_v>(tv.size());
 	out.fv = std::vector<SpatFactor>(fv.size());
+	for (size_t i=0; i<tv.size(); i++) {
+		out.tv[i].step = tv[i].step;
+		out.tv[i].zone = tv[i].zone;
+	}
+	for (size_t i=0; i<fv.size(); i++) {
+		out.fv[i].labels = fv[i].labels;
+		out.fv[i].ordered = fv[i].ordered;
+	}
 	return out;
 }
 
@@ -155,6 +163,7 @@ SpatDataFrame SpatDataFrame::subset_rows(std::vector<size_t> range) {
 	}
 	for (size_t j=0; j < fv.size(); j++) {
 		out.fv[j].labels = fv[j].labels;
+		out.fv[j].ordered = fv[j].ordered;
 	}
 	for (size_t j=0; j < tv.size(); j++) {
 		out.tv[j].step = tv[j].step;
@@ -392,7 +401,7 @@ void SpatDataFrame::resize_cols(size_t n) {
 
 bool SpatDataFrame::remove_column(int i) {
 
-	if ((i < 0) | ((size_t)i > ncol())) {
+	if ((i < 0) || ((size_t)i >= ncol())) {
 		return false;
 	}
 	size_t dtype = itype[i];
@@ -612,224 +621,184 @@ bool SpatDataFrame::cbind(SpatDataFrame &x) {
 	return true;
 }
 
-bool SpatDataFrame::rbind(SpatDataFrame &x) {
 
-	size_t nr1 = nrow();
-	size_t nr2 = x.nrow();
-	size_t nc1 = ncol();
-	size_t nc2 = x.ncol();
-	std::vector<std::string> nms = names;
-	std::vector<std::string> xnms = x.names;
-
-	if (nc2 == nc1) {
-		bool same = true;
-		for (size_t i=0; i<nc2; i++) {
-			if ((nms[i] != xnms[i]) || (itype[i] != x.itype[i])) {
-				same = false;
-				break;
-			}
+// append the values of a factor. The levels do not need to be the same
+static void append_factor(SpatFactor &f, const SpatFactor &x) {
+	if (f.labels == x.labels) {
+		f.ordered = f.ordered && x.ordered;
+		f.v.insert(f.v.end(), x.v.begin(), x.v.end());
+		return;
+	}
+	if (f.labels.empty()) {
+		f.ordered = x.ordered;
+	} else if (!x.labels.empty()) {
+		f.ordered = false;
+	}
+	// zero is NA
+	std::vector<size_t> id(x.labels.size()+1, 0);
+	for (size_t i=0; i<x.labels.size(); i++) {
+		size_t j = std::find(f.labels.begin(), f.labels.end(), x.labels[i]) - f.labels.begin();
+		if (j == f.labels.size()) {
+			f.labels.push_back(x.labels[i]);
 		}
-		// the simplest case; no issue with duplicate names 
-		if (same) {
-			for (size_t i=0; i<nc2; i++) {
-				size_t j = iplace[i];
-				if (itype[i] == 0) {
-					dv[j].insert(dv[j].end(), x.dv[j].begin(), x.dv[j].end());
-				} else if (itype[i] == 1) {
-					iv[j].insert(iv[j].end(), x.iv[j].begin(), x.iv[j].end());
-				} else if (itype[i] == 2) {
-					sv[j].insert(sv[j].end(), x.sv[j].begin(), x.sv[j].end());
-				} else if (itype[i] == 3) {
-					bv[j].insert(bv[j].end(), x.bv[j].begin(), x.bv[j].end());
-				} else if (itype[i] == 4) {
-					tv[j].x.insert(tv[j].x.end(), x.tv[j].x.begin(), x.tv[j].x.end());
+		id[i+1] = j + 1;
+	}
+	f.v.reserve(f.v.size() + x.v.size());
+	for (size_t i=0; i<x.v.size(); i++) {
+		f.v.push_back(x.v[i] < id.size() ? id[x.v[i]] : 0);
+	}
+}
+
+
+// change the type of a column to 0 (double), 1 (long), or 2 (string)
+void SpatDataFrame::set_type(size_t i, size_t type) {
+	if ((i >= ncol()) || (itype[i] == type)) return;
+	std::vector<double> d;
+	std::vector<long> l;
+	std::vector<std::string> s;
+	if (type == 0) {
+		d = as_double(i);
+	} else if (type == 1) {
+		l = as_long(i);
+	} else if (type == 2) {
+		if (itype[i] == 0) {
+			const std::vector<double> &v = dv[iplace[i]];
+			s.reserve(v.size());
+			for (size_t j=0; j<v.size(); j++) {
+				if (std::isnan(v[j])) {
+					s.push_back(NAS);
 				} else {
-					//should check the levels, needs proper method
-					fv[j].v.insert(fv[j].v.end(), x.fv[j].v.begin(), x.fv[j].v.end());
-				}			
+					char buffer[40];
+					snprintf(buffer, sizeof(buffer), "%.15g", v[j]);
+					s.push_back(buffer);
+				}
+			}
+		} else {
+			s = as_string(i);
+		}
+	} else {
+		return;
+	}
+	if (hasError()) return;
+
+	size_t oldtype = itype[i];
+	size_t place = iplace[i];
+	if (oldtype == 0) {
+		dv.erase(dv.begin()+place);
+	} else if (oldtype == 1) {
+		iv.erase(iv.begin()+place);
+	} else if (oldtype == 2) {
+		sv.erase(sv.begin()+place);
+	} else if (oldtype == 3) {
+		bv.erase(bv.begin()+place);
+	} else if (oldtype == 4) {
+		tv.erase(tv.begin()+place);
+	} else {
+		fv.erase(fv.begin()+place);
+	}
+	// keep the order of the data the same as that of the columns (see remove_column)
+	size_t newplace = 0;
+	for (size_t j=0; j<ncol(); j++) {
+		if (j == i) continue;
+		if ((itype[j] == oldtype) && (iplace[j] > place)) {
+			iplace[j]--;
+		} else if (itype[j] == type) {
+			if (j < i) {
+				newplace++;
+			} else {
+				iplace[j]++;
 			}
 		}
 	}
+	itype[i] = type;
+	iplace[i] = newplace;
+	if (type == 0) {
+		dv.insert(dv.begin()+newplace, d);
+	} else if (type == 1) {
+		iv.insert(iv.begin()+newplace, l);
+	} else {
+		sv.insert(sv.begin()+newplace, s);
+	}
+}
 
+
+bool SpatDataFrame::rbind(SpatDataFrame &y) {
+
+	size_t nr1 = nrow();
+	size_t nr2 = y.nrow();
+
+	// a and b are the columns in this and in x, and must have the same type
+	auto append = [&](SpatDataFrame &x, size_t a, size_t b) {
+		size_t i = iplace[a];
+		size_t j = x.iplace[b];
+		if (itype[a] == 0) {
+			dv[i].insert(dv[i].end(), x.dv[j].begin(), x.dv[j].end());
+		} else if (itype[a] == 1) {
+			iv[i].insert(iv[i].end(), x.iv[j].begin(), x.iv[j].end());
+		} else if (itype[a] == 2) {
+			sv[i].insert(sv[i].end(), x.sv[j].begin(), x.sv[j].end());
+		} else if (itype[a] == 3) {
+			bv[i].insert(bv[i].end(), x.bv[j].begin(), x.bv[j].end());
+		} else if (itype[a] == 4) {
+			tv[i].x.insert(tv[i].x.end(), x.tv[j].x.begin(), x.tv[j].x.end());
+		} else {
+			append_factor(fv[i], x.fv[j]);
+		}
+	};
+
+	// the simplest case; no issue with duplicate names 
+	if ((names == y.names) && (itype == y.itype)) {
+		for (size_t i=0; i<ncol(); i++) {
+			append(y, i, i);
+		}
+		resize_rows(nr1 + nr2);
+		return true;
+	}
+
+	// the column types and names of "y" may need to change
+	SpatDataFrame x = y;
+	std::vector<std::string> nms = names;
+	std::vector<std::string> xnms = x.names;
 	make_unique_names(nms);
 	set_names(nms);
 	make_unique_names(xnms);
 	x.set_names(xnms);
+	nms = names;
+	xnms = x.names;
 
-
-// should check for duplicate names and warn
-
-//first add new columns
-	for (size_t i=0; i<nc2; i++) {
+	// first make sure that all columns exist and have a matching type
+	std::vector<size_t> cols(x.ncol());
+	for (size_t i=0; i<x.ncol(); i++) {
 		int j = where_in_vector(xnms[i], nms, false);
-		if (j < 0) { // not in df
-			size_t b = x.iplace[i];
+		if (j < 0) { // a new column
 			add_column(x.itype[i], xnms[i]);
-			if (x.itype[i] == 0) {
-				size_t a = dv.size()-1;
-				dv[a].resize(nr1, NAN);
-				dv[a].insert(dv[a].end(), x.dv[b].begin(), x.dv[b].end());
-			} else if (x.itype[i] == 1) {
-				size_t a = iv.size()-1;
-				iv[a].resize(nr1, NAL);
-				iv[a].insert(iv[a].end(), x.iv[b].begin(), x.iv[b].end());
-			} else if (x.itype[i] == 2) {
-				size_t a = sv.size()-1;
-				sv[a].resize(nr1, NAS);
-				sv[a].insert(sv[a].end(), x.sv[b].begin(), x.sv[b].end());
-			} else if (x.itype[i] == 3) {
-				size_t a = bv.size()-1;
-				bv[a].resize(nr1, 2);
-				bv[a].insert(bv[a].end(), x.bv[b].begin(), x.bv[b].end());
-			} else if (x.itype[i] == 4) {
-				size_t a = tv.size()-1;
-				tv[a].resize(nr1, NAT);
-				tv[a].x.insert(tv[a].x.end(), x.tv[b].x.begin(), x.tv[b].x.end());
-			} else {
-				size_t a = fv.size()-1;
-				fv[a].resize(nr1, 0);
-				fv[a].v.insert(fv[a].v.end(), x.fv[b].v.begin(), x.fv[b].v.end());
+			cols[i] = ncol() - 1;
+			if (x.itype[i] == 4) {
+				tv.back().step = x.tv[x.iplace[i]].step;
+				tv.back().zone = x.tv[x.iplace[i]].zone;
 			}
-		} else {
-			size_t a = iplace[j];
-			size_t b = x.iplace[i];
-			if (itype[j] == x.itype[i]) {
-				if (itype[j] == 0) {
-					dv[a].insert(dv[a].end(), x.dv[b].begin(), x.dv[b].end());
-				} else if (itype[j] == 1) {
-					iv[a].insert(iv[a].end(), x.iv[b].begin(), x.iv[b].end());
-				} else if (itype[j] == 2) {
-					sv[a].insert(sv[a].end(), x.sv[b].begin(), x.sv[b].end());
-				} else if (itype[j] == 3) {
-					bv[a].insert(bv[a].end(), x.bv[b].begin(), x.bv[b].end());
-				} else if (itype[j] == 4) {
-					tv[a].x.insert(tv[a].x.end(), x.tv[b].x.begin(), x.tv[b].x.end());
-				} else {
-					//should check the levels, needs proper method
-					fv[a].v.insert(fv[a].v.end(), x.fv[b].v.begin(), x.fv[b].v.end());
-				}
-			} else {
-				if (itype[j] == 2) {
-					sv[a].resize(nr1);
-					if (x.itype[i] == 0) {
-						for (size_t k=0; k<nr2; k++) {
-							if (x.dv[b][k]) {
-								sv[a].push_back(NAS);								
-							} else {
-								sv[a].push_back(std::to_string(x.dv[b][k]));
-							}
-						}
-					} else if (x.itype[i] == 1){
-						long longNA = NA<long>::value;
-						for (size_t k=0; k<nr2; k++) {
-							if (x.iv[b][k] == longNA) {
-								sv[a].push_back(NAS);
-							} else {
-								sv[a].push_back(std::to_string(x.iv[b][k]));
-							}
-						}
-					} else if (x.itype[i] == 3){
-						for (size_t k=0; k<nr2; k++) {
-							if (x.bv[b][k] == 0) {
-								sv[a].push_back("TRUE");
-							} else if (x.bv[b][k] == 1) {
-								sv[a].push_back("FALSE");
-							} else {
-								sv[a].push_back(NAS);
-							}
-						}
-					} else if (x.itype[i] == 4){
-						SpatTime_t timeNA = NA<SpatTime_t>::value;
-						for (size_t k=0; k<nr2; k++) {
-							if (x.tv[b].x[k] == timeNA) {
-								sv[a].push_back(NAS);
-							} else {
-								sv[a].push_back(std::to_string(x.tv[b].x[k]));								
-							}
-						}
-					} else { // 5
-						for (size_t k=0; k<nr2; k++) {
-							std::string s = x.fv[b].getLabel(k);
-							sv[a].push_back(s);
-						}
-					}
-				} else if (itype[j] == 0) {
-					dv[a].resize(nr1);
-					if (x.itype[i] == 1) {
-						for (size_t k=0; k<nr2; k++) {
-							dv[a].push_back(x.iv[b][k]);
-						}
-					} else if (x.itype[i] == 2) {
-						// could try to_double instead
-						// or make the whole thing string (2)
-						dv[a].resize(nr1 + nr2);
-					} else if (x.itype[i] == 3) {
-						for (size_t k=0; k<nr2; k++) {
-							if (x.bv[b][k] < 2) {
-								dv[a].push_back(x.bv[b][k]);
-							} else {
-								dv[a].push_back(NAN);
-							}
-						}
-					} else if (x.itype[i] == 4) {
-						for (size_t k=0; k<nr2; k++) {
-							dv[a].push_back(x.tv[b].x[k]);
-						}
-					} else {
-						for (size_t k=0; k<nr2; k++) {
-							dv[a].push_back(x.fv[b].v[k]);
-						}
-					}
-
-				} else if (itype[j] == 1) {
-					iv[a].resize(nr1);
-					long longNA = NA<long>::value;
-					if (x.itype[i] == 0) {
-						for (size_t k=0; k<nr2; k++) {
-							if (std::isnan(x.dv[b][k])) {
-								iv[a].push_back(longNA);
-							} else {
-								iv[a].push_back(x.dv[b][k]);
-							}
-						}
-					} else if (x.itype[i] == 3) {
-						for (size_t k=0; k<nr2; k++) {
-							if (x.bv[b][k] > 1) {
-								iv[a].push_back(longNA);
-							} else {
-								iv[a].push_back(x.bv[b][k]);
-							}
-						}
-					} else if (x.itype[i] == 5) {
-						for (size_t k=0; k<nr2; k++) {
-							if (x.fv[b].v[k] == 0) {
-								iv[a].push_back(longNA);
-							} else {
-								iv[a].push_back(x.fv[b].v[k]);
-							}
-						}
-					} else {
-						iv[a].resize(nr1 + nr2);
-					}
-				} else if (itype[j] == 3) {
-					if (x.itype[i] == 1) {
-						for (size_t k=0; k<nr2; k++) {
-							if (x.dv[b][k] == 0 || x.dv[b][k] == 1) {
-								bv[a].push_back(x.dv[b][k]);
-							} else {
-								bv[a].push_back(2);
-							}
-						}
-					} else {
-						bv[a].resize(nr1 + nr2);
-					}
-				} else if (itype[j] == 4) {
-					tv[a].resize(nr1 + nr2);
-				} else {
-					fv[a].resize(nr1 + nr2);					
-				}
-			}
+			continue;
 		}
+		cols[i] = j;
+		size_t t1 = itype[j];
+		size_t t2 = x.itype[i];
+		if (t1 == t2) continue;
+		// find a type that can represent both variables
+		size_t type;
+		if ((t1 == 2) || (t2 == 2) || (t1 == 5) || (t2 == 5)) {
+			type = 2;
+		} else if ((t1 == 0) || (t2 == 0) || (t1 == 4) || (t2 == 4)) {
+			type = 0;
+		} else {
+			type = 1;
+		}
+		set_type(j, type);
+		x.set_type(i, type);
+		if (hasError() || x.hasError()) return false;
+	}
+
+	for (size_t i=0; i<x.ncol(); i++) {
+		append(x, cols[i], i);
 	}
 
 	resize_rows(nr1 + nr2);
@@ -1088,7 +1057,7 @@ std::vector<std::string> SpatDataFrame::as_string(size_t v) {
 	out.reserve(nrow());
 	if (dt == "double") {
 		for (size_t i=0; i<nrow(); i++) {
-			out.push_back(double_to_string(dv[j][i]));
+			out.push_back(std::isnan(dv[j][i]) ? NAS : double_to_string(dv[j][i]));
 		}
 	} else if (dt == "long") {
 		long longNA = NA<long>::value;
@@ -1118,6 +1087,9 @@ std::vector<std::string> SpatDataFrame::as_string(size_t v) {
 		}
 	} else if (dt == "factor") {
 		out = fv[j].getLabels();
+		for (size_t i=0; i<out.size(); i++) {
+			if (fv[j].v[i] == 0) out[i] = NAS;
+		}
 	}
 	return out;
 }
@@ -1167,8 +1139,9 @@ std::vector<std::string> SpatDataFrame::one_string() {
 	out.reserve(n);
 	for (size_t i= 0; i<n; i++) {
 		std::string s = ss[0][i];
-		for (size_t j= 0; j<m; j++) {
-			s += ss[j][i];
+		for (size_t j= 1; j<m; j++) {
+			// with a separator, such that ("1", "11") is not the same as ("11", "1")
+			s += '\x1f' + ss[j][i];
 		}
 		out.push_back(s);
 	}

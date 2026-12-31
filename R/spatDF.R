@@ -1,13 +1,17 @@
 
 
+# NA_character_ would become "NA" in C++
+.string_NA <- function(x) {
+	x[is.na(x)] <- "____NA_+"
+	enc2utf8(x)
+}
+
 .makeSpatDF <- function(d) {
 	x <- methods::new("Rcpp_SpatDataFrame")
 	nms <- colnames(d)
 	for (i in 1:ncol(d)) {
 		if (inherits(d[[i]], "character")) {
-			s <- d[[i]]
-			s[is.na(s)] <- "____NA_+"
-			x$add_column_string(enc2utf8(s), nms[i])
+			x$add_column_string(.string_NA(d[[i]]), nms[i])
 		} else if (inherits(d[[i]], "integer")) {
 			v <- d[[i]]
 			# min long (should query what it is on the system?)
@@ -31,7 +35,7 @@
 		} else {
 			v <- try(as.character(d[[i]]))
 			if (!inherits(v, "try-error")) {
-				x$add_column_string(enc2utf8(v), nms[i])
+				x$add_column_string(.string_NA(v), nms[i])
 			}
 		}
 	}
@@ -54,7 +58,6 @@
 
 	s <- which(sapply(d, function(i) inherits(i, "character")))
 	for (i in s) {
-		d[[i]][d[[i]]=="NA"] <- NA
 		Encoding(d[[i]]) <- "UTF-8"
 	}
 	#ints <- which(x$itype == 1)

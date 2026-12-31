@@ -180,7 +180,7 @@ make_replace_index <- function(v, vmx, nreps, name="i") {
 .replace_cell <- function(x, i, k, value) {
 	bylyr = FALSE
 	if (!is.null(dim(value))) {
-		stopifnot(ncol(value) == nlyr(x))
+		stopifnot(ncol(value) == ifelse(is.na(k[1]), nlyr(x), length(k)))
 		bylyr <- TRUE
 		if (inherits(value, "data.frame")) {
 			value <- as.matrix(value)

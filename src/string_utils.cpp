@@ -219,17 +219,23 @@ std::vector<std::string> dbl2str(std::vector<double> d) {
 
 
 
+// not std::isspace because its result is not defined for negative values. That is, for
+// characters that are not ASCII, and these can be a part of a (multi-byte) UTF-8 character.
+static bool is_space(char ch) {
+	return (ch == ' ') || ((ch >= '\t') && (ch <= '\r'));
+}
+
 // trim from start (in place)
 void ltrim(std::string &s) {
-    s.erase(s.begin(), std::find_if(s.begin(), s.end(), [](int ch) {
-        return !std::isspace(ch);
+    s.erase(s.begin(), std::find_if(s.begin(), s.end(), [](char ch) {
+        return !is_space(ch);
     }));
 }
 
 // trim from end (in place)
 void rtrim(std::string &s) {
-    s.erase(std::find_if(s.rbegin(), s.rend(), [](int ch) {
-        return !std::isspace(ch);
+    s.erase(std::find_if(s.rbegin(), s.rend(), [](char ch) {
+        return !is_space(ch);
     }).base(), s.end());
 }
 
@@ -283,24 +289,26 @@ std::vector<size_t> order(const std::vector<T> &v) {
 
 
 void make_unique_names(std::vector<std::string> &s) {
-    std::vector<size_t> x = order(s);
-    std::sort(s.begin(), s.end());
-    std::vector<std::string> ss = s;
-    unsigned j = 1;
-    for (size_t i=1; i<s.size(); i++) {
-        if (s[i] == s[i-1]) {
-			if (j==1) {
-				ss[i-1] = s[i-1] + "_1";
+	std::vector<size_t> x = order(s);
+	// these cannot be used for a new name. For example, c("a", "a", "a_1")
+	std::set<std::string> used(s.begin(), s.end());
+	for (size_t i=0; i<x.size(); ) {
+		size_t j = i + 1;
+		while ((j < x.size()) && (s[x[j]] == s[x[i]])) j++;
+		if (j > (i+1)) {
+			const std::string name = s[x[i]];
+			size_t k = 1;
+			for (size_t m=i; m<j; m++) {
+				std::string nm = name + "_" + std::to_string(k++);
+				while (used.count(nm) > 0) {
+					nm = name + "_" + std::to_string(k++);
+				}
+				used.insert(nm);
+				s[x[m]] = nm;
 			}
-			j++;
-            ss[i] = s[i] + "_" + std::to_string(j);
-        } else {
-            j = 1;
-        }
-    }
-    for (size_t i=0; i<s.size(); i++) {
-        s[x[i]] = ss[i];
-    }
+		}
+		i = j;
+	}
 }
 
 

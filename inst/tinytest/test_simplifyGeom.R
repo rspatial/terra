@@ -90,3 +90,6 @@ expect_error(simplifyGeom(v, fraction=.1, preserveTopology=1))
 expect_error(simplifyGeom(v, preserveTopology=4))
 expect_error(simplifyGeom(v, preserveTopology=NA))
 expect_error(simplifyGeom(v, preserveTopology=1:2))
+
+## a small ring that changes direction should not disappear
+expect_equal(expanse(vect("POLYGON((500000 4649776,500001 4649776,500001 4649777,500000 4649777,500000 4649776))", crs="EPSG:32631"), transform=FALSE), 1)

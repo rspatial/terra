@@ -55,9 +55,9 @@
 
 write_tags <- function(tags, nc, varid, prefix="TAG_") {
 	if (NROW(tags) > 0) {
-		nms <- paste0(prefix, tags[,2])
+		nms <- paste0(prefix, tags$name)
 		for(i in 1:nrow(tags)) {
-			try(ncdf4::ncatt_put(nc, varid, nms[i], tags[i,3], prec="text"), silent=TRUE)
+			try(ncdf4::ncatt_put(nc, varid, nms[i], tags$value[i], prec="text"), silent=TRUE)
 		}
 	}
 }

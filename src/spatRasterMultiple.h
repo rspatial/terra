@@ -134,6 +134,7 @@ class SpatRasterCollection {
 		bool empty();
 		void resize(size_t n);
 		void push_back(SpatRaster r, std::string name);
+		void replace(size_t i, SpatRaster x, bool setname);
 		void erase(size_t i); 
 
 		void readBlock(SpatRaster &r, std::vector<std::vector<double>> &v, BlockSize bs, size_t i, std::vector<size_t> use, SpatOptions opt);

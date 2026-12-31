@@ -25,10 +25,13 @@ You can set arbitrary metadata to (layers of) a SpatRaster using "name=value", o
 
 \S4method{metags}{SpatRasterDataset}(x, dataset=NULL, name=NULL)
 
+\S4method{metags}{SpatRasterCollection}(x, dataset=NULL)<-value
+
+\S4method{metags}{SpatRasterCollection}(x, dataset=NULL, name=NULL)
 }
 
 \arguments{
-\item{x}{SpatRaster}
+\item{x}{SpatRaster, SpatRasterDataset, or SpatRasterCollection}
 \item{layer}{NULL, positive integer or character. If the value is NULL, the tags assigned or returned are for the SpatRaster. Otherwise for the layer number(s) or name(s)}
 \item{domain}{character. Only used if not specified by \code{value}. Use "" for the default domain. Depending on the file format used this may the only domain supported when writing files}
 \item{name}{character}
@@ -37,7 +40,7 @@ You can set arbitrary metadata to (layers of) a SpatRaster using "name=value", o
 }
 
 \value{
-SpatRaster (\code{metags<-}), or data.frame
+The same class as \code{x} (\code{metags<-}), or a data.frame with variables "name", "value" and "domain"
 }
 
 \examples{

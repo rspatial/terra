@@ -8,20 +8,29 @@ getCatIDs <- function(x, table, sender="%in%") {
 	if (nlyr(x) != 1) {
 		error(sender, "cannot match with multiple layers --- this should not happen, please report")
 	}
-	d <- cats(x)[[1]]
-	m <- stats::na.omit(match(table, d[,2]))
-	d[m,1]
+	# the active category; several IDs can have the same label
+	d <- levels(x)[[1]]
+	d[d[,2] %in% stats::na.omit(table), 1]
 }
 
 
 setMethod("match", signature(x="SpatRaster"),
 	function(x, table, nomatch=NA, incomparables=NULL) {
-		table <- unique(table)
 		if (is.character(table)) {
-			table <- getCatIDs(x, table, sender="match")
-			if (length(table) == 0) {
-				return(as.logical(x*0))
+			if (nlyr(x) > 1) {
+				return(rast(lapply(x, function(i) match(i, table, nomatch, incomparables))))
 			}
+			if (!is.factor(x)) {
+				error("match", "Can only match character values if x is categorical")
+			}
+			d <- levels(x)[[1]]
+			pos <- match(d[,2], table, nomatch, incomparables)
+			ids <- d[,1]
+			levels(x) <- NULL
+			return(app(x, function(i) {
+				j <- match(i, ids)
+				ifelse(is.na(j), as.integer(nomatch), pos[j])
+			}))
 		}
 		app(x, function(i) match(i, table, nomatch, incomparables))
 	}

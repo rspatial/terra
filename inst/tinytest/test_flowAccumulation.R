@@ -32,3 +32,14 @@ flowacc1 <- flowAccumulation(flowdir1)
 result <- (flowacc1==flowacc0) & (flowdir1==flowdir0)
 
 expect_equal(all(result[]),TRUE)
+
+## invalid input
+r <- rast(nrows=5, ncols=5)
+expect_error(flowAccumulation(r))
+expect_error(NIDP(r))
+expect_error(pitfinder(r))
+expect_error(flowDir(r))
+expect_error(watershed(r, cbind(0, 0)))
+r <- init(r, 1)
+expect_error(flowAccumulation(c(r, r)))
+expect_error(flowAccumulation(r, weight=rast(nrows=2, ncols=2, vals=1)))

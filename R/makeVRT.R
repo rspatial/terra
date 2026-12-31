@@ -43,15 +43,17 @@ makeVRT <- function(filename, nrow, ncol, nlyr=1, extent, xmin, ymin, xres, yres
 	fvrt <- paste0(filename, ".vrt")
 
 	if (missing(datatype)) {
-		bytes <- file.info(filename)$size / (3601 * 3601)
+		bytes <- file.info(filename)$size / (as.numeric(nrow) * ncol * nlyr)
 		if (bytes == 1) {
 			datatype <- "INT1U"
 		} else if (bytes == 2) {
-			datatype <- "INT2U"
+			datatype <- "INT2S"
 		} else if (bytes == 4) {
 			datatype <- "FLT4S"
 		} else if (bytes == 8) {
 			datatype <- "FLT8S"
+		} else {
+			stop("cannot guess the datatype")
 		}
 	}
 
@@ -59,6 +61,9 @@ makeVRT <- function(filename, nrow, ncol, nlyr=1, extent, xmin, ymin, xres, yres
 	datatype <- gd[1]
 	pixsize <- as.integer(gd[2])
 
+	# avoid integer overflow
+	nrow <- as.numeric(nrow)
+	ncol <- as.numeric(ncol)
 	if (bandorder[1] == "BIL") {
 		pixoff <- pixsize
 		lineoff <- pixsize * ncol * nlyr
@@ -70,40 +75,47 @@ makeVRT <- function(filename, nrow, ncol, nlyr=1, extent, xmin, ymin, xres, yres
 	} else if (bandorder[1] == "BIP") {
 		pixoff <- pixsize * nlyr
 		lineoff <- pixsize * ncol * nlyr
-		imgoff <- (1:nlyr)-1
+		imgoff <- ((1:nlyr)-1) * pixsize
 	} else {
 		stop("unknown bandorder")
 	}
 
 	stopifnot(byteorder[1] %in% c("LSB", "MSB"))
-	if (toptobottom[1]) { rotation <- 0 } else { rotation <- 180 }
-	res <- abs(c(xres, yres))
+	if (!toptobottom[1]) {
+		# start with the last line in the file
+		imgoff <- imgoff + (nrow-1) * lineoff
+		lineoff <- -lineoff
+	}
 	if (missing(extent)) {
+		res <- abs(c(xres, yres))
 		if (xycenter) {
 			xmin <- xmin - res[1]/2
 			ymin <- ymin - res[2]/2
 		}
 		ymax <- ymin + nrow * res[2]
 	} else {
-		xmin <- xmin(extent)
-		ymax <- ymax(extent)
+		e <- as.vector(ext(extent))
+		res <- c((e[2] - e[1]) / ncol, (e[4] - e[3]) / nrow)
+		xmin <- e[1]
+		ymax <- e[4]
 	}
 
 	f <- file(fvrt, "w")
 	cat('<VRTDataset rasterXSize="', ncol, '" rasterYSize="', nrow, '">\n' , sep = "", file = f)
-	cat('<GeoTransform>', xmin, ', ', res[1], ', ', rotation, ', ', ymax, ', ', 0.0, ', ', -1*res[2], '</GeoTransform>\n', sep = "", file = f)
+	gt <- format(c(xmin, res[1], 0, ymax, 0, -1*res[2]), digits=15, trim=TRUE)
+	cat('<GeoTransform>', paste(gt, collapse=', '), '</GeoTransform>\n', sep = "", file = f)
 
 	if (! is.na(crs) ) {
 		cat('<SRS>', crs ,'</SRS>\n', sep = "", file = f)
 	}
 
-	for (i in nlyr) {
+	for (i in 1:nlyr) {
 		cat('\t<VRTRasterBand dataType="', datatype, '" band="', i, '" subClass="VRTRawRasterBand">\n', sep = "" , file = f)
 		cat('\t\t<Description>', lyrnms[i], '</Description>\n', sep = "", file = f)
 		cat('\t\t<SourceFilename relativetoVRT="1">', basename(filename), '</SourceFilename>\n', sep = "", file = f)
-		cat('\t\t<ImageOffset>', imgoff[i], '</ImageOffset>\n', sep = "", file = f)
-		cat('\t\t<PixelOffset>', pixoff, '</PixelOffset>\n', sep = "", file = f)
-		cat('\t\t<LineOffset>', lineoff, '</LineOffset>\n', sep = "", file = f)
+		cat('\t\t<ImageOffset>', format(imgoff[i], scientific=FALSE), '</ImageOffset>\n', sep = "", file = f)
+		cat('\t\t<PixelOffset>', format(pixoff, scientific=FALSE), '</PixelOffset>\n', sep = "", file = f)
+		cat('\t\t<LineOffset>', format(lineoff, scientific=FALSE), '</LineOffset>\n', sep = "", file = f)
 		cat('\t\t<ByteOrder>', byteorder, '</ByteOrder>\n', sep = "", file = f)
 		if (!is.na(NAflag)) {
 			cat('\t\t<NoDataValue>', NAflag, '</NoDataValue>\n', sep = "", file = f)

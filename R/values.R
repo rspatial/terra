@@ -245,7 +245,7 @@ setMethod("setValues", signature("SpatRaster"),
 			names(y) <- names(x)
 		}
 		if (set_coltab) {
-			coltab(y) <- fv
+			coltab(y) <- data.frame(value=seq_along(fv), col=fv)
 		} else if (is.logical(values)) {
 			if (!all(is.na(values))) y@pntr$setValueType(3)
 		} else if (is.integer(values)) {

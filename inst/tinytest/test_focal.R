@@ -148,3 +148,12 @@ for (fun in list(focalReg, function(x, ...) focalPairs(x, fun="pearson", ...))) 
 	y <- try(fun(x[[1:2]], w=3, filename=f, overwrite=TRUE), silent=TRUE)
 	expect_true(inherits(y, "SpatRaster"))
 }
+
+# d/res is not affected by floating point imprecision (0.3/0.1 < 3)
+r <- rast(nrows=10, ncols=10, xmin=0, xmax=1, ymin=0, ymax=1, crs="local")
+r1 <- rast(nrows=10, ncols=10, xmin=0, xmax=10, ymin=0, ymax=10, crs="local")
+for (i in 1:9) {
+	for (type in c("rectangle", "circle")) {
+		expect_equal(focalMat(r, i/10, type), focalMat(r1, i, type), info=paste(type, i))
+	}
+}

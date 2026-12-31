@@ -111,3 +111,25 @@ expect_equal(as.vector(values(as.numeric(kc, 1)))[1:4], c(1,2,NA,3))
 x <- catalyze(c(a, k3, k))
 expect_equal(nlyr(x), 5)
 expect_equivalent(as.matrix(values(x)[1:4,]), cbind(1:4, 1:4, 5:8, 1:4, c(1,2,3,1)))
+
+## matching labels: active category, labels that are used more than once, and "NA" as text
+x <- rast(nrows=2, ncols=3, vals=c(1:3, 3, 2, NA))
+levels(x) <- data.frame(id=1:3, a=c("p", "NA", "r"), b=c("u", "v", "u"))
+expect_equal(cats(x)[[1]]$a, c("p", "NA", "r"))
+expect_equal(as.vector(values(x == "p")), c(TRUE, FALSE, FALSE, FALSE, FALSE, NA))
+activeCat(x) <- 2
+expect_equal(as.vector(values(x == "u")), c(TRUE, FALSE, TRUE, TRUE, FALSE, NA))
+expect_equal(as.vector(values(x %in% "v")), c(FALSE, TRUE, FALSE, FALSE, TRUE, FALSE))
+expect_equal(as.vector(values(match(x, c("z", "v", "u")))), c(3, 2, 3, 3, 2, NA))
+expect_equal(as.vector(values(match(as.numeric(x*1), c(1, 1, 3)))), c(1, NA, 3, 3, NA, NA))
+
+## colors
+r <- rast(nrows=2, ncols=2, vals=0:3)
+coltab(r) <- c("red", "blue")
+expect_equivalent(coltab(r)[[1]], data.frame(0:1, c(255, 0), 0, c(0, 255), 255))
+values(r) <- c("#FF0000", "#00FF00", "#0000FF", "#FF0000")
+expect_equivalent(values(colorize(r, "rgb")), rbind(c(255,0,0), c(0,255,0), c(0,0,255), c(255,0,0)))
+
+x <- rast(nrows=1, ncols=2, vals=1:2)
+levels(x) <- data.frame(id=1:2, x=c("a", NA))
+expect_equal(levels(concats(x, x))[[1]][,2], c("a_a", "a_NA", "NA_a", "NA_NA"))

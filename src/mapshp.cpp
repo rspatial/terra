@@ -4224,6 +4224,7 @@ Bounds ringBounds(const ArcCollection& arcs, const Part& ring) {
   return b;
 }
 
+// Positive if the ring is clockwise, so that a ring that has flipped is not counted
 double ringArea(const ArcCollection& arcs, const Part& ring) {
   std::vector<double> xs;
   std::vector<double> ys;
@@ -4236,10 +4237,10 @@ double ringArea(const ArcCollection& arcs, const Part& ring) {
   double sum = 0;
   for (int i = 0; i < n; i++) {
     const int j = (i + 1) % n;
-    sum += xs[static_cast<std::size_t>(i)] * ys[static_cast<std::size_t>(j)] -
-           xs[static_cast<std::size_t>(j)] * ys[static_cast<std::size_t>(i)];
+    sum += (xs[static_cast<std::size_t>(j)] - xs[0]) * (ys[static_cast<std::size_t>(i)] - ys[0]) -
+           (xs[static_cast<std::size_t>(i)] - xs[0]) * (ys[static_cast<std::size_t>(j)] - ys[0]);
   }
-  return std::abs(sum) * 0.5;
+  return sum * 0.5;
 }
 
 int lockMaxThreshold(ArcCollection& arcs, const Part& ring) {

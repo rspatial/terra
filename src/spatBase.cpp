@@ -524,6 +524,8 @@ bool SpatCategories::concatenate(SpatCategories &x) {
 	std::vector<long> xids = x.d.getI(0);
 	std::vector<std::string> labs = d.as_string(index);
 	std::vector<std::string> xlabs = x.d.as_string(x.index);
+	for (std::string &s : labs) if (s == d.NAS) s = "NA";
+	for (std::string &s : xlabs) if (s == d.NAS) s = "NA";
 	size_t n = ids.size() * xids.size();
 	std::vector<long> id1, id2;
 	std::vector<std::string> news;

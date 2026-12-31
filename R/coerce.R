@@ -216,7 +216,11 @@ setMethod("as.raster", signature(x="SpatRaster"),
 		x <- spatSample(x, maxcell, method="regular", as.raster=TRUE, warn=FALSE)
 		x <- as.matrix(x, wide=TRUE)
 		r <- range(x, na.rm=TRUE)
-		x <- (x - r[1])/ (r[2] - r[1])
+		if (isTRUE(r[2] > r[1])) {
+			x <- (x - r[1])/ (r[2] - r[1])
+		} else {
+			x <- x - r[1]
+		}
 		x <- round(x * (length(col)-1) + 1)
 		x[] <- col[x]
 		as.raster(x)
@@ -229,7 +233,7 @@ setMethod("as.raster", signature(x="SpatRaster"),
 	x <- spatSample(x, size=maxcells, method="regular", as.raster=TRUE, warn=FALSE)
 	X <- xFromCol(x, 1:ncol(x))
 	Y <- yFromRow(x, nrow(x):1)
-	Z <- t(as.matrix(x, wide=TRUE)[nrow(x):1,])
+	Z <- t(as.matrix(x, wide=TRUE)[nrow(x):1, , drop=FALSE])
 	list(x=X, y=Y, z=Z)
 }
 

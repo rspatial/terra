@@ -75,7 +75,7 @@ setMethod("vect", signature(x="character"),
 		if (what != "") what <- match.arg(trimws(tolower(what)), c("geoms", "attributes"))
 
 		s <- substr(x[1], 1, 5)
-		if (s %in% c("POINT", "MULTI", "LINES", "POLYG", "EMPTY")) {
+		if (s %in% c("POINT", "MULTI", "LINES", "POLYG", "EMPTY") && (!file.exists(x[1]))) {
 			p <- methods::new("SpatVector")
 	#		if (all(grepl("\\(", x) & grepl("\\)", x))) {
 			p@pntr <- SpatVector$new(gsub("\n", "", x))
@@ -339,9 +339,8 @@ setReplaceMethod("[[", c("SpatVector", "character"),
 				values(x) <- d
 				return(x)
 			} else {
-				values(x) <- NA
-				#error("[[<-,SpatVector", "cannot use an empty value")
-				return(x)
+				# do not affect the other variables
+				value <- NA
 			}
 		}
 		if (inherits(value, "data.frame")) {
@@ -382,7 +381,7 @@ setReplaceMethod("[[", c("SpatVector", "character"),
 				v <- .makeSpatFactor(value)
 				ok <- x@pntr$add_column_factor(v, name)
 			} else if (inherits(value, "character")) {
-				ok <- x@pntr$add_column_string(enc2utf8(value), name)
+				ok <- x@pntr$add_column_string(.string_NA(value), name)
 			} else if (inherits(value, "integer")) {
 				# min long (should query what it is on the system?)
 				value[is.na(value)] <- -2147483648
@@ -402,7 +401,7 @@ setReplaceMethod("[[", c("SpatVector", "character"),
 			} else {
 				v <- try(as.character(value))
 				if (!inherits(v, "try-error")) {
-					ok <- x@pntr$add_column_string(enc2utf8(v), name)
+					ok <- x@pntr$add_column_string(.string_NA(v), name)
 				} else {
 					ok <- FALSE
 				}
@@ -479,13 +478,13 @@ setMethod("vect", signature(x="data.frame"),
 					if (sum(test) == 1) {
 						m <- m[test, ]
 						geom <- names(x)[m]
-						lonlat <- which(test) < 6
+						lonlat <- which(test) < 16
 					} else if (sum(test) == 0) {
-						lon <- which(sapply(nms, function(n) grepl(n, "longitude")))
-						lat <- which(sapply(nms, function(n) grepl(n, "latitude")))
+						lon <- which(sapply(nms, function(n) grepl(n, "longitude", fixed=TRUE)))
+						lat <- which(sapply(nms, function(n) grepl(n, "latitude", fixed=TRUE)))
 						if ((length(lon) == 0) && (length(lat) == 0)) {
-							lon <- which(sapply(nms, function(n) grepl(n, "lon")))
-							lat <- which(sapply(nms, function(n) grepl(n, "lat")))
+							lon <- which(sapply(nms, function(n) grepl(n, "lon", fixed=TRUE)))
+							lat <- which(sapply(nms, function(n) grepl(n, "lat", fixed=TRUE)))
 						}
 						if ((length(lon) == 1) && (length(lat) == 1)) {
 							geom <- names(x)[c(lon, lat)]
@@ -610,7 +609,7 @@ setMethod("query", signature(x="SpatVectorProxy"),
 			if (!all(vars %in% nms)) {
 				error("query", "not all vars are variable names")
 			}
-			vars <- paste(vars, collapse=", ")
+			vars <- paste0("\"", vars, "\"", collapse=", ")
 		}
 
 		if (!is.null(sql)) {
@@ -630,11 +629,11 @@ setMethod("query", signature(x="SpatVectorProxy"),
 					qy <- paste(qy, "OFFSET", format(start, scientific=FALSE))
 				} else {
 					n <- min(n, nr-start)
-					qy <- paste(qy, "LIMIT", n, "OFFSET", format(start, scientific=FALSE))
+					qy <- paste(qy, "LIMIT", format(n, scientific=FALSE), "OFFSET", format(start, scientific=FALSE))
 				}
 			} else if (n < nr) {
 				n <- min(n, nr)
-				qy <- paste(qy, "LIMIT", n)
+				qy <- paste(qy, "LIMIT", format(n, scientific=FALSE))
 			}
 		}
 		

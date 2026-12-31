@@ -46,12 +46,9 @@ parse_tags <- function(value, domain) {
 			value <- cbind(names(value), value)	
 		} else {	
 			
-			val <- strsplit(value, "=")
-			i <- sapply(val, length) == 1
-			if (sum(i) > 0) {
-				j <- which(i)
-				for (i in j) val[[i]] <- c(val[[i]], "")
-			}
+			# split at the first "=", there can be more in the value
+			val <- regmatches(value, regexpr("=", value), invert=TRUE)
+			val <- lapply(val, function(i) if (length(i) == 1) c(i, "") else i)
 			i <- sapply(val, length) == 2
 			val <- do.call(rbind, val[i])
 
@@ -91,6 +88,7 @@ setMethod("metags<-", signature(x="SpatRaster"),
 			} else {
 				value <- metags(x)[, c(3,1:2)]
 			}
+			if (NROW(value) == 0) return(x)
 			value[,3] <- ""
 			#value[is.na(value)] <- ""
 		} else {
@@ -114,66 +112,61 @@ setMethod("metags<-", signature(x="SpatRaster"),
 
 
 
+.get_multi_tags <- function(x, name) {
+	out <- do.call(cbind, x@pntr$getTags())
+	if (is.null(out)) return(out)
+	colnames(out) <- c("domain", "name", "value")
+	out <- data.frame(out)
+	if (!is.null(name)) {
+		out <- out[out$name == name, ]
+	}
+	out[, c(2,3,1)]
+}
+
+.set_multi_tags <- function(x, dataset, value) {
+	x@pntr <- x@pntr$deepcopy()
+	if (!is.null(dataset)) {
+		if (is.character(dataset)) dataset <- match(dataset, names(x))
+		if (any(is.na(dataset)) || any(dataset < 1) || any(dataset > length(x))) {
+			error("metags<-", "invalid dataset")
+		}
+		for (i in dataset) {
+			y <- x[i]
+			metags(y) <- value
+			x@pntr$replace(i-1, y@pntr, FALSE)
+		}
+		return(messages(x, "metags<-"))
+	}
+	if (is.null(value)) {
+		value <- .get_multi_tags(x, NULL)
+		if (NROW(value) == 0) return(x)
+		value <- as.matrix(value[, c(3,1:2)])
+		value[,3] <- ""
+	} else {
+		value <- parse_tags(value, "")
+	}
+	for (i in seq_len(NROW(value))) {
+		# name, value, domain
+		x@pntr$addTag(value[i,2], value[i,3], value[i,1])
+	}
+	x
+}
+
+
 setMethod("metags", signature(x="SpatRasterDataset"),
 	function(x, dataset=NULL, name=NULL) {
 		if (!is.null(dataset)) {
-			if (is.character(dataset)) layer = match(dataset, names(x))		
-			return(metags(x[[dataset]], name=name))
+			metags(x[dataset], name=name)
 		} else {
-			v <- x@pntr$getTags()
-			m <- matrix(v, ncol=2, byrow=TRUE, dimnames = list(NULL, c("name", "value")))
-			out <- m[,2]
-			names(out) <- m[,1]
-			if (!is.null(name)) {
-				out <- out[name]
-			} 
+			.get_multi_tags(x, name)
 		}
-		out
 	}
 )
 
 
 setMethod("metags<-", signature(x="SpatRasterDataset"),
 	function(x, ..., dataset=NULL, value) {
-		if (is.null(value)) {
-			if (!is.null(dataset)) {
-				if (is.character(dataset)) layer = match(dataset, names(x))		
-				value <- matrix(x[[dataset]]@pntr$getTags(), ncol=2, byrow=TRUE)
-			} else {
-				value <- matrix(x@pntr$getTags(), ncol=2, byrow=TRUE)
-			}
-			value[,2] <- ""
-			value[is.na(value)] <- ""
-		} else if (NCOL(value) == 1) {
-			if (!is.null(names(value)) && (!any(grepl("=", value)))) {
-				value <- cbind(names(value), value)	
-			} else {	
-				value <- strsplit(value, "=")
-				i <- sapply(value, length) == 1
-				if (length(i) > 0) {
-					j <- which(i)
-					for (i in j) value[[i]] <- c(value[[i]], "")
-				}
-				i <- sapply(value, length) == 2
-				value <- do.call(rbind, value[i])
-			}
-		} else if (NCOL(value) != 2) {
-			error("metags<-", "expecting a vector with 'name=value' or a two column matrix")
-		}
-		value[is.na(value[,2]), 2] <- ""
-		value <- na.omit(value)
-		x@pntr <- x@pntr$deepcopy()
-		if (NROW(value) > 0) {
-			if (!is.null(dataset)) {
-				if (is.character(dataset)) layer = match(dataset, names(x))		
-				x[[dataset]]@pntr$addTag(value[,1], value[,2])
-			} else {
-				sapply(1:nrow(value), function(i) {
-						x@pntr$addTag(value[i,1], value[i,2])
-					})
-			}
-		}
-		x
+		.set_multi_tags(x, dataset, value)
 	}
 )
 
@@ -181,60 +174,17 @@ setMethod("metags<-", signature(x="SpatRasterDataset"),
 setMethod("metags", signature(x="SpatRasterCollection"),
 	function(x, dataset=NULL, name=NULL) {
 		if (!is.null(dataset)) {
-			return(metags(x[[dataset]], name=name))
+			if (is.character(dataset)) dataset <- match(dataset, names(x))
+			metags(x[dataset], name=name)
 		} else {
-			v <- x@pntr$getTags()
-			m <- matrix(v, ncol=2, byrow=TRUE, dimnames = list(NULL, c("name", "value")))
-			out <- m[,2]
-			names(out) <- m[,1]
-			if (!is.null(name)) {
-				out <- out[name]
-			} 
+			.get_multi_tags(x, name)
 		}
-		out
 	}
 )
 
 
 setMethod("metags<-", signature(x="SpatRasterCollection"),
 	function(x, ..., dataset=NULL, value) {
-		if (is.null(value)) {
-			if (!is.null(dataset)) {
-				value <- matrix(x[[dataset]]@pntr$getTags(), ncol=2, byrow=TRUE)
-			} else {
-				value <- matrix(x@pntr$getTags(), ncol=2, byrow=TRUE)
-			}
-			value[,2] <- ""
-			value[is.na(value)] <- ""
-		} else if (NCOL(value) == 1) {
-			if (!is.null(names(value)) && (!any(grepl("=", value)))) {
-				value <- cbind(names(value), value)	
-			} else {	
-				value <- strsplit(value, "=")
-				i <- sapply(value, length) == 1
-				if (length(i) > 0) {
-					j <- which(i)
-					for (i in j) value[[i]] <- c(value[[i]], "")
-				}
-				i <- sapply(value, length) == 2
-				value <- do.call(rbind, value[i])
-			}
-		} else if (NCOL(value) != 2) {
-			error("metags<-", "expecting a vector with 'name=value' or a two column matrix")
-		}
-		value[is.na(value[,2]), 2] <- ""
-		value <- na.omit(value)
-		x@pntr <- x@pntr$deepcopy()
-		if (NROW(value) > 0) {
-			if (!is.null(dataset)) {
-				x[[dataset]]@pntr$addTag(value[,1], value[,2])
-			} else {
-				sapply(1:nrow(value), function(i) {
-						x@pntr$addTag(value[i,1], value[i,2])
-					})
-			}
-		}
-		x
+		.set_multi_tags(x, dataset, value)
 	}
 )
-

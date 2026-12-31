@@ -924,7 +924,7 @@ setMethod("project", signature(x="SpatVector"),
 					warn("project", "pipeline output crs does not match (crs(y))")
 				}
 			}
-			if (crs(px) != crs(x)) {
+			if ((!is.null(px)) && (crs(px) != crs(x))) {
 				warn("project", "pipeline input crs does not match (crs(x))")			
 			}
 		} else if (!inherits(pipeline, "character")) {
@@ -958,9 +958,13 @@ setMethod("project", signature(x="SpatVector"),
 
 
 setMethod("project", signature(x="SpatVectorCollection"),
-	function(x, y, partial=FALSE, pipeline=NULL, transOpts=NULL)  {
-		x <- lapply(x, function(v) project(v, y, partial=partial, pipeline=pipeline, transOpts=transOpts))
-		svc(x)
+	function(x, y, partial=FALSE, pipeline="", transOpts=NULL)  {
+		if (is.null(pipeline)) pipeline <- ""
+		nms <- names(x)
+		x <- lapply(as.list(x), function(v) project(v, y, partial=partial, pipeline=pipeline, transOpts=transOpts))
+		x <- svc(x)
+		names(x) <- nms
+		x
 	}
 )
 
@@ -1149,12 +1153,17 @@ setMethod("rotate", signature(x="SpatVector"),
 		# points cannot be split
 		if (split && (geomtype(x) != "points")) {
 			e <- ext(x)
-			if ((longitude < e$xmin) || (longitude > e$xmax)) {
-				if (left) {
-					return(shift(x, -360))
-				} else {
-					return(shift(x, 360))
+			if ((longitude <= e$xmin) || (longitude >= e$xmax)) {
+				# all geometries are on the same side
+				if (left && (longitude <= e$xmin)) {
+					x <- shift(x, -360)
+				} else if ((!left) && (longitude >= e$xmax)) {
+					x <- shift(x, 360)
 				}
+				if (normalize) {
+					x <- normalize.longitude(x)
+				}
+				return(x)
 			}
 			e <- as.vector(floor(e) + 1)
 			ew <- ext(c(e[1], longitude, e[3:4]))

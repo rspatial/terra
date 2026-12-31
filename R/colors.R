@@ -34,7 +34,8 @@ setMethod ("coltab<-" , "SpatRaster",
 					next
 				}
 				if (inherits(value[[i]], "character")) {
-					value[[i]] <- data.frame(t(grDevices::col2rgb(value[[i]], alpha=TRUE)), stringsAsFactors=FALSE)
+					# the first color is for value 0
+					value[[i]] <- data.frame(values=seq_along(value[[i]])-1, t(grDevices::col2rgb(value[[i]], alpha=TRUE)), stringsAsFactors=FALSE)
 				} else if (inherits(value[[i]], "matrix")) {
 					value[[i]] <- data.frame(value[[i]])
 				}
@@ -69,7 +70,8 @@ setMethod ("coltab<-" , "SpatRaster",
 			}
 
 			if (inherits(value, "character")) {
-				value <- data.frame(t(grDevices::col2rgb(value, alpha=TRUE)), stringsAsFactors=FALSE)
+				# the first color is for value 0
+				value <- data.frame(values=seq_along(value)-1, t(grDevices::col2rgb(value, alpha=TRUE)), stringsAsFactors=FALSE)
 			} else if (inherits(value, "matrix")) {
 				value <- data.frame(value)
 			}

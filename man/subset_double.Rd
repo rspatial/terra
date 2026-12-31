@@ -10,6 +10,8 @@
 
 \alias{[[,SpatRasterDataset,ANY,ANY-method}
 
+\alias{[[,SpatRasterCollection,ANY,missing-method}
+
 \alias{[[,SpatVector,numeric,missing-method}
 \alias{[[,SpatVector,logical,missing-method}
 \alias{[[,SpatVector,character,missing-method}

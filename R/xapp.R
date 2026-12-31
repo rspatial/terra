@@ -31,7 +31,7 @@ function(x, y, fun, ..., filename="", overwrite=FALSE, wopt=list())  {
 		error("xapp", "'fun' returns a list (should be numeric or matrix)")
 	}
 	trans <- FALSE
-	if (NCOL(test) > 1) {
+	if (is.matrix(test)) {
 		if (ncol(test) == ntest) {
 			nlyr(out) <- nrow(test)
 			trans <- TRUE

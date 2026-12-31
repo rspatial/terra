@@ -364,6 +364,9 @@ setMethod ("as.numeric", "SpatRaster",
 		if (!any(is.factor(x))) {
 			x <- deepcopy(x)
 			x@pntr$setValueType(0)
+			if (filename != "") {
+				x <- writeRaster(x, filename, ...)
+			}
 			return(x)
 		}
 		if (nlyr(x) > 1) {
@@ -465,7 +468,12 @@ catLayer <- function(x, index, ...) {
 setMethod("catalyze", "SpatRaster",
 	function(x, filename="", ...) {
 		if (nlyr(x) > 1) {
-			if (!any(is.factor(x))) return(x)
+			if (!any(is.factor(x))) {
+				if (filename != "") {
+					x <- writeRaster(x, filename, ...)
+				}
+				return(x)
+			}
 			# the layers may have different categories, and they may not be categorical
 			x <- rast(lapply(1:nlyr(x), function(i) catalyze(x[[i]])))
 			if (filename != "") {

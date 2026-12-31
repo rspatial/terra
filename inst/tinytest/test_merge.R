@@ -61,3 +61,34 @@ expect_equal(dim(m_mem), dim(m_file))
 expect_equal(minmax(m_mem)[1,], minmax(m_file)[1,])
 expect_equal(minmax(m_mem)[2,], minmax(m_file)[2,])
 unlink(c(f312, f76))
+
+## resample, origin, and rasters without values
+a <- rast(nrows=4, ncols=4, xmin=0, xmax=4, ymin=0, ymax=4, crs="EPSG:32631", vals=1)
+b <- rast(nrows=8, ncols=8, xmin=4, xmax=8, ymin=0, ymax=4, crs="EPSG:32631", vals=3)
+s <- sprc(a, b)
+expect_warning(m <- mosaic(s, resample=TRUE))
+expect_equal(dim(m), c(4, 8, 1))
+expect_equal(global(m, "sum")[1,1], 64)
+# the input is not changed
+expect_equal(ncol(s[2]), 8)
+expect_error(mosaic(s))
+expect_warning(mosaic(a, shift(a, 4.4)))
+
+e <- rast(shift(a, 4))
+for (algo in 1:3) {
+	expect_equal(global(merge(a, e, algo=algo), "sum", na.rm=TRUE)[1,1], 16)
+	expect_equal(global(merge(e, a, algo=algo), "sum", na.rm=TRUE)[1,1], 16)
+}
+
+# algo 3 with rasters that are not the same as the file
+f <- tempfile(fileext=".tif")
+a <- writeRaster(rast(a, nlyrs=2, vals=1:32), f)
+for (algo in 1:3) {
+	m <- merge(a[[2]], shift(a[[2]], 4), algo=algo)
+	expect_equal(as.vector(ext(m)), c(xmin=0, xmax=8, ymin=0, ymax=4))
+	expect_equal(global(m, "sum")[1,1], 2 * sum(17:32))
+}
+w <- a
+window(w) <- ext(0, 2, 0, 4)
+expect_equal(values(merge(w, shift(a, 4), algo=3)), values(merge(w, shift(a, 4), algo=2)))
+unlink(f)

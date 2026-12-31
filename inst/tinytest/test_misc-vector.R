@@ -248,3 +248,86 @@ expect_equal(query(vp, start=3, n=2)$ID_2, v$ID_2[3:4])
 expect_equal(query(vp, start=2, n=2, where="ID_1 = 2")$ID_2, v$ID_2[v$ID_1==2][2:3])
 expect_equal(names(query(vp, vars=names(v))), names(v))
 expect_equal(rownames(quantile(v)), c("0%", "25%", "50%", "75%", "100%"))
+
+## rbind with factors that have different levels, and with variables of a different type
+mk <- function(...) {
+	v <- vect(cbind(1:3, 1:3))
+	values(v) <- data.frame(...)
+	v
+}
+f1 <- factor(c("b", "c", NA))
+f2 <- factor(c("a", NA, "b"))
+x <- rbind(mk(f=f1), mk(f=f2))$f
+expect_true(is.factor(x))
+expect_equal(as.character(x), c("b", "c", NA, "a", NA, "b"))
+tm <- as.Date(c("2020-01-02", NA, "2021-02-03"))
+num <- c(1.5, NA, 1e-9)
+int <- c(1L, NA, 3L)
+chr <- c("x", NA, "NA")
+lgl <- c(TRUE, FALSE, NA)
+expect_equal(rbind(mk(q=1:3, x=num), mk(x=int, q=4:6)), rbind(mk(q=1:3, x=num), mk(q=4:6, x=as.numeric(int))), check.attributes=FALSE)
+expect_equal(rbind(mk(q=1:3, x=int), mk(x=num, q=4:6))$x, c(1, NA, 3, num))
+expect_equal(rbind(mk(q=1:3, x=chr), mk(x=num, q=4:6))$x, c(chr, "1.5", NA, "1e-09"))
+expect_equal(rbind(mk(q=1:3, x=num), mk(x=chr, q=4:6))$x, c("1.5", NA, "1e-09", chr))
+expect_equal(rbind(mk(q=1:3, x=chr), mk(x=lgl, q=4:6))$x, c(chr, "TRUE", "FALSE", NA))
+expect_equal(rbind(mk(q=1:3, x=lgl), mk(x=int, q=4:6))$x, c(1, 0, NA, int))
+expect_equal(rbind(mk(q=1:3, x=chr), mk(x=f1, q=4:6))$x, c(chr, "b", "c", NA))
+x <- rbind(mk(q=1:3), mk(x=tm, f=f1, q=4:6))
+expect_equal(x$x, c(tm[c(2,2,2)], tm))
+expect_equal(as.character(x$f), c(NA, NA, NA, "b", "c", NA))
+expect_equal(x$q, 1:6)
+
+## text that is "NA" is not a missing value, and NA_integer_ is
+v <- mk(iso=chr, i=int, o=factor(c("lo", "hi", NA), levels=c("lo", "hi"), ordered=TRUE))
+expect_equal(v$iso, chr)
+expect_true(is.ordered(v[1:2]$o))
+expect_equal(values(disagg(v)), values(v))
+r <- rast(ext(0, 4, 0, 4), res=1)
+expect_equal(unique(rasterize(v, r, "i"))[,1], c(1, 3))
+expect_equal(levels(rasterize(mk(s=c("a", NA, "b")), r, "s"))[[1]][,2], c("a", "b"))
+
+## replace with a zero-length vector does not affect the other variables
+v$i <- integer(0)
+expect_equal(v$iso, chr)
+expect_true(all(is.na(v$i)))
+
+## names are unique
+names(v) <- c("a", "a", "a_1")
+expect_equal(length(unique(names(v))), 3)
+
+## a file name that starts with a WKT keyword
+d <- tempfile()
+dir.create(d)
+owd <- setwd(d)
+writeVector(mk(a=1:3), "POINTS.gpkg")
+expect_equal(nrow(vect("POINTS.gpkg")), 3)
+setwd(owd)
+unlink(d, recursive=TRUE)
+
+## rotate with all geometries on one side of the longitude
+v <- vect(ext(170, 190, 0, 10), crs="lonlat")
+expect_equal(as.vector(ext(rotate(v, 0, left=FALSE)))[1:2], c(xmin=170, xmax=190))
+expect_equal(as.vector(ext(rotate(v, 0, left=TRUE)))[1:2], c(xmin=-190, xmax=-170))
+
+## split keeps the crs
+p <- vect("POLYGON((0 0,0 1,1 1,1 0,0 0))", crs="EPSG:4269")
+x <- split(p, vect("LINESTRING(.5 -1,.5 2)", crs="EPSG:4269"))
+expect_equal(nrow(x), 2)
+expect_equal(crs(x), crs(p))
+
+## is.valid with points
+h <- vect(c("POLYGON((0 0,0 10,10 10,10 0,0 0),(20 20,20 21,21 21,20 20))", "POLYGON((0 0,1 1,1 0,0 1,0 0))"))
+expect_equivalent(crds(is.valid(h, as.points=TRUE)), cbind(c(20, .5), c(20, .5)))
+
+## SpatVectorCollection
+s <- svc(p, p)
+names(s) <- c("a", "b")
+x <- s
+x[1] <- shift(p, 5)
+expect_equal(ext(s[1]), ext(p))
+expect_equal(names(project(s, "EPSG:4326")), c("a", "b"))
+
+## divide
+v <- vect(ext(0, 10, 0, 10), crs="EPSG:32631")
+expect_equal(sort(expanse(divide(v, list(vertical=0.6)), transform=FALSE)), c(40, 60), tolerance=1e-4)
+expect_equal(length(unique(round(expanse(divide(v, list(horizontal=c(1/4, 1/2, 1))), transform=FALSE)))), 2)

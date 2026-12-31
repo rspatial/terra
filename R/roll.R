@@ -57,18 +57,25 @@ setMethod("roll", signature(x="numeric"),
 setMethod("roll", signature(x="SpatRaster"),
 	function(x, n, fun="mean", type="around", circular=FALSE, na.rm=FALSE, filename="", ..., wopt=list()) {
 		txtfun <- .makeTextFun(match.fun(fun), ...)
-		if (inherits(txtfun, "character")) {
-			if (txtfun %in% .cpp_funs) {
-				opt <- spatOptions(filename, ...)
-				x@pntr <- x@pntr$roll(n, txtfun, type, circular, na.rm, opt)
-				return (messages(x, "roll")	)
-			}
-		} else {
-			f <- function(i) {
-				movingFun(i, n, fun, type=type, circular=circular, na.rm=na.rm, ...)
-			}
-			app(x, f, filename=filename, ..., wopt=wopt)
+		if (inherits(txtfun, "character") && (txtfun %in% .cpp_funs)) {
+			# allow for writing options in "..."
+			dots <- list(...)
+			dots <- dots[names(dots) %in% c("overwrite", "gdal", "metadata", .option_names())]
+			opt <- do.call(spatOptions, c(list(filename), utils::modifyList(dots, wopt)))
+			x@pntr <- x@pntr$roll(n, txtfun, type, circular, na.rm, opt)
+			return (messages(x, "roll"))
 		}
+		fun <- match.fun(fun)
+		f <- function(i, ...) {
+			movingFun(i, n, fun, type=type, circular=circular, na.rm=na.rm, ...)
+		}
+		overwrite <- isTRUE(wopt$overwrite)
+		wopt$overwrite <- NULL
+		dots <- list(...)
+		if (!is.null(dots$overwrite)) {
+			overwrite <- isTRUE(dots$overwrite)
+			dots$overwrite <- NULL
+		}
+		do.call(app, c(list(x, f), dots, list(filename=filename, overwrite=overwrite, wopt=wopt)))
 	}
 )
-

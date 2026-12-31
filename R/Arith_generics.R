@@ -250,21 +250,6 @@ setMethod("Compare", signature(e1="matrix", e2="SpatRaster"),
 )
 
 
-getFactTable <- function(x, table, sender="%in%") {
-	if (!is.factor(x)) {
-		error(sender, "Can only match character values if x is categorical")
-	}
-	if (nlyr(x) != 1) {
-		error(sender, "matching with character values is only supported for single layer SpatRaster")
-	}
-	d <- levels(x)[[1]]
-	m <- stats::na.omit(match(table, d[,2]))
-	if (length(m) == 0) {
-		return(as.logical(x*0))
-	}
-	d[m,1]
-}
-
 setMethod("Compare", signature(e1="SpatRaster", e2="character"),
     function(e1, e2){
 		oper <- as.vector(.Generic)[1]
@@ -275,12 +260,17 @@ setMethod("Compare", signature(e1="SpatRaster", e2="character"),
 			return(rast(lapply(e1, function(x) x == e2)))
 		}
 
+		if (length(e2) != 1) {
+			error(oper, "comparisons only supported for single values (see %in% and match)")
+		}
 		e2 <- getCatIDs(e1, e2, "==")
 		if (length(e2) == 0) {
 			return(as.logical(e1*0))
 		}
-		if (length(e2) != 1) {
-			error(oper, "comparisons only supported for single values (see %in% and match)")
+		if (length(e2) > 1) {
+			# multiple IDs with the same label
+			levels(e1) <- NULL
+			return(Reduce("|", lapply(e2, function(i) e1 == i)))
 		}
 		opt <- spatOptions()
 		e1@pntr <- e1@pntr$arith_numb(e2, oper, TRUE, FALSE, opt)
@@ -415,7 +405,7 @@ setMethod("as.int", signature(x="SpatRaster"),
 
 setMethod("as.integer", signature(x="SpatRaster"),
 	function(x, filename="", ...) {
-		as.int(x, filename, x)
+		as.int(x, filename, ...)
 	}
 )
 
@@ -816,7 +806,7 @@ setMethod("compare", signature(x="SpatRaster"),
 		oper = oper[1]
 		ops <- c("==", "!=", ">", "<", ">=", "<=")
 		if (!(oper %in% ops)) {
-			error("compare", "oper must be a one of", ops)		
+			error("compare", paste("oper must be one of:", paste(ops, collapse=", ")))		
 		}
 
 		opt <- spatOptions(filename, overwrite, ...)
@@ -861,7 +851,7 @@ setMethod("logic", signature(x="SpatRaster"),
 			x@pntr <- x@pntr$arith_numb(0, "==", FALSE, falseNA[1], opt)
 		} else {
 			ops <- c("!", "is.na", "not.na", "allNA", "anyNA", "noneNA", "is.infinite", "is.finite", "isTRUE", "isFALSE")
-			error("compare", "oper must be a one of", ops)		
+			error("logic", paste("oper must be one of:", paste(ops, collapse=", ")))
 		}
 		messages(x, "logic")
 	}

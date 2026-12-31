@@ -53,7 +53,7 @@ function(x, first, last, fun, ..., allyrs=FALSE, fill=NA, clamp=FALSE, circular=
 	if (is.list(v)) { error("rapp", "values returned by 'fun' do not have the same length for each cell") }
 	nc <- ncol(out)
 	trans = FALSE
-	if (NCOL(v) == nc) {
+	if (is.matrix(v) && (ncol(v) == nc)) {
 		trans = TRUE
 		nlyr(out) <- 	nrow(v)
 	} else if (NROW(v) == nc) {

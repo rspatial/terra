@@ -268,6 +268,8 @@ setMethod("describe", signature(x="SpatRaster"),
 		if ((source < 1) || (source > nsrc(x))) {
 			error("describe", "source should be >= 1 and <= nsrc()")
 		}
-		describe(sources(x)[source])
+		f <- sources(x)[source]
+		if (f == "") return(NULL) # in memory
+		describe(f)
 	}
 )

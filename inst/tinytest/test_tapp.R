@@ -45,3 +45,12 @@ expect_equal(nlyr(a), length(unique(format(d, "%Y-%m-%d"))))
 r1 <- rast(nrows=6, ncols=1, nlyrs=2, xmin=0, xmax=1, ymin=0, ymax=6, crs="local", vals=1:12)
 x <- tapp(r1, c(1,1), function(i) c(min(i), max(i), sum(i)))
 expect_equivalent(values(x), cbind(1:6, 7:12, 1:6 + 7:12))
+
+# a single column 
+r <- rast(nrows=3, ncols=1, nlyrs=4, vals=1:12, crs="local", extent=c(0, 1, 0, 3))
+x <- tapp(r, c(1, 1, 2, 2), function(i) c(i, sum(i)))
+expect_equivalent(values(x)[1,], c(1, 4, 5, 7, 10, 17))
+x <- xapp(r, r, function(a, b) c(a[1], b[2], 0))
+expect_equivalent(values(x), cbind(1:3, 4:6, 0))
+x <- rapp(r, rast(r, nlyrs=1, vals=1), rast(r, nlyrs=1, vals=2), function(i) sum(i) + 0)
+expect_equivalent(values(x), cbind(c(5, 7, 9)))

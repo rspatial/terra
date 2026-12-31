@@ -115,6 +115,7 @@ class SpatDataFrame {
 		void resize_cols(size_t n);
 		void reserve(size_t n);
 
+		void set_type(size_t i, size_t type);
 		bool rbind(SpatDataFrame &x);
 		bool cbind(SpatDataFrame &x);
 

@@ -28,8 +28,8 @@ setMethod("divide", signature(x="SpatRaster"),
 		if (!hasValues(x)) {
 			out <- x
 			if (length(n) > 1) {
-				nrow(out) <- sum(abs(n[n<0]) + 1)
-				ncol(out) <- sum(abs(n[n<0]) + 1)
+				nrow(out) <- prod(n[n>0] + 1)
+				ncol(out) <- prod(abs(n[n<0]) + 1)
 			} else {
 				if (north) {
 					rows <- ceiling(n / 2)
@@ -38,8 +38,8 @@ setMethod("divide", signature(x="SpatRaster"),
 					cols <- ceiling(n / 2)
 					rows <- n - cols
 				}
-				nrow(out) <- rows * 2
-				ncol(out) <- cols * 2
+				nrow(out) <- 2^rows
+				ncol(out) <- 2^cols
 			}
 			out <- as.polygons(out)
 			out$zones <- 1:nrow(out)
@@ -81,12 +81,12 @@ setMethod("divide", signature(x="SpatRaster"),
 
 check_frac <- function(f) {
 	if (is.null(f)) return(f)
-	if ((any(f <= 0)) || (any(f >= 1))) {
-		stop("f values must be > 0 and < 1")
+	if ((any(f <= 0)) || (any(f > 1))) {
+		stop("f values must be > 0 and <= 1")
 	}
 	if (length(f) == 1) {
 		f <- seq(f, 1, f)
-		f[length(f)] <- 1
+		if (length(f) > 1) f[length(f)] <- 1
 	} else {
 		if (length(unique(f)) < length(f)) {
 			stop("f values must be unique")	
@@ -95,10 +95,10 @@ check_frac <- function(f) {
 		if (!all(ord == 1:length(ord))) {
 			stop("f values must be in ascending order")		
 		}
-		if (!isTRUE(all.equal(sum(f), 1, tolerance=0.0001))) {
-			stop("f values must sum to 1")		
-		}
 	}
+	# there is no need to split at the end
+	f <- f[f < 1]
+	if (length(f) == 0) return(NULL)
 	f
 }
 
@@ -125,6 +125,7 @@ strip_polygon <- function(x, vertical, horizontal) {
 		xbnds <- cbind(xbnds, ex$ymin, ex$ymax)
 		xbnds <- do.call(rbind, apply(xbnds, 1, function(i) as.polygons(ext(i))))
 		xbnds$vid <- 1:nrow(xbnds)
+		bnds <- xbnds
 	}
 	if (!is.null(horizontal)) {
 		edges <- sapply(horizontal, function(fraction){

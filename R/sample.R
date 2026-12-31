@@ -195,8 +195,8 @@ sampleWeights <- function(x, size, replace=FALSE, as.df=TRUE, as.points=FALSE, v
 set_factors <- function(x, ff, cts, asdf) {
 	if (!asdf) return(x)
 	
+	x <- data.frame(x, check.names=FALSE)
 	if (any(ff)) {
-		x <- data.frame(x)
 		for (i in which(ff)) {
 			ct <- cts[[i]]
 			m <- match(x[[i]], ct[,1])
@@ -207,7 +207,7 @@ set_factors <- function(x, ff, cts, asdf) {
 			}
 		}
 	}
-	data.frame(x)
+	x
 }
 
 
@@ -248,12 +248,12 @@ sampleRaster <- function(x, size, method, replace, ext=NULL, warn, overview=FALS
 
 add_cxyp <- function(x, cnrs, cells, xy, as.points, values, na.rm) {
 
-	if (na.rm) {
+	if (na.rm && hasValues(x)) {
 		if (values) {
 			vals <- x[cnrs]
 			i <- rowSums(is.na(vals)) == 0
 			vals <- vals[i, , drop=FALSE]
-		} else if (hasValues(x)) {
+		} else {
 			tmpvals <- x[cnrs]
 			i <- rowSums(is.na(tmpvals)) == 0
 		} 
@@ -278,7 +278,7 @@ add_cxyp <- function(x, cnrs, cells, xy, as.points, values, na.rm) {
 	}
 	if (as.points) {
 		if (xy) {
-			out <- data.frame(out)
+			out <- data.frame(out, check.names=FALSE)
 			v <- vect(out, geom=c("x", "y"), crs=crs(x), keepgeom=TRUE)
 		} else {
 			crds <- xyFromCell(x, cnrs)

@@ -362,3 +362,20 @@ y <- rast(nrows=5, ncols=10)
 z <- impose(sprc(x, crop(x, ext(-180,0,-90,90))), y)
 expect_equal(dim(z), c(5, 10, 4))
 expect_equivalent(values(z[[1:2]]), values(resample(x, y)))
+
+## init with a function can overwrite
+f <- tempfile(fileext=".tif")
+r <- rast(nrows=2, ncols=2, vals=c(1:3, NA))
+x <- init(r, runif, filename=f)
+expect_silent(x <- init(r, runif, mask=TRUE, filename=f, overwrite=TRUE))
+expect_equal(is.na(as.vector(values(x))), c(FALSE, FALSE, FALSE, TRUE))
+
+## as.raster of a raster with a single value 
+expect_equal(sum(is.na(as.matrix(as.raster(init(r, 5))))), 0)
+
+## replace a layer
+x <- c(r, r)
+x[[1]] <- 5L
+expect_equal(as.vector(values(x[[1]])), rep(5, 4))
+x[[2]] <- NA
+expect_equal(global(x, "isNA")[,1], c(0, 4))

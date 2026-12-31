@@ -14,11 +14,9 @@ get_invalid_coords <- function(x) {
 	x <- x[!x[,1], ]
 	if (nrow(x) > 0) {
 		id <- as.integer(rownames(x))
-		txt <- x[,2]
-		txt <- gsub("Ring Self-intersection\\[", "", txt)
-		txt <- gsub("Self-intersection\\[", "", txt)
-		txt <- gsub("Too few points in geometry component\\[", "", txt)
-		txt <- unlist(strsplit(gsub("]", "", txt), " "))
+		# "reason[x y]", or "reason[x y z]"
+		txt <- gsub("^.*\\[|\\].*$", "", x[,2])
+		txt <- unlist(lapply(strsplit(txt, " "), function(i) i[1:2]))
 		txt <- matrix(as.numeric(txt), ncol=2, byrow=TRUE)
 		v <- vect(txt)
 		values(v) <- data.frame(id=id, msg=x[,2])
@@ -725,6 +723,8 @@ setMethod("split", signature(x="SpatVector", f="SpatVector"),
 			error("split", "argument 'f' must have a lines or polygons geometry")
 		}
 		
+		input <- x
+		xcrs <- crs(x)
 		values(f) <- NULL
 		f <- as.lines(f)
 		if (is.lonlat(x, perhaps=TRUE)) {
@@ -736,14 +736,14 @@ setMethod("split", signature(x="SpatVector", f="SpatVector"),
 		r <- relate(x, f, "intersects")
 		if (sum(r) == 0) {
 			warn("split", "x and f do not intersect")
-			return(x)
+			return(input)
 		}
 		if (gt == "polygons") {
 			e <- elongate(intersect(as.lines(f), x), 0.00001)
 			k <- aggregate(rbind(as.lines(x), e))
 			nds <- makeNodes(k)
 			p <- as.polygons(nds)
-			intersect(x, p)
+			out <- intersect(x, p)
 		} else { # if (gt == "lines") {
 			d <- values(x)
 			values(x) <- data.frame(ID1=1:nrow(x))
@@ -758,8 +758,9 @@ setMethod("split", signature(x="SpatVector", f="SpatVector"),
 				out <- rbind(a, out[!(out$ID2 %in% i), "ID1"])
 			}
 			values(out) <- d[out$ID1, , drop=FALSE]
-			out
 		}
+		crs(out) <- xcrs
+		out
 	}
 )
 

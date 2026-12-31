@@ -1,6 +1,29 @@
 #include "spatRaster.h"
 #include <algorithm>
 #include <limits>
+#include <cmath>
+
+// the functions below use the values of all cells of a single layer
+static bool check_input(SpatRaster &x, SpatRaster &out) {
+	if (!x.hasValues()) {
+		out.setError("the raster has no values");
+		return false;
+	}
+	if (x.nlyr() > 1) {
+		out.setError("the raster can only have one layer");
+		return false;
+	}
+	return true;
+}
+
+static bool check_same(SpatRaster &x, SpatRaster y, SpatRaster &out, std::string name) {
+	if (!check_input(y, out)) return false;
+	if ((x.nrow() != y.nrow()) || (x.ncol() != y.ncol())) {
+		out.setError("the number of rows and columns of '" + name + "' does not match");
+		return false;
+	}
+	return true;
+}
 
 // C/C++ code
 // Author: Ezio Crestaz,Emanuele Cordano
@@ -226,28 +249,6 @@ void watershed_v1(double* p, int nx, int ny, int pp_offset, double* pOut) {
 
 
 
-// Function:   resizeQueue
-// Scope:      resize (doubling) an existing queue to store integer offsets of raster cells
-// Parameters: int* q pointer to existing queue
-//             int n  current number of elements
-// Return a pointer to the resized queue, while preserving previous values
-//
-int* resizeQueue(int* q, int n)
-{
-  int* tmp = (int*)CPLMalloc(2*n*sizeof(int));
-
-  //printf("resizeQueue function: %d\n", n); //EC 20231129
-
-  // Copy input queue to the new one element by element. Not initialized elements
-  // in the second half of the queue do not need any further action at this stage
-  for (int i = 0; i < n; i++) *(tmp + i) = *(q + i);
-  // Free up the memory allocated for the previous queue (not needed anymore!);
-  CPLFree(q);
-
-  return tmp;
-}
-
-
 // Scope: compute watershed upstream of point i,j
 // p: pointer to an integer array storing a 2D raster
 // nx,ny: number of cells in x (longitude) and in y (latitude)
@@ -257,15 +258,11 @@ int* resizeQueue(int* q, int n)
  //
 // void watershed_v2(int* p, int nx, int ny, int x, int y, int* pOut)
 void watershed_v2(double* p, int nx, int ny, int pp_offset, double* pOut) {
-  int* q;           // A pointer to a queue of raster cells (offset in memory) to be processed
-  int qSize = 50;   // Starting queue size, that can be dinamically incremented if needed
+  std::vector<int> q; // raster cells (offset in memory) to be processed
   int delta;        // Offset in memory from base queue address of a raster cell
-  int n = 0;        // Number of raster cells to be processed in queue
 //  int nLoop = 0;    // Counter for loops over cells
   int x,y;
 //  printf("DEBUG: col=%d,row=%d\n", x, y);
-
-  q = (int*)CPLMalloc(sizeof(int)*qSize);
 
   // printf("TEST Row, cell 60: %d,%d\n", getRow(nx,ny,60), getCol(nx,ny,60));
   // Set raster cell in the output file
@@ -273,97 +270,72 @@ void watershed_v2(double* p, int nx, int ny, int pp_offset, double* pOut) {
   *(pOut + delta) = 1;
   *(p + delta) = -10; // EC 20210316
   // Store raster cell offset in the queue  and update number of elements
-  q[0] = delta;
-  n++;
+  q.push_back(delta);
 
  // commented by EC 20231129 printf("BEFORE n=%d and size(n)=%ld\n", n, sizeof(n));
 
   // Process all pending (until any) raster cells in the queue
-  while (n > 0) {
+  for (size_t k=0; k<q.size(); k++) {
     //printf("DEBUG: IN THE LOOP n=%d\n", n);
  //   nLoop++;
    // EC 20231129 if (nLoop % 100000 == 0) printf("%d\n", nLoop);  // Print number of internal loops
 
     //printf("%d\n", n);
     // Pick up top raster cell
-    x = getCol(nx, ny, q[0]);   // ATTENTION: base 0 or 1?
-    y = getRow(nx, ny, q[0]);
+    x = getCol(nx, ny, q[k]);   // ATTENTION: base 0 or 1?
+    y = getRow(nx, ny, q[k]);
     //printf("col=%d row=%d\n", x, y);
-
-    // Queue is just full, only 10 raster cells to accomodate
-    if (n > (qSize-10)) {
-      q = resizeQueue(q, qSize);
-      qSize *= 2;
-     // puts("Press any key to continue ... ");
-     // getchar();
-    }
 
     // Investigate D8 raster cells all around the cell under investigation
     // Bounding raster cell located to the E
     if (inRaster(nx, ny, x + 1, y) && *(p + offset(nx, ny, x + 1, y)) == 16) {
       delta = offset(nx, ny, x + 1, y);
       *(pOut + delta) = 1;
-      q[n] = delta;
-      n++;
+      q.push_back(delta);
     }
     // Bounding raster cell located to the SE
     if (inRaster(nx, ny, x + 1, y + 1) && *(p + offset(nx, ny, x + 1, y + 1)) == 32) {
       delta = offset(nx, ny, x + 1, y + 1);
       *(pOut + delta) = 1;
-      q[n] = delta;
-      n++;
+      q.push_back(delta);
     }
     // Bounding raster cell located to the S
     if (inRaster(nx, ny, x, y + 1) && *(p + offset(nx, ny, x, y + 1)) == 64) {
       delta = offset(nx, ny, x, y + 1);
       *(pOut + delta) = 1;
-      q[n] = delta;
-      n++;
+      q.push_back(delta);
     }
     // Bounding raster cell located to the SW
     if (inRaster(nx, ny, x - 1, y + 1) && *(p + offset(nx, ny, x - 1, y + 1)) == 128) {
       delta = offset(nx, ny, x - 1, y + 1);
       *(pOut + delta) = 1;
-      q[n] = delta;
-      n++;
+      q.push_back(delta);
     }
     // Bounding raster cell located to the W
     if (inRaster(nx, ny, x - 1, y) && *(p + offset(nx, ny, x - 1, y)) == 1) {
       delta = offset(nx, ny, x - 1, y);
       *(pOut + delta) = 1;
-      q[n] = delta;
-      n++;
+      q.push_back(delta);
     }
     // Bounding raster cell located to the NW
     if (inRaster(nx, ny, x - 1, y - 1) && *(p + offset(nx, ny, x - 1, y - 1)) == 2) {
       delta = offset(nx, ny, x - 1, y - 1);
       *(pOut + delta) = 1;
-      q[n] = delta;
-      n++;
+      q.push_back(delta);
     }
     // Bounding raster cell located to the N
     if (inRaster(nx, ny, x, y - 1) && *(p + offset(nx, ny, x, y - 1)) == 4) {
       delta = offset(nx, ny, x, y - 1);
       *(pOut + delta) = 1;
-      q[n] = delta;
-      n++;
+      q.push_back(delta);
     }
     // Bounding raster cell located to the NE
     if (inRaster(nx, ny, x + 1, y - 1) && *(p + offset(nx, ny, x + 1, y - 1)) == 8) {
       delta = offset(nx, ny, x + 1, y - 1);
       *(pOut + delta) = 1;
-      q[n] = delta;
-      n++;
+      q.push_back(delta);
     }
-
-    // Just completed the analysis on current raster cell.
-    // Raster cells in queue are shifted up of one position, current raster cell being
-    // the facto removed from the queue, and the number of elements is updated
-    for (int i = 0; i < n; i++) q[i] = q[i + 1];
-    n--;
   }
-
-  CPLFree(q);  // Frees memory allocated to the queue (whether is the original or a resized one)
 }
 
 
@@ -374,6 +346,11 @@ SpatRaster  SpatRaster::watershed2(int pp_offset,SpatOptions &opt) {
   SpatRaster out=geometry();
   //std::vector<std::string> oname="watershed";
   //out.setNames(oname);
+  if (!check_input(*this, out)) return out;
+  if ((pp_offset < 0) || ((size_t)pp_offset >= ncell())) {
+    out.setError("invalid pour point");
+    return out;
+  }
   int nx=ncol();
   int ny=nrow();
   //printf("nx=%d ny=%d\n",nx,ny);
@@ -564,6 +541,7 @@ SpatRaster  SpatRaster::pitfinder2(int pits_on_boundary, SpatOptions &opt) {
   SpatRaster out=geometry();
   //std::vector<std::string> oname="watershed";
   //out.setNames(oname);
+  if (!check_input(*this, out)) return out;
   int nx=ncol();
   int ny=nrow();
   //printf("nx=%d ny=%d\n",nx,ny);
@@ -682,6 +660,7 @@ void NIDP(int* pnext, int nx, int ny,double* nidp_value) {
    SpatRaster out=geometry();
    //std::vector<std::string> oname="watershed";
    //out.setNames(oname);
+   if (!check_input(*this, out)) return out;
    int nx=ncol();
    int ny=nrow();
    //printf("nx=%d ny=%d\n",nx,ny);
@@ -787,6 +766,7 @@ SpatRaster  SpatRaster::flowAccu2(SpatOptions &opt) {
   SpatRaster out=geometry();
   //std::vector<std::string> oname="watershed";
   //out.setNames(oname);
+  if (!check_input(*this, out)) return out;
   int nx=ncol();
   int ny=nrow();
   //printf("nx=%d ny=%d\n",nx,ny);
@@ -822,6 +802,8 @@ SpatRaster  SpatRaster::flowAccu2_weight(SpatRaster weight,SpatOptions &opt) {
   SpatRaster out=geometry();
   //std::vector<std::string> oname="watershed";
   //out.setNames(oname);
+  if (!check_input(*this, out)) return out;
+  if (!check_same(*this, weight, out, "weight")) return out;
   int nx=ncol();
   int ny=nrow();
   //printf("nx=%d ny=%d\n",nx,ny);
@@ -1039,12 +1021,12 @@ void slope_direction(double* e, int nx, int ny, double *sr,double *sm,int *sface
     if (*(sr+i)<0) {
 
       *(sr+i)=0;
-      *(sm+i)=abs(e0-e1)/L;
+      *(sm+i)=std::fabs(e0-e1)/L;
 
     } else if (*(sr+i)>M_PI/4) {
 
         *(sr+i)=M_PI/4;
-        *(sm+i)=abs(e0-e2)/(L*sqrt(2));
+        *(sm+i)=std::fabs(e0-e2)/(L*sqrt(2));
     }
 
     if (use_lad==1) {
@@ -1137,10 +1119,10 @@ bool transverse_deviation(double *e, double *tdc, double *tdd,double *sr,double 
    } else if ((e0<=e2) & (e0>e1)) {
      *(pflow+i)=ddp1[facet]; // initialization of pflow estimate .
      *(atdplus+i)= *(atdc+i);
-   } else if ((abs(*(atdc+i))<=abs(*(atdd+i))) || ((abs(*(atdc+i))<=abs(*(atdd+i))) & (use_lad==1))){
+   } else if ((std::fabs(*(atdc+i))<=std::fabs(*(atdd+i))) || ((std::fabs(*(atdc+i))<=std::fabs(*(atdd+i))) & (use_lad==1))){
      *(pflow+i)=ddp1[facet]; // initialization of pflow estimate .
      *(atdplus+i)= *(atdc+i);  
-   } else if (abs(*(atdc+i))>=abs(*(atdd+i))) {
+   } else if (std::fabs(*(atdc+i))>=std::fabs(*(atdd+i))) {
      *(pflow+i)=ddp2[facet]; // initialization of pflow estimate .
      *(atdplus+i)= *(atdd+i);
 
@@ -1229,12 +1211,12 @@ bool transverse_deviation(double *e, double *tdc, double *tdd,double *sr,double 
       nextq=nextpc;// ERRORE!!!
       pflow_estimate=ddp1[facet];
       atdplus_temp=atdplus_nextpc;
-    } else if ((abs(atdplus_nextpc)<=abs(atdplus_nextpd)) || ((abs(atdplus_nextpc)<=abs(atdplus_nextpd)) & (use_lad==1))){ // Orlandini et al, eq 3-4 
+    } else if ((std::fabs(atdplus_nextpc)<=std::fabs(atdplus_nextpd)) || ((std::fabs(atdplus_nextpc)<=std::fabs(atdplus_nextpd)) & (use_lad==1))){ // Orlandini et al, eq 3-4 
 
       pflow_estimate=ddp1[facet];
       nextq=nextpc; // cardinal
       atdplus_temp=atdplus_nextpc;
-    } else if (abs(atdplus_nextpd)<=abs(atdplus_nextpc)) {
+    } else if (std::fabs(atdplus_nextpd)<=std::fabs(atdplus_nextpc)) {
    // } else  {
       pflow_estimate=ddp2[facet];
       nextq=nextpd; // diagonal
@@ -1262,8 +1244,8 @@ bool transverse_deviation(double *e, double *tdc, double *tdd,double *sr,double 
     if ((nextp == i) || (path_stamp[nextp] == path_gen)) {
       exit_cond = 2;
     } else if (*(flowaccm+i) >= *(flowaccm+nextp)) { // same as (flowaccm[i]+1 > flowaccm[nextp])
-  ////  if ((abs(atdplus_temp)>=abs(*(atdplus+nextp)))) { // 20260119    if (abs(atdplus_temp)>=abs(*(atdplus+i))){ // 20260119
-   ///// if ((abs(atdplus_temp)>=abs(*(atdplus+nextp)))) { // 20260119    if (abs(atdplus_temp)>=abs(*(atdplus+i))){ // 20260119  
+  ////  if ((std::fabs(atdplus_temp)>=std::fabs(*(atdplus+nextp)))) { // 20260119    if (std::fabs(atdplus_temp)>=std::fabs(*(atdplus+i))){ // 20260119
+   ///// if ((std::fabs(atdplus_temp)>=std::fabs(*(atdplus+nextp)))) { // 20260119    if (std::fabs(atdplus_temp)>=std::fabs(*(atdplus+i))){ // 20260119  
         // ADD A CONTROL (kupdate+nextp )
       *(atdplus+nextp)=atdplus_temp; // corrected on 20260429
       *(pflow+nextp)=pflow_estimate;
@@ -1371,6 +1353,7 @@ SpatRaster  SpatRaster::d8ltd(double lambda,int use_lad,int max_iters,SpatOption
     SpatRaster out=geometry();
     //std::vector<std::string> oname="watershed";
     //out.setNames(oname);
+    if (!check_input(*this, out)) return out;
     int nx=ncol();
     int ny=nrow();
     double Lx=xres();
@@ -1441,15 +1424,17 @@ void pitfiller(int nx,int ny,double ipit, double *pitf,double *e,double *eout,do
   for (int i=0;i<nx*ny;i++) if (*(pitf+i)==ipit) {
     int y=getRow(nx,ny,i); 
     int x=getCol(nx,ny,i);
-    jv[0]=offset(nx,ny,x,y);
-    jv[1]=offset(nx,ny,x-1,y-1); //diagonal
-    jv[2]=offset(nx,ny,x,y-1);
-    jv[3]=offset(nx,ny,x+1,y-1); //diagonal
-    jv[4]=offset(nx,ny,x+1,y);
-    jv[5]=offset(nx,ny,x+1,y+1); //diagonal
-    jv[6]=offset(nx,ny,x,y+1);
-    jv[7]=offset(nx,ny,x-1,y+1); //diagonal
-    jv[8]=offset(nx,ny,x-1,y); 
+    // -1 if the cell is outside the raster
+    auto cell_or_none = [&](int cx, int cy) { return inRaster(nx,ny,cx,cy) ? offset(nx,ny,cx,cy) : -1; };
+    jv[0]=cell_or_none(x,y);
+    jv[1]=cell_or_none(x-1,y-1); //diagonal
+    jv[2]=cell_or_none(x,y-1);
+    jv[3]=cell_or_none(x+1,y-1); //diagonal
+    jv[4]=cell_or_none(x+1,y);
+    jv[5]=cell_or_none(x+1,y+1); //diagonal
+    jv[6]=cell_or_none(x,y+1);
+    jv[7]=cell_or_none(x-1,y+1); //diagonal
+    jv[8]=cell_or_none(x-1,y); 
 
     rlen[0]=0;
     rlen[1]=sqrt(2); //diagonal
@@ -1466,13 +1451,13 @@ void pitfiller(int nx,int ny,double ipit, double *pitf,double *e,double *eout,do
     ev[0] = *(e+jv[0]);
     //printf("ev0=%f _",ev[0]);
     double evavg=0;
-    double evdown=*(e+jv[1]);;
+    double evdown=NAN;
     for (int is = 1;is<(int)jv.size();is++) {
       //int yr=getRow(nx,ny,jv[is]); 
       //int xr=getCol(nx,ny,jv[is]);
       //nextv[is]=nextcell_point_conv1(nx,ny,xr,yr,*(flowdir+jv[is]),conv_type);
       // CORRECTION       
-      ev[is] = *(e+jv[is]);
+      ev[is] = jv[is] < 0 ? NAN : *(e+jv[is]);
  ////     if (is_one_pixel==1) Rprintf("ev[%d]=%f ev[0]=%f evdown=%f\n",is,ev[is],ev[0],evdown);
       evavg=evavg+ev[is];
       if ((ev[is]<=evdown) || (is==1)) evdown=ev[is];
@@ -1525,11 +1510,8 @@ bool pitfiller_all(int nx,int ny, double *pitf,double *pitftemp,double *e,double
     FlowAccu(&pnext[0],nx,ny,&nidp_value[0],&flowaccu_value[0]);    
     // END flow Accumulation
     for (int i=0;i<nx*ny;i++) {
-      for (int i=0;i<nx*ny;i++) {
-       // if (*(e+i)!=*(eout+i)) printf("update e[i=%d]=%f eout[i=%d]=%f \n",i,*(e+i),i,*(eout+i));
-        *(e+i)=*(eout+i);
-      }      
       if (*(pitftemp+i)>0) {
+        std::copy(eout, eout+nx*ny, e);
 
         ipit=*(pitftemp+i);
         pitfiller(nx,ny,ipit,&pitftemp[0],&e[0],&eout[0],&flowdir[0],L,&flowaccu_value[0], U,D,beta,theta_exp); 
@@ -1552,6 +1534,9 @@ SpatRaster  SpatRaster::pitfillerm(SpatRaster pits,SpatRaster flowdirs,int niter
     SpatRaster out=geometry();
     //std::vector<std::string> oname="watershed";
     //out.setNames(oname);
+    if (!check_input(*this, out)) return out;
+    if (!check_same(*this, pits, out, "pit")) return out;
+    if (!check_same(*this, flowdirs, out, "flowdir")) return out;
     int nx=ncol();
     int ny=nrow();
     double Lx=xres();

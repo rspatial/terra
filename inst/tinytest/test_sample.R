@@ -280,3 +280,10 @@ expect_equal(as.vector(table(floor((y[,2] %% 0.08) / 0.02))) / 20000, rep(0.25, 
 y <- spatSample(ext(0, 360, -90, 90.5), 5000, lonlat=TRUE)[,2]
 expect_true(all(abs(y) <= 90))
 expect_equal(mean(abs(y) > 60), 1 - sin(pi/3), tolerance=0.15)
+
+## layer names are not changed
+r <- rast(nrows=10, ncols=10, nlyrs=2, vals=1:200, names=c("a b", "1"))
+expect_equal(names(spatSample(r, 5, "regular")), names(r))
+expect_equal(names(spatSample(r, 80, "random")), names(r))
+# no values
+expect_true(nrow(spatSample(rast(r), 5, "regular", na.rm=TRUE, as.points=TRUE)) > 0)

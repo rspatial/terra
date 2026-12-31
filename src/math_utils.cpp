@@ -86,12 +86,15 @@ double roundn(double x, int n){
 }
 
 double signif(double x, unsigned n) {
-	double b = x;
-	unsigned i;
-	for (i = 0; b >= 1; ++i) {
-		b = b / 10;
+	if ((x == 0) || (!std::isfinite(x))) return x;
+	if (n < 1) n = 1;
+	int d = (int)n - 1 - (int)std::floor(std::log10(std::fabs(x)));
+	if (d > 300) return x;
+	// multiplying with a power of ten larger than one is more precise
+	if (d < 0) {
+		double p = pow(10.0, -d);
+		return std::round(x / p) * p;
 	}
-	int d = n-i;
 	return roundn(x, d);
 }
 

@@ -672,10 +672,16 @@ SpatRaster SpatRaster::rasterize(SpatVector x, std::string field, std::vector<do
 			values = x.df.as_double(i);
 		} else {
 			std::vector<std::string> sv = x.df.as_string(i);
-			SpatFactor f(sv);
-			values.resize(f.v.size());
-			for (size_t j=0; j<values.size(); j++) {
-				values[j] = f.v[j];
+			// NA is not a category
+			std::vector<std::string> u;
+			u.reserve(sv.size());
+			for (const std::string &s : sv) {
+				if (s != x.df.NAS) u.push_back(s);
+			}
+			SpatFactor f(u);
+			values.resize(sv.size(), NAN);
+			for (size_t j=0, k=0; j<values.size(); j++) {
+				if (sv[j] != x.df.NAS) values[j] = f.v[k++];
 			}
 			if (!add && !update) {
 				std::vector<long> u(f.labels.size());

@@ -43,34 +43,64 @@ struct BlockRead {
 	bool active;
 };
 
+// aligns() can replace rasters in the collection. This makes sure that the
+// collection is not changed after the method that uses it has finished
+struct RestoreRasters {
+	SpatRasterCollection &src;
+	std::vector<SpatRaster> ds;
+	bool active;
+	RestoreRasters(SpatRasterCollection &x, bool a) : src(x), active(a) {
+		if (active) ds = src.ds;
+	}
+	~RestoreRasters() {
+		if (active) src.ds = std::move(ds);
+	}
+};
+
+static bool same_origin(SpatRaster &x, SpatRaster &y, double tol) {
+	tol = tol < 0 ? 0 : (tol > 0.5 ? 0.5 : tol);
+	SpatExtent a = x.getExtent();
+	SpatExtent b = y.getExtent();
+	double dx = (b.xmin - a.xmin) / x.xres();
+	double dy = (b.ymax - a.ymax) / x.yres();
+	return (std::abs(dx - std::round(dx)) <= tol) && (std::abs(dy - std::round(dy)) <= tol);
+}
+
 static bool aligns(SpatRasterCollection &src, SpatRaster &out, bool &resample, std::string method, size_t &warn, SpatOptions &opt) {
 	size_t n = src.ds.size();
 	lrtrim(method);
+	if (method == "nearest") method = "near";
 	double tol = opt.get_tolerance();
+	SpatRaster g = src.ds[0].geometry(1);
+	bool misaligned = false;
 	for (size_t i = 1; i < n; i++) {
-		if (!src.ds[0].compare_geom(src.ds[i], false, false, tol, false, false, false, true)) {
-			if (resample) {	
-				if (warn == 0) {
-					src = src.deepCopy();
-				}
-				if (method == "") {
-					std::vector<bool> hascats = src.ds[i].hasCategories();
-					method = hascats[0] ? "near" : "bilinear";
-				}
-				SpatOptions wopt(opt);
-				SpatRaster tmp = out.geometry();
-				tmp = tmp.crop(src.ds[i].getExtent(), "near", false, opt);
-				src.ds[i] = src.ds[i].warper(tmp, "", method, false, false, true, wopt);
-				if (src.ds[i].hasError()) {
-					out.setError(src.ds[i].getError());
-					return false;
-				}
-				warn++;
-			} else {
-				out.setError(src.ds[0].getError());
+		bool same_res = g.compare_geom(src.ds[i], false, false, tol, false, false, false, true);
+		if (!(same_res || resample)) {
+			out.setError(g.getError());
+			return false;
+		}
+		if (same_res && same_origin(g, src.ds[i], tol)) continue;
+		if (resample) {
+			if (!src.ds[i].hasValues()) continue;
+			std::string m = method;
+			if (m.empty()) {
+				m = src.ds[i].hasCategories()[0] ? "near" : "bilinear";
+			}
+			SpatOptions wopt(opt);
+			SpatRaster tmp = out.geometry(src.ds[i].nlyr());
+			tmp = tmp.crop(src.ds[i].getExtent(), "near", false, wopt);
+			src.ds[i] = src.ds[i].warper(tmp, "", m, false, false, true, wopt);
+			if (src.ds[i].hasError()) {
+				out.setError(src.ds[i].getError());
 				return false;
 			}
+			warn++;
+		} else {
+			misaligned = true;
 		}
+	}
+	if (misaligned) {
+		out.addWarning("the rasters do not have the same origin. Consider using 'resample=TRUE'");
 	}
 	return true;
 }
@@ -217,6 +247,7 @@ SpatRaster SpatRasterCollection::blend(bool resample, std::string method, SpatOp
 	size_t nl;
 	if (!setup_output(*this, out, nl, opt)) return out;
 	size_t warn=0;
+	RestoreRasters restore(*this, resample);
 	if (!aligns(*this, out, resample, method, warn, opt)) return out;
 
 
@@ -311,7 +342,7 @@ SpatRaster SpatRasterCollection::mosaic(std::string fun, bool resample, std::str
 
 	std::vector<std::string> valid {"first", "last", "blend", "sum", "mean", "median", "min", "max"};
 	if (std::find(valid.begin(), valid.end(), fun) == valid.end()) {
-		out.setError(fun + "' is not a valid function name");
+		out.setError("'" + fun + "' is not a valid function name");
 		return out;
 	}
 	if (fun == "blend") return blend(resample, method, opt);
@@ -336,6 +367,7 @@ SpatRaster SpatRasterCollection::mosaic(std::string fun, bool resample, std::str
 	size_t nl;
 	if (!setup_output(*this, out, nl, opt)) return out;
 	size_t warn=0;
+	RestoreRasters restore(*this, resample);
 	if (!aligns(*this, out, resample, method, warn, opt)) return out;
 
 	double oxres = out.xres();
@@ -456,6 +488,7 @@ bool write_part(SpatRaster& out, SpatRaster r, const double& hxr, size_t& nl, bo
 	if (!tmp.compare_geom(r, false, true, opt.get_tolerance(), false, true, true, false)) {
 		std::vector<bool> hascats = r.hasCategories();
 		if (method == "") method = hascats[0] ? "near" : "bilinear";
+		if (method == "nearest") method = "near";
 		//std::string filename = tempFile(opt.get_tempdir(), opt.tmpfile, ".tif");
 		SpatOptions wopt(opt);
 		r = r.warper(tmp, "", method, false, false, true, wopt);
@@ -520,7 +553,7 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 
 		SpatExtent e = ds[0].getExtent();
 		size_t nl = ds[0].nlyr();
-		bool anyvals = false;
+		bool anyvals = ds[0].hasValues();
 		for (size_t i=1; i<n; i++) {
 			e.unite(ds[i].getExtent());
 			if (ds[i].hasValues()) anyvals = true;
@@ -556,12 +589,11 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 		bool notfirst = false;
 		for (size_t i=0; i<n; i++) {
 			if (!ds[seq[i]].hasValues()) continue;
-			if (narm) {
-				notfirst = i > 0;
-			}
 			if (!write_part(out, ds[seq[i]], hxr, nl, notfirst, method, warn, topt)) {
 				return out;
 			}
+			// there now are values that should not be overwritten with NA
+			notfirst = narm;
 		}
 		wg.stop();
 		if (warn > 0) {
@@ -574,6 +606,7 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 		size_t nl;
 		if (!setup_output(*this, out, nl, opt)) return out;
 		size_t warn=0;
+		RestoreRasters restore(*this, resample);
 		if (!aligns(*this, out, resample, method, warn, opt)) return out;
 
 		double oxres = out.xres();
@@ -735,11 +768,15 @@ SpatRaster SpatRasterCollection::merge(bool first, bool narm,  size_t algo, bool
 
 		SpatOptions vopt(opt);
 		std::string fname = make_vrt(options, first, vopt);
+		if (hasError()) {
+			out.setError(getError());
+			return out;
+		}
 		SpatRaster v(fname, {}, {}, {}, {}, false, false, {});
 		v.setNames(ds[0].getNames(), false);
 
 		if (vopt.msg.warnings.size() > 0) {
-			v.msg.warnings = warnings;
+			v.msg.warnings = vopt.msg.warnings;
 			v.msg.has_warning = true;
 		}
 
@@ -802,7 +839,7 @@ SpatRaster SpatRasterCollection::morph(SpatRaster &x, SpatOptions &opt) {
 	lrtrim(filename);
 	if (!filename.empty()) {
 		opt.set_filenames({filename});
-		out.writeRaster(opt);
+		out = out.writeRaster(opt);
 	}
 	return(out);
 }

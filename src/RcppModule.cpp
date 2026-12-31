@@ -59,6 +59,26 @@ bool sameObject(SpatRaster* a, SpatRaster* b) {
 
 
 
+// in R, NA_integer_ is the lowest value of a 32 bits integer. That is not the
+// same as the NA for "long", unless "long" has 32 bits
+void setIntegerNA(std::vector<long> &x) {
+	const long intNA = NA_INTEGER;
+	const long longNA = NA<long>::value;
+	for (size_t i=0; i<x.size(); i++) {
+		if (x[i] == intNA) x[i] = longNA;
+	}
+}
+
+bool addColumnLongDF(SpatDataFrame* d, std::vector<long> x, std::string name) {
+	setIntegerNA(x);
+	return d->add_column(x, name);
+}
+
+bool addColumnLongV(SpatVector* v, std::vector<long> x, std::string name) {
+	setIntegerNA(x);
+	return v->add_column(x, name);
+}
+
 Rcpp::List getDataFrame(SpatDataFrame* v) {
 	size_t n = v->ncol();
 	Rcpp::List out(n);
@@ -383,7 +403,7 @@ RCPP_MODULE(spat){
 		.method("getError", &SpatDataFrame::getError)
 
 		.method("add_column_double", (bool (SpatDataFrame::*)(std::vector<double>, std::string name))( &SpatDataFrame::add_column))
-		.method("add_column_long", (bool (SpatDataFrame::*)(std::vector<long>, std::string name))( &SpatDataFrame::add_column))
+		.method("add_column_long", &addColumnLongDF)
 		.method("add_column_string", (bool (SpatDataFrame::*)(std::vector<std::string>, std::string name))( &SpatDataFrame::add_column))
 		.method("add_column_factor", (bool (SpatDataFrame::*)(SpatFactor, std::string name))( &SpatDataFrame::add_column))
 		.method("add_column_bool", (bool (SpatDataFrame::*)(std::vector<int>, std::string name))( &SpatDataFrame::add_column_bool))
@@ -554,7 +574,7 @@ RCPP_MODULE(spat){
 
 		.method("add_column_empty", (void (SpatVector::*)(unsigned dtype, std::string name))( &SpatVector::add_column))
 		.method("add_column_double", (bool (SpatVector::*)(std::vector<double>, std::string name))( &SpatVector::add_column))
-		.method("add_column_long", (bool (SpatVector::*)(std::vector<long>, std::string name))( &SpatVector::add_column))
+		.method("add_column_long", &addColumnLongV)
 		.method("add_column_string", (bool (SpatVector::*)(std::vector<std::string>, std::string name))( &SpatVector::add_column))
 		.method("add_column_factor", &SpatVector::add_column_factor)
 		.method("add_column_bool", &SpatVector::add_column_bool)
@@ -1211,6 +1231,7 @@ RCPP_MODULE(spat){
 		.method("resize", &SpatRasterCollection::resize)
 		.method("erase", &SpatRasterCollection::erase)
 		.method("add", &SpatRasterCollection::push_back)
+		.method("replace", &SpatRasterCollection::replace)
 		.method("merge", &SpatRasterCollection::merge)
 		.method("mosaic", &SpatRasterCollection::mosaic)
 		//.method("blend", &SpatRasterCollection::blend)

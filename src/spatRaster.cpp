@@ -3026,6 +3026,7 @@ bool SpatRaster::removeTag(std::string name, std::string domain) {
 }
 
 std::string SpatRaster::getTag(std::string name, std::string domain) {
+	if (user_tags.empty()) return "";
 	for (size_t i =0; i<user_tags[0].size(); i++) {
 		if ((user_tags[0][i] == domain) && (user_tags[1][i] == name)) {
 			return user_tags[2][i];
