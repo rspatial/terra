@@ -109,8 +109,8 @@ time(s)
 # with time zone
 time(s) <- as.POSIXlt(Sys.time(), "America/New_York") + 0:2
 time(s)
-#> [1] "2026-12-29 16:11:09 EST" "2026-12-29 16:11:10 EST"
-#> [3] "2026-12-29 16:11:11 EST"
+#> [1] "2026-12-31 18:44:36 EST" "2026-12-31 18:44:37 EST"
+#> [3] "2026-12-31 18:44:38 EST"
 timeInfo(s)
 #>   time    step             zone calendar
 #> 1 TRUE seconds America/New_York standard

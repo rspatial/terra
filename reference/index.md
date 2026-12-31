@@ -703,6 +703,8 @@
   [`metags(`*`<SpatRaster>`*`)`](https://rspatial.github.io/terra/reference/metags.md)
   [`` `metags<-`( ``*`<SpatRasterDataset>`*`)`](https://rspatial.github.io/terra/reference/metags.md)
   [`metags(`*`<SpatRasterDataset>`*`)`](https://rspatial.github.io/terra/reference/metags.md)
+  [`` `metags<-`( ``*`<SpatRasterCollection>`*`)`](https://rspatial.github.io/terra/reference/metags.md)
+  [`metags(`*`<SpatRasterCollection>`*`)`](https://rspatial.github.io/terra/reference/metags.md)
   : Set or get metadata
 
 - [`minmax(`*`<SpatRaster>`*`)`](https://rspatial.github.io/terra/reference/minmax.md)

@@ -54,7 +54,8 @@ divide(x, n=5, w=NULL, alpha=1, ...)
   elements: `horizontal` and `vertical` that specify the proportions of
   the area that splits should cover. This can either be a single
   fraction such as 1/3, or a sequence of fractions in ascending order
-  such as `c(1/4, 1/2, 1)`
+  such as `c(1/4, 1/2, 1)`. The fractions are cumulative; the last part
+  ends at 1 (that does not need to be included)
 
 - start:
 

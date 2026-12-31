@@ -50,6 +50,12 @@
 <span><span class="fu">metags</span><span class="op">(</span><span class="va">x</span>, dataset <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="va">value</span></span>
 <span></span>
 <span><span class="co"># S4 method for class 'SpatRasterDataset'</span></span>
+<span><span class="fu">metags</span><span class="op">(</span><span class="va">x</span>, dataset<span class="op">=</span><span class="cn">NULL</span>, name<span class="op">=</span><span class="cn">NULL</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># S4 method for class 'SpatRasterCollection'</span></span>
+<span><span class="fu">metags</span><span class="op">(</span><span class="va">x</span>, dataset <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span> <span class="op">&lt;-</span> <span class="va">value</span></span>
+<span></span>
+<span><span class="co"># S4 method for class 'SpatRasterCollection'</span></span>
 <span><span class="fu">metags</span><span class="op">(</span><span class="va">x</span>, dataset<span class="op">=</span><span class="cn">NULL</span>, name<span class="op">=</span><span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -58,7 +64,7 @@
 
 
 <dl><dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
-<dd><p>SpatRaster</p></dd>
+<dd><p>SpatRaster, SpatRasterDataset, or SpatRasterCollection</p></dd>
 
 <dt id="arg-layer">layer<a class="anchor" aria-label="anchor" href="#arg-layer"></a></dt>
 <dd><p>NULL, positive integer or character. If the value is NULL, the tags assigned or returned are for the SpatRaster. Otherwise for the layer number(s) or name(s)</p></dd>
@@ -78,7 +84,7 @@
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>SpatRaster (<code>metags&lt;-</code>), or data.frame</p>
+    <p>The same class as <code>x</code> (<code>metags&lt;-</code>), or a data.frame with variables "name", "value" and "domain"</p>
     </div>
 
     <div class="section level2">

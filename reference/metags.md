@@ -18,13 +18,19 @@ metags(x, dataset = NULL) <- value
 
 # S4 method for class 'SpatRasterDataset'
 metags(x, dataset=NULL, name=NULL)
+
+# S4 method for class 'SpatRasterCollection'
+metags(x, dataset = NULL) <- value
+
+# S4 method for class 'SpatRasterCollection'
+metags(x, dataset=NULL, name=NULL)
 ```
 
 ## Arguments
 
 - x:
 
-  SpatRaster
+  SpatRaster, SpatRasterDataset, or SpatRasterCollection
 
 - layer:
 
@@ -56,7 +62,8 @@ metags(x, dataset=NULL, name=NULL)
 
 ## Value
 
-SpatRaster (`metags<-`), or data.frame
+The same class as `x` (`metags<-`), or a data.frame with variables
+"name", "value" and "domain"
 
 ## Examples
 
