@@ -48,6 +48,10 @@
   depend on the order of the layers, such as “which.min”, with
   `type="around"` or `"from"`
   [\#2277](https://github.com/rspatial/terra/pull/2277) by Vinayak Garg
+- `autocor<numeric>` with `method="Gi"` or `"Gi*"` returned wrong values
+  if the weights matrix was not symmetric, for example if it was
+  row-standardized [\#2278](https://github.com/rspatial/terra/pull/2278)
+  by Spilios Dimakopoulos
 
 ### enhancements
 
@@ -84,11 +88,11 @@
   taken after `set.seed` are not the same as in previous versions. The
   arguments `exp` and `exhaustive` are now ignored
 - argument `preserveTopology` of `simplifyGeom` can now be 0, 1, 2 or 3
-  (`FALSE` and `TRUE` are the same as 0 and 1). The default is now 3;
-  use 1 to get the same results as before. There are new arguments
-  `algorithm` and `fraction`. With 2 and 3, boundaries that are shared
-  by polygons are simplified only once, so that neighbors still fit
-  together. With 2, small polygons can disappear; with 3 they are kept
+  (`FALSE` and `TRUE` are the same as 0 and 1). The default is still
+  `TRUE`. There are new arguments `algorithm` and `fraction`. With 2 and
+  3, boundaries that are shared by polygons are simplified only once, so
+  that neighbors still fit together. With 2, small polygons can
+  disappear; with 3 they are kept
   [\#587](https://github.com/rspatial/terra/issues/587)
 - `crds<SpatVector>` gained argument `na.rm=FALSE` to exclude
   coordinates with a missing x or y value

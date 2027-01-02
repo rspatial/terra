@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">terra</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-70</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.9-71</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -66,6 +66,8 @@
 <code>costDist</code> and <code>gridDist</code> returned wrong distances for lon/lat rasters that touch a pole (this could also crash R)</li>
 <li>
 <code>roll&lt;SpatRaster&gt;</code> with <code>circular=TRUE</code> returned wrong values for the last layers with <code>type="around"</code> and <code>n &gt; 4</code>, and for functions that depend on the order of the layers, such as “which.min”, with <code>type="around"</code> or <code>"from"</code> <a href="https://github.com/rspatial/terra/pull/2277" class="external-link">#2277</a> by Vinayak Garg</li>
+<li>
+<code>autocor&lt;numeric&gt;</code> with <code>method="Gi"</code> or <code>"Gi*"</code> returned wrong values if the weights matrix was not symmetric, for example if it was row-standardized <a href="https://github.com/rspatial/terra/pull/2278" class="external-link">#2278</a> by Spilios Dimakopoulos</li>
 </ul></div>
 <div class="section level3">
 <h3 id="enhancements-1-9-70">enhancements<a class="anchor" aria-label="anchor" href="#enhancements-1-9-70"></a></h3>
@@ -82,7 +84,7 @@
 <code>zonal</code> with <code>fun="modal"</code> now returns the lowest value if there are ties, instead of a random one</li>
 <li>
 <code>spatSample&lt;SpatRaster&gt;</code> with <code>method="random"</code>, <code>"stratified"</code> or <code>"weights"</code>, and <code>spatSample&lt;SpatVector&gt;</code> with a SpatRaster as <code>strata</code>, are now done in C++. This is faster, and rasters are processed in blocks if they are too large for memory. The samples taken after <code>set.seed</code> are not the same as in previous versions. The arguments <code>exp</code> and <code>exhaustive</code> are now ignored</li>
-<li>argument <code>preserveTopology</code> of <code>simplifyGeom</code> can now be 0, 1, 2 or 3 (<code>FALSE</code> and <code>TRUE</code> are the same as 0 and 1). The default is now 3; use 1 to get the same results as before. There are new arguments <code>algorithm</code> and <code>fraction</code>. With 2 and 3, boundaries that are shared by polygons are simplified only once, so that neighbors still fit together. With 2, small polygons can disappear; with 3 they are kept <a href="https://github.com/rspatial/terra/issues/587" class="external-link">#587</a>
+<li>argument <code>preserveTopology</code> of <code>simplifyGeom</code> can now be 0, 1, 2 or 3 (<code>FALSE</code> and <code>TRUE</code> are the same as 0 and 1). The default is still <code>TRUE</code>. There are new arguments <code>algorithm</code> and <code>fraction</code>. With 2 and 3, boundaries that are shared by polygons are simplified only once, so that neighbors still fit together. With 2, small polygons can disappear; with 3 they are kept <a href="https://github.com/rspatial/terra/issues/587" class="external-link">#587</a>
 </li>
 <li>
 <code>crds&lt;SpatVector&gt;</code> gained argument <code>na.rm=FALSE</code> to exclude coordinates with a missing x or y value</li>
