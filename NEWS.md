@@ -18,6 +18,7 @@
 - `costDist` and `gridDist` returned wrong distances for lon/lat rasters that touch a pole (this could also crash R)
 - `roll<SpatRaster>` with `circular=TRUE` returned wrong values for the last layers with `type="around"` and `n > 4`, and for functions that depend on the order of the layers, such as "which.min", with `type="around"` or `"from"` [#2277](https://github.com/rspatial/terra/pull/2277) by Vinayak Garg
 - `autocor<numeric>` with `method="Gi"` or `"Gi*"` returned wrong values if the weights matrix was not symmetric, for example if it was row-standardized [#2278](https://github.com/rspatial/terra/pull/2278) by Spilios Dimakopoulos
+- `surfArea` swapped the x and y resolution, and returned the wrong area for rasters with cells that are not square
 
 
 ## enhancements

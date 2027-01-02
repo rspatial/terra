@@ -379,3 +379,10 @@ x[[1]] <- 5L
 expect_equal(as.vector(values(x[[1]])), rep(5, 4))
 x[[2]] <- NA
 expect_equal(global(x, "isNA")[,1], c(0, 4))
+
+## surfArea of a sloping plane with cells that are not square
+x <- rast(nrows=5, ncols=5, xmin=0, xmax=10, ymin=0, ymax=15, crs="local")
+sx <- as.matrix(surfArea(init(x, "x")), wide=TRUE)
+sy <- as.matrix(surfArea(init(x, "y")), wide=TRUE)
+expect_equal(sx[2:4, 2:4], matrix(6 * sqrt(2), 3, 3))
+expect_equal(sy[2:4, 2:4], matrix(6 * sqrt(2), 3, 3))

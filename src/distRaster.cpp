@@ -3578,10 +3578,10 @@ void sarea(std::vector<double> &heights, const size_t &nrow, const long &ncol, c
 			if (!std::isnan(z1)) {
 				sa[cell] = 0;
 				for (size_t tri=0; tri<8; tri++){
-					double z2 = height(heights, ncol, i+dxv[tri], j+dyv[tri]);
+					double z2 = height(heights, ncol, i+dyv[tri], j+dxv[tri]);
 					// replace missing adjacent values with the current cell value
 					if (std::isnan(z2)) z2 = z1;
-					double z3 = height(heights, ncol, i+dxv[tri+1], j+dyv[tri+1]);
+					double z3 = height(heights, ncol, i+dyv[tri+1], j+dxv[tri+1]);
 					if (std::isnan(z3)) z3 = z1;
 					double l1 = 0.5 * sqrt(side[tri] * side[tri] + (z1-z2) * (z1-z2));
 					double l2 = 0.5 * sqrt(side[tri+1] * side[tri+1] + (z1-z3) * (z1-z3));
