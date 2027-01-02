@@ -9,7 +9,7 @@ nn <- function(x) nrow(geom(x))
 v <- vect(system.file("ex/lux.shp", package="terra"))
 
 # the default
-expect_equal(geom(simplifyGeom(v, .02)), geom(simplifyGeom(v, .02, preserveTopology=3)))
+expect_equal(geom(simplifyGeom(v, .02)), geom(simplifyGeom(v, .02, preserveTopology=1)))
 
 # each geometry separately
 s <- simplifyGeom(v, .02, preserveTopology=1)
@@ -71,7 +71,7 @@ expect_equal(nrow(unique(crds(x))), nrow(unique(crds(simplifyGeom(v, .02, preser
 
 # z coordinates are kept
 z <- vect("POLYGON Z ((0 0 1, 0 50 2, 0 100 3, 100 100 4, 100 0 5, 0 0 1), (40 40 6, 60 40 7, 60 60 8, 40 60 9, 40 40 6))", crs="local")
-expect_silent(x <- simplifyGeom(z, 1))
+expect_silent(x <- simplifyGeom(z, 1, preserveTopology=3))
 expect_true(has.z(x))
 g <- geom(x)
 expect_equal(nrow(g), 10)
@@ -86,6 +86,7 @@ p <- as.points(v)
 expect_equal(crds(simplifyGeom(p)), crds(p))
 expect_error(simplifyGeom(v, fraction=2, preserveTopology=3))
 expect_error(simplifyGeom(v, -1, preserveTopology=3))
+expect_error(simplifyGeom(v, fraction=.1))
 expect_error(simplifyGeom(v, fraction=.1, preserveTopology=1))
 expect_error(simplifyGeom(v, preserveTopology=4))
 expect_error(simplifyGeom(v, preserveTopology=NA))
