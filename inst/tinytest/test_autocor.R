@@ -78,3 +78,20 @@ geary <- function(x, w) {
 rook <- matrix(c(0,1,0,1,0,1,0,1,0), 3)
 expect_equivalent(autocor(rna, method="geary"), geary(rna, "queen"), tolerance=1e-8)
 expect_equivalent(autocor(rna, rook, method="geary"), geary(rna, "rook"), tolerance=1e-8)
+
+# Gi and Gi* use the weights in the rows, also if the weights matrix is not symmetric
+x <- c(3, 8, 1, 9, 4)
+w <- matrix(c(0,1,0,0,0, 1,0,1,0,0, 0,1,0,1,1, 0,0,1,0,1, 0,0,1,1,0), 5)
+w <- w / rowSums(w)
+gi <- sapply(1:5, function(i) {
+	z <- x[-i]
+	(sum(w[i,-i] * z) - mean(z)) / sqrt(mean((z - mean(z))^2) * (4 * sum(w[i,]^2) - 1) / 3)
+})
+expect_equal(autocor(x, w, "Gi"), gi)
+
+diag(w) <- 1
+w <- w / rowSums(w)
+gistar <- sapply(1:5, function(i) {
+	(sum(w[i,] * x) - mean(x)) / sqrt(mean((x - mean(x))^2) * (5 * sum(w[i,]^2) - 1) / 4)
+})
+expect_equal(autocor(x, w, "Gi*"), gistar)

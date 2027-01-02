@@ -85,7 +85,7 @@ setMethod("autocor", signature(x="numeric"),
 			}
 			diag(w) <- 0
 			sumxminx <- sum(x, na.rm=TRUE) - x
-			Gi <- colSums(x * w) / sumxminx
+			Gi <- colSums(x * t(w)) / sumxminx
 			Ei <- rowSums(w) / (n-1)
 
 			# variance following spdep::localG
@@ -101,7 +101,7 @@ setMethod("autocor", signature(x="numeric"),
 			if (any(as.numeric(diag(w)) == 0)) {
 				warn("autocor", "it is unexpected that a weight matrix for Gi* has diagonal values that are zero")
 			}
-			Gi <- colSums(x * w) / sum(x)
+			Gi <- colSums(x * t(w)) / sum(x)
 			Ei <- rowSums(w) / n
 			# variance following spdep::localG
 			si2 <- sum(scale(x, scale = FALSE)^2)/n
